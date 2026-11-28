@@ -1834,3 +1834,138 @@ Update Web JSON consumers to read `data.url`, `data.daemonStarted`, `data.expire
 ### Consequences
 
 The intended `v0.1.6` release closes all seven confirmed deferred-feedback hardening follow-ups with zero storage, Vault, backup, HTTP, or MCP compatibility breakage: path containment and `git_repository` working-tree protection enforce `VLT-017` uniformly without bricking installations carrying stale legacy `/` rows; `VLT-016` stays fail-closed on `/`; Handoff body validation stops blocking the daemon request callback; the 50-event timeline parity is regression-pinned; from `TASK-172`, `make test-prepare` detects stale checked-in Web embeddings instead of silently overwriting them; narrow 390px Web layouts become usable without regressing desktop or accessibility; and `sorage web` and `sorage daemon *` conform to the standard CLI JSON and human output contracts (`CLI-001`, `CLI-002`) with single-envelope `init --start-daemon` and `uninstall` behavior. The explicit trade-offs are a one-shot client migration from top-level `url` to `data.url` (plus explicit `--json` flags for scripts calling `web` or `daemon`), explicit `bun run format` -> `bun run build:web` regeneration when editing Web sources, and mandatory fresh Metric 1 and Metric 5 re-measurement in `TASK-175`. Version changes, installation, and publication retain separate authorization.
+
+## ADR-0042: Aquarium service profile and Gul client contract in M12
+
+- **Status:** Proposed
+- **Date:** 2026-11-29
+- **Design owner:** TASK-177 under [EPIC-026](../roadmap/README.md#epic-026-aquarium-service-profile-and-gul-client-contract).
+
+### Problem
+
+Master's 2026-11-29 Aquarium cockpit direction makes Gul the single human frontend of the Aquarium tools. Gul reaches each tool as a same-user local peer and routes only the operations a tool declares. Sorage's daemon already serves the Handoff, Memo, Project and operations routes Gul needs, but `/api/v1` names only the CLI token and the bundled browser session as callers. It publishes no machine-readable contract, no operation classification and no per-code error classification. It has no caller context that is narrower than the Installation API token, no Channel read route (CHN-010 forbids one) and no change marker for polling.
+
+### Proposed decision
+
+Adopt the shared interfaces of the Gul repository (`irootkernel/gul`), `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", commit `a53dd0f35e14e687559f7a7f0cc8e32e719ea712` as an external contract that Sorage implements for a declared client, without making Gul or any other ecosystem tool a dependency. The [Aquarium cockpit dossier](../todo/aquarium-cockpit-dossier.md) records the approved scope.
+
+- **Transport and context.** Add a Unix-socket listener beside the loopback listener. Access is limited by an owner-only directory and socket; a peer-credential check is added only if the `TASK-177` probe proves the pinned runtime can read peer credentials. Connections on the socket form a third authenticated context, `client`, which presents no bearer token and is refused on local-only operations. If the probe fails, the fallback is a dedicated owner-only client token on loopback. Reusing the Installation API token for Gul is rejected.
+- **Native envelope.** `/api/v1` keeps its envelope, error body, routes and status mapping. The describe document declares the native envelope, and the manifest carries a static per-code table of HTTP status, action class and retryability. A client maps by symbolic code and never forwards `message`, `details` or `recovery` across a remote boundary.
+- **Describe, manifest and OpenAPI.** Serve `GET /aquarium/v1/describe` and `GET /aquarium/v1/operations`. Each operation and request shape declares its class, remote eligibility, actor, idempotency mode, named preconditions and effects. Request shapes that share a method and path are separate manifest entries, each with a unique entry identifier, the one shared `operationId` and a variant naming a request schema that the body alone distinguishes, because one OpenAPI operation cannot carry several routing policies; a request that matches no declared shape, or more than one, is refused before any effect. The manifest describes the approved remote set and never widens it. Generate an OpenAPI 3.1 document for `/api/v1`, version it in this repository and publish its digest.
+- **Operation classes.** Reads are `read`. The Artifact content read is `read_with_effect` with the `first-fetch` and `read-receipt` effects, and no passive preview is added. Remote actions are accept, decline, pin, unpin, archive, unarchive, deletion request and the five Memo mutations. Deletion approval, deletion rejection and Review Note removal are `destructive`. Configuration, backup toggles and runtime reload and restart are `admin_config`: they are never remote, and the client forwards them only from a user-confirmed, stepped-up request on the Mac. Reload and restart are carried out by the running daemon through its existing routes, so forwarding them is not process management. Path import, the JSON `path` revise shape, Artifact reveal, Vault move, token rotation, Project creation and binding, and restore are `local_only`. Comment, processing and review writes are not remote.
+- **Client context headers.** The advisory headers are recorded for audit beside Sorage's own request identifier. They never authorize, never replace the explicit `as` or `asUser` actor, and their absence means a local caller. Gul alone enforces origin and step-up. Sorage refuses only a header that contradicts the operation, with its own invalid-request error: `Aquarium-Passive-Read` on a `read_with_effect` operation, and an `Aquarium-Actor` that contradicts the explicit actor.
+- **Channels.** Amend CHN-010 to allow Channel read routes only. Posting, waiting, acknowledgement and every Exchange surface stay CLI and MCP only.
+- **Downloads and change detection.** Add `disposition=attachment` on the content route and a per-domain change marker. Sorage declares the poll event mode and adds no server-sent events.
+- **Daemon stopped.** Sorage is unavailable to Gul while the daemon is stopped. No CLI JSON fallback contract is added. Gul never starts, signals or supervises the daemon, and it cannot use the restart route to recover a stopped one.
+
+### Alternatives considered
+
+- **Reuse the Installation API token for Gul.** Rejected: it carries CLI authority, including path imports and token rotation, and cannot be revoked separately.
+- **Loopback with a dedicated client token as the first choice.** Kept as the fallback: it adds a second secret file while a socket path already confines access to the operating-system user.
+- **Rewrite `/api/v1` to the shared optional envelope, or add a second facade.** Rejected: a breaking change across every contract golden, or two contracts to keep equal, for no added capability once native envelopes are declared.
+- **Enforce origin and step-up from the client-context headers.** Rejected: they are assertions from a same-user peer (SEC-013), and the shared decision makes them advisory.
+- **A non-settling User preview of Artifact content.** Rejected: it would amend HND-012 and HPR-002 and let a human read without the recorded receipt.
+- **Channel acknowledgement or Exchange routes.** Rejected for this Epic: Master approved Channel reads only.
+- **A CLI JSON fallback while the daemon is stopped.** Rejected: it obliges Sorage to maintain a second observation contract.
+
+### Compatibility impact
+
+Additive. Existing CLI, API-token, browser-session and Web behavior is unchanged. New surface: the socket listener and its discovery field, the two `/aquarium/v1` documents, the Channel read routes, one query parameter and the change marker. The amended requirement wording is classified by `TASK-177`.
+
+### Migration impact
+
+None. No database, Vault, configuration-schema or backup-format change is planned; `TASK-177` confirms whether the socket path needs a configuration key.
+
+### Required Source of Truth edits and roadmap impact
+
+`TASK-177` accepts or revises this decision after recording the transport probes. It adopts the service-profile requirements and the amendments to GEN-005, SEC-001, SEC-002, SEC-017, SEC-020 and CHN-010 in `docs/specs/required-specification.md`, a new interface section and the affected parts of sections 17 and 18 in `docs/specs/interfaces-and-operations.md`, the trust boundary in `docs/specs/security-reliability.md`, the daemon components in `docs/architecture/README.md`, Gate M12 and AJ-38 in `docs/specs/testing-and-acceptance.md`, and the EPIC-026 citations and reverse-index rows. It adds dated amendments to ADR-0001 and ADR-0017. Until then current specifications stay authoritative.
+
+### Consequences
+
+Gul can consume Sorage through a versioned contract while Sorage stays independently buildable, testable and releasable. The daemon gains a second listener and a narrower caller context to maintain and qualify.
+
+## ADR-0043: Web UI retirement in favor of the Gul cockpit in M13
+
+- **Status:** Proposed
+- **Date:** 2026-11-29
+- **Design owner:** TASK-184 under [EPIC-027](../roadmap/README.md#epic-027-web-ui-retirement).
+
+### Problem
+
+Under the Aquarium cockpit direction Gul serves the only browser, PWA and desktop interface. Sorage's bundled Web UI would then duplicate it, with its own session authentication, asset build and browser test pipeline. Sorage is also a public standalone product: removing the UI before Gul covers the same work would leave its users without a human interface. The Web UI is required today by WEB-001 to WEB-019, MEM-014, HPR-014, GEN-006, RUN-012, VLT-010, BKP-018, SEC-003 and SEC-019, and it is described by ADR-0001, ADR-0016, ADR-0017, ADR-0025, ADR-0027 and ADR-0040.
+
+### Proposed decision
+
+Retire the bundled Web UI in a separate Epic that starts only after `EPIC-026` is Completed and Master has recorded that Gul ships parity for Handoffs and Memos.
+
+- Remove `sorage web`, the static shell and asset routes, `POST /api/v1/session`, the browser session kind and one-time secret, the daemon browser source tree, the generated embedding, the asset build steps and the browser test tooling.
+- Keep the daemon. It remains the only scheduled-backup runner, runs the checksum sweep on the garbage-collection tick, is the configuration writer while running and serves `/api/v1` and the service profile.
+- Publish the client rules that MEM-014 and HPR-014 own today as contract obligations of the service profile: one unresolved Memo attempt blocks further Memo writes, retry material is stored before sending, recovery is replay-only, proposed text is preserved on conflict, and received text is rendered safely.
+- Re-home the browser acceptance journeys to HTTP-level journeys with a recorded coverage map.
+
+### Alternatives considered
+
+- **Retire immediately.** Rejected: users would have no human interface until Gul reaches parity.
+- **Keep the Web UI frozen and optional.** Rejected: it keeps the session surface, the asset pipeline and the browser journeys alive for an interface that no longer receives features.
+- **Retire inside the service-profile Epic.** Rejected: it would couple an additive release to a breaking one and to an external parity gate.
+
+### Compatibility impact
+
+Breaking. The command, the browser routes, the session exchange and session tokens are removed, and automation that reads `sorage web --json` stops working. The API token, the `client` context, `/api/v1` domain routes and all stored data are preserved.
+
+### Migration impact
+
+No database, Vault or backup migration. Operators move to Gul for the human interface; the CLI keeps every administrative operation. `TASK-184` records the operator guidance.
+
+### Required Source of Truth edits and roadmap impact
+
+`TASK-184` records the parity evidence, accepts or revises this decision, supersedes WEB-001 to WEB-019, MEM-014, HPR-014, GEN-006, RUN-012, VLT-010, BKP-018, SEC-003 and SEC-019, amends the Web wording of CFG-016, API-003, API-008, MEM-003 and MEM-015, adds dated amendments to ADR-0001, ADR-0016, ADR-0017, ADR-0025, ADR-0027 and ADR-0040, updates the interface, security, architecture, Memo, testing and operations documents, adopts Gate M13 and populates the EPIC-027 citations and reverse-index rows. Until then every listed requirement stays in force.
+
+### Consequences
+
+Sorage becomes a headless broker with one human interface owned elsewhere, and its build and test surface shrinks. A user without Gul operates Sorage through the CLI, MCP and the skill only.
+
+## ADR-0044: Aquarium correlation references in M14
+
+- **Status:** Proposed
+- **Date:** 2026-11-29
+- **Design owner:** TASK-189 under [EPIC-028](../roadmap/README.md#epic-028-aquarium-correlation-references).
+
+### Problem
+
+Gul assembles a cross-tool view of sessions, workflow state, checks, reviews, commits and Handoffs. Sorage records carry no reference to the session, roadmap item or repository they belong to, so Gul can join them only by Project path. The shared interface set defines typed references for this purpose, and Sorage has to decide how to store and accept them without letting them affect authority, identity or content.
+
+### Proposed decision
+
+Record bounded correlation references on Handoffs and Memos as defined by the Gul repository (`irootkernel/gul`), `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", commit `a53dd0f35e14e687559f7a7f0cc8e32e719ea712`.
+
+- References use the shared grammar. Sorage publishes the native kinds `handoff`, `memo`, `channel` and `exchange`.
+- At most 16 references per record, 256 bytes per reference and 4 KiB for the serialized ambient variable.
+- Explicit references come first, then ambient ones, de-duplicated with the first occurrence kept. A malformed explicit reference, or more than 16 explicit references, fails the command before any effect. An unparseable `AQUARIUM_CONTEXT`, or one whose `v` is not `1`, is ignored as a whole. Each invalid ambient reference, and each ambient reference beyond the sixteenth slot, is dropped individually. In every ambient case the command succeeds and reports exactly one diagnostic.
+- References never enter an idempotency key, a deduplication or content digest, a source identity or a model prompt. On replay the first recorded value wins.
+- The project reference is `aq:git:repo:<sha256>` over the canonical absolute path of the Git common directory, with an optional `aq:git:worktree:<sha256>`. Raw paths are never references.
+- Only short-lived CLI invocations read `AQUARIUM_CONTEXT`. The MCP server and the daemon never do, and the MCP server strips the variable from every CLI child it spawns. MCP-started work carries references only through explicit inputs.
+- Storage is schema 18 with a new backup format, so references survive restore.
+
+### Alternatives considered
+
+- **Store references in event metadata only.** Rejected: references describe the record, and list reads would need an event scan.
+- **Keep references out of backups.** Rejected: a restore would silently drop them.
+- **Let the MCP server read the ambient variable.** Rejected: a long-lived server would attach one session's context to another session's work.
+- **Deliver with the service profile.** Rejected: it would add a storage migration to an otherwise additive release.
+
+### Compatibility impact
+
+Schema 18 and the new backup format are one-way storage changes; every earlier restore reader is preserved. DTO fields, CLI options and MCP inputs are additive, and the MCP catalogue schemas change.
+
+### Migration impact
+
+A forward-only schema migration from 17 to 18 and a backup-format increment. `TASK-189` settles the exact shape, the guarded-predecessor refusal and the rollback procedure before `TASK-190` changes storage.
+
+### Required Source of Truth edits and roadmap impact
+
+`TASK-189` accepts or revises this decision and adopts the requirements, the interface, Memo, security, architecture and testing edits, Gate M14 and the EPIC-028 citations and reverse-index rows. It adds dated amendments to the decisions that own schema, backup format and the MCP catalogue. No product release is allocated at registration.
+
+### Consequences
+
+Sorage records become linkable in the cockpit without a central identifier authority. Every record-creating surface gains one optional input, and storage and backups gain one bounded field to migrate, restore and qualify.
