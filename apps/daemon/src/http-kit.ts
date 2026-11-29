@@ -121,3 +121,8 @@ export function respond(
 export function respondError(response: ServerResponse, context: { requestId: string }, error: AppError): void {
   sendJson(response, errorSpec(error.code).httpStatus, context.requestId, errorEnvelope(error, context.requestId));
 }
+
+/** Refusal returned whenever a non-CLI caller attempts a path-based import (API-004). */
+export function pathImportCliOnlyError(): AppError {
+  return appError("FORBIDDEN_ACTOR", "path-based imports are accepted only from the authenticated local CLI context");
+}

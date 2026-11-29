@@ -1068,7 +1068,7 @@ POST   /api/v1/handoffs/{handoffId}/withdraw
 
 `DELETE /api/v1/handoffs/{handoffId}/review-note` is the administrative removal and requires User context (REV-015); `POST /api/v1/handoffs/{handoffId}/review-note/withdraw` is the recipient withdrawing the current Note, whichever actor authored it (REV-016).
 
-`POST /api/v1/handoffs/{handoffId}/revise` accepts three request shapes: a streaming multipart upload, a JSON body naming a local path for the CLI context, and the JSON body `{"noChange": true, "reason": "<text>"}` for the bounded no-change resolution (CLI-012, REV-017).
+`POST /api/v1/handoffs/{handoffId}/revise` accepts three request shapes: a streaming multipart upload, a JSON body naming a local `path` (with optional `allowExternalSource`), and the JSON body `{"noChange": true, "reason": "<text>"}` for the bounded no-change resolution (CLI-012, REV-017). Browser sessions and the Installation API token may both call the streaming multipart upload and JSON no-change shapes. The JSON `path` request shape and its caller-supplied `allowExternalSource` override are path-based imports under `API-004` and are accepted only from callers presenting the Installation API token; any other authenticated caller (including a browser session token) is refused with `FORBIDDEN_ACTOR` (HTTP 403, the same refusal as `POST /api/v1/handoffs/import-path`) before any source file is read or any Handoff state changes.
 
 `POST /api/v1/handoffs/{handoffId}/revise` accepts `Idempotency-Key` for semantic Core receipt replay (section 17.3). Multipart revise uploads enforce the configured `artifact.maxBytes` during ingestion and clean up temporary upload files on success, failure, or abort (NFR-005).
 

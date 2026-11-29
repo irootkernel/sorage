@@ -26,7 +26,7 @@ This section is the only place in the repository where delivery status pointers 
 - **Active Epic:** None
 - **Active Task:** None
 - **In Review Task:** None
-- **Next eligible Task:** `TASK-176`
+- **Next eligible Task:** `TASK-177`
 
 EPIC-013 and TASK-087 through TASK-094 retain their completed M7 acceptance. TASK-095 is a separately authorized post-release correction; it does not reopen a completed Epic. Its publication boundary is the explicitly authorized replacement of v0.1.2, with the runtime version unchanged.
 
@@ -409,7 +409,7 @@ The source-design registration added the M7 documentation vocabulary and checker
 
 | Task ID | Status | Milestone | Deliverable | Acceptance gate | Dependencies | Requirements | Design Gate impact |
 |---|---|---|---|---|---|---|---|
-| `TASK-176` | Planned | M12 | Contract: refuse the JSON `path` request shape of `POST /api/v1/handoffs/{handoffId}/revise`, including its caller-supplied external-source override, for every caller that did not present the Installation API token, with the same refusal as `POST /api/v1/handoffs/import-path`. Keep multipart and no-change revise for browser sessions and state the per-shape rule in interface section 18.5. | Focused daemon integration and contract suites exit 0 and prove that a session-token JSON `path` revise is refused with `FORBIDDEN_ACTOR` before any source is read and leaves the Handoff unchanged, that the API token keeps path, external-source and replay behavior, and that session multipart and no-change revise are unchanged. `bun run check:sot` and `git diff --check` exit 0. Independent Contract review classifies the snapshot diff and confirms no migration. | None | API-004 | Not required |
+| `TASK-176` | Completed | M12 | Contract: refuse the JSON `path` request shape of `POST /api/v1/handoffs/{handoffId}/revise`, including its caller-supplied external-source override, for every caller that did not present the Installation API token, with the same refusal as `POST /api/v1/handoffs/import-path`. Keep multipart and no-change revise for browser sessions and state the per-shape rule in interface section 18.5. | Focused daemon integration and contract suites exit 0 and prove that a session-token JSON `path` revise is refused with `FORBIDDEN_ACTOR` before any source is read and leaves the Handoff unchanged, that the API token keeps path, external-source and replay behavior, and that session multipart and no-change revise are unchanged. `bun run check:sot` and `git diff --check` exit 0. Independent Contract review classifies the snapshot diff and confirms no migration. | None | API-004 | Not required |
 
 ## EPIC-014: Non-mutating installation preflight
 

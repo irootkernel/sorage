@@ -23,7 +23,14 @@ import {
   withdrawHandoff,
   withdrawReviewNote,
 } from "@sorage/core";
-import { readJsonBody, respond, respondError, MAX_JSON_BODY_BYTES, type DaemonRequestContext } from "../http-kit";
+import {
+  pathImportCliOnlyError,
+  readJsonBody,
+  respond,
+  respondError,
+  MAX_JSON_BODY_BYTES,
+  type DaemonRequestContext,
+} from "../http-kit";
 import { type RouteContext, numericExpectations } from "./context";
 import type { RouteEntryInternal } from "../route-kit";
 import { consumeMultipartUpload } from "../upload";
@@ -261,9 +268,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/{id}/revise",
     idempotencyScope: "revise",
     handler: async (request, response, context) => {
-      // Section 18.5: revise accepts a streaming multipart upload for the browser
-      // session, a JSON body naming a local path for the CLI context, and the
-      // no-change JSON resolution - so the route must not be CLI-token-only.
+      // Section 18.5: revise accepts a streaming multipart upload and no-change
+      // JSON resolution for browser sessions as well as a JSON local-path shape
+      // for the CLI context, so the route is not CLI-token-only as a whole, but
+      // the JSON path shape and external-source override are gated to the API
+      // token below (API-004).
       const contentType = String(request.headers["content-type"] ?? "");
       if (contentType.startsWith("multipart/form-data")) {
         const configPorts = createNodeConfigCommandPorts();
@@ -319,6 +328,10 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
         }
       }
       const body = await readJsonBody(request);
+      const isApiToken = context.auth?.kind === "api-token";
+      if (!isApiToken && (Object.hasOwn(body, "path") || Object.hasOwn(body, "allowExternalSource"))) {
+        return void respondError(response, context, pathImportCliOnlyError());
+      }
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
       const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
       if (!actor.ok) return void respondError(response, context, actor.error);
@@ -326,11 +339,13 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
         reviseHandoff(ports, {
           ...actor.value,
           handoffId: (context.params?.id ?? "") as string,
-          ...(typeof body.path === "string" ? { file: body.path, originalName: basename(body.path) } : {}),
+          ...(isApiToken && typeof body.path === "string"
+            ? { file: body.path, originalName: basename(body.path) }
+            : {}),
           ...(body.noChange === true ? { noChange: true } : {}),
           ...(typeof body.reason === "string" ? { reason: body.reason } : {}),
           idempotencyKey,
-          ...(body.allowExternalSource === true ? { allowExternalSource: true } : {}),
+          ...(isApiToken && body.allowExternalSource === true ? { allowExternalSource: true } : {}),
           ...(body.expectedRowVersion !== undefined ? { expectedRowVersion: body.expectedRowVersion as number } : {}),
         }),
       );

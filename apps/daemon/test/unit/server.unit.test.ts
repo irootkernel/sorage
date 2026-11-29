@@ -1,8 +1,14 @@
 import type { IncomingMessage } from "node:http";
-import { appError } from "@sorage/core";
+import { appError, errorSpec } from "@sorage/core";
 import { describe, expect, it } from "vitest";
 import { createDaemonServer, isHostAllowed, isLoopbackBindAddress } from "../../src/server";
-import { CONTENT_SECURITY_POLICY, rawHeaderValues, readJsonBody, SECURITY_HEADERS } from "../../src/http-kit";
+import {
+  CONTENT_SECURITY_POLICY,
+  pathImportCliOnlyError,
+  rawHeaderValues,
+  readJsonBody,
+  SECURITY_HEADERS,
+} from "../../src/http-kit";
 
 describe("the loopback bind guard (SEC-001)", () => {
   it("accepts only the loopback literals as bind addresses", () => {
@@ -148,5 +154,15 @@ describe("rawHeaderValues", () => {
     } as IncomingMessage;
     expect(rawHeaderValues(request, "idempotency-key")).toEqual(["one", ""]);
     expect(rawHeaderValues(request, "missing")).toEqual([]);
+  });
+});
+
+describe("pathImportCliOnlyError (API-004)", () => {
+  it("returns the shared FORBIDDEN_ACTOR 403 refusal for non-CLI path imports", () => {
+    const error = pathImportCliOnlyError();
+    expect(error).toEqual(
+      appError("FORBIDDEN_ACTOR", "path-based imports are accepted only from the authenticated local CLI context"),
+    );
+    expect(errorSpec(error.code).httpStatus).toBe(403);
   });
 });

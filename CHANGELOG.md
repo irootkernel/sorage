@@ -4,6 +4,10 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ## v0.1.7 - Unreleased
 
+### Fixed
+
+- Gate the JSON `path` request shape and `allowExternalSource` override of `POST /api/v1/handoffs/{handoffId}/revise` to the Installation API token, returning `403 FORBIDDEN_ACTOR` before reading any source file for non-CLI callers while keeping multipart and no-change revisions available to browser sessions (`API-004`).
+
 ## v0.1.6 - 2026-11-27
 
 ### Changed

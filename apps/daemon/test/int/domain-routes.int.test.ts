@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -2352,5 +2353,234 @@ describe("Handoff timeline bound parity (CLI-023, WEB-004, TASK-171)", () => {
       expect(JSON.stringify(entry)).not.toContain("must-not-leak");
     }
     expect(snapshotState()).toEqual(before);
+  });
+});
+
+describe("TASK-176 path-based revise API-token gate (API-004)", () => {
+  async function issueSessionToken(): Promise<string> {
+    const secret = createNodeWebSecretStore({
+      stateDir: join(home, "state"),
+      clock: { now: () => new Date() },
+    }).issue();
+    expect(secret.ok).toBe(true);
+    if (!secret.ok) throw new Error("failed to issue web secret");
+    const exchanged = await call("/api/v1/session", { method: "POST", body: { secret: secret.value.secret } });
+    expect(exchanged.status).toBe(200);
+    return json(exchanged).data.token as string;
+  }
+
+  function snapshotDomainTables(): Record<string, unknown[]> {
+    const db = new DatabaseSync(join(home, "state", "sorage.sqlite3"), { readOnly: true });
+    try {
+      return {
+        handoffs: db.prepare("SELECT * FROM handoffs ORDER BY rowid").all(),
+        artifacts: db.prepare("SELECT * FROM artifacts ORDER BY rowid").all(),
+        records: db.prepare("SELECT * FROM content_records ORDER BY rowid").all(),
+        notes: db.prepare("SELECT * FROM review_notes ORDER BY rowid").all(),
+        events: db.prepare("SELECT * FROM events ORDER BY rowid").all(),
+        intents: db.prepare("SELECT * FROM pending_fs_ops ORDER BY rowid").all(),
+        receipts: db.prepare("SELECT * FROM idempotency_keys ORDER BY rowid").all(),
+        deletionRequests: db.prepare("SELECT * FROM deletion_requests ORDER BY rowid").all(),
+      };
+    } finally {
+      db.close();
+    }
+  }
+
+  it("refuses session-token JSON path and external-source revise before reading any source while preserving API-token and session shapes", async () => {
+    const reviseSenderDir = join(home, "revise-gate-sender");
+    const reviseExternalDir = join(home, "revise-gate-external");
+    mkdirSync(reviseSenderDir, { recursive: true });
+    mkdirSync(reviseExternalDir, { recursive: true });
+    const initialFile = join(reviseSenderDir, "v1.md");
+    const inWorkspaceV2 = join(reviseSenderDir, "v2.md");
+    const externalV3 = join(reviseExternalDir, "external-v3.md");
+    const nonexistentPath = join(home, "never-created-revise-probe.md");
+    writeFileSync(initialFile, "# Revision 1\n", "utf8");
+    writeFileSync(inWorkspaceV2, "# Revision 2 in workspace\n", "utf8");
+    writeFileSync(externalV3, "# Revision 3 outside workspace\n", "utf8");
+
+    const projectAdded = await call("/api/v1/projects", {
+      method: "POST",
+      bearer: apiToken,
+      body: { name: "Revise Gate Sender", dir: reviseSenderDir, asUser: true },
+    });
+    expect(projectAdded.status, projectAdded.body).toBe(201);
+
+    const created = await call("/api/v1/handoffs/import-path", {
+      method: "POST",
+      bearer: apiToken,
+      body: {
+        to: ["web-app"],
+        title: "Revise Gate Brief",
+        path: initialFile,
+        senderPath: reviseSenderDir,
+        as: "revise-gate-sender",
+      },
+    });
+    expect(created.status, created.body).toBe(201);
+    const id = json(created).data.handoffs[0].handoffId as string;
+
+    const noted = await call(`/api/v1/handoffs/${id}/review-note`, {
+      method: "PUT",
+      bearer: apiToken,
+      body: { text: "Please revise", as: "web-app", targetRevision: 1, expectedRowVersion: 1 },
+    });
+    expect(noted.status, noted.body).toBe(200);
+
+    const sessionToken = await issueSessionToken();
+    const importPathRefusal = await call("/api/v1/handoffs/import-path", {
+      method: "POST",
+      bearer: sessionToken,
+      body: { to: ["web-app"], title: "Blocked", path: initialFile, asUser: true },
+    });
+    expect(importPathRefusal.status).toBe(403);
+    const expectedRefusal = json(importPathRefusal).error as { code: string; message: string };
+    expect(expectedRefusal.code).toBe("FORBIDDEN_ACTOR");
+
+    const beforeRefusals = snapshotDomainTables();
+    const refusalCases: Array<{
+      name: string;
+      body: Record<string, unknown>;
+      extra?: Record<string, string>;
+    }> = [
+      {
+        name: "in-workspace path as sender",
+        body: { path: inWorkspaceV2, as: "revise-gate-sender", expectedRowVersion: 2 },
+      },
+      {
+        name: "external path with allowExternalSource true",
+        body: { path: externalV3, allowExternalSource: true, asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "external path with allowExternalSource false",
+        body: { path: externalV3, allowExternalSource: false, asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "nonexistent path refused before filesystem read",
+        body: { path: nonexistentPath, asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "directory path refused before source stat",
+        body: { path: reviseSenderDir, asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "mixed path and noChange payload",
+        body: { path: inWorkspaceV2, noChange: true, reason: "mixed", asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "noChange carrying allowExternalSource true",
+        body: { noChange: true, reason: "kept", allowExternalSource: true, asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "noChange carrying allowExternalSource false",
+        body: { noChange: true, reason: "kept", allowExternalSource: false, asUser: true, expectedRowVersion: 2 },
+      },
+      {
+        name: "path without actor context",
+        body: { path: inWorkspaceV2, expectedRowVersion: 2 },
+      },
+      {
+        name: "path with conflicting header and body idempotency keys",
+        body: { path: inWorkspaceV2, idempotencyKey: "body-key", asUser: true, expectedRowVersion: 2 },
+        extra: { "idempotency-key": "header-key" },
+      },
+    ];
+
+    for (const testCase of refusalCases) {
+      const refused = await call(`/api/v1/handoffs/${id}/revise`, {
+        method: "POST",
+        bearer: sessionToken,
+        body: testCase.body,
+        ...(testCase.extra !== undefined ? { extra: testCase.extra } : {}),
+      });
+      expect(refused.status, `${testCase.name}: ${refused.body}`).toBe(403);
+      expect(json(refused).error, testCase.name).toMatchObject({
+        code: expectedRefusal.code,
+        message: expectedRefusal.message,
+      });
+    }
+    expect(snapshotDomainTables()).toEqual(beforeRefusals);
+    const unchanged = await call(`/api/v1/handoffs/${id}?asUser=true`, { bearer: apiToken });
+    expect(json(unchanged).data).toMatchObject({ revision: 1, rowVersion: 2, reviewState: "changes_requested" });
+
+    // Session token keeps JSON no-change resolution.
+    const sessionNoChange = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: sessionToken,
+      body: { noChange: true, reason: "No document edit needed", asUser: true, expectedRowVersion: 2 },
+    });
+    expect(sessionNoChange.status, sessionNoChange.body).toBe(200);
+    expect(json(sessionNoChange).data).toMatchObject({ revision: 1, rowVersion: 3, reviewState: "awaiting_recipient" });
+
+    // Session token keeps multipart upload revision.
+    const boundary = "task-176-session-multipart";
+    const multipartBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="expectedRowVersion"\r\n\r\n3\r\n`),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="session-upload.md"\r\nContent-Type: text/markdown\r\n\r\n`,
+      ),
+      Buffer.from("# Revised via browser upload\n"),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const sessionMultipart = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
+      method: "POST",
+      bearer: sessionToken,
+      rawBody: multipartBody,
+      extra: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    });
+    expect(sessionMultipart.status, sessionMultipart.body).toBe(200);
+    expect(json(sessionMultipart).data).toMatchObject({ revision: 2, rowVersion: 4 });
+
+    // API token keeps in-workspace JSON path revision.
+    const apiWorkspaceRevise = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      body: { path: realpathSync(inWorkspaceV2), as: "revise-gate-sender", expectedRowVersion: 4 },
+    });
+    expect(apiWorkspaceRevise.status, apiWorkspaceRevise.body).toBe(200);
+    expect(json(apiWorkspaceRevise).data).toMatchObject({ revision: 3, rowVersion: 5, replayed: false });
+
+    // API token enforces workspace boundary without allowExternalSource and accepts it with the override + replay.
+    const apiExternalRefused = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      body: { path: realpathSync(externalV3), as: "revise-gate-sender", expectedRowVersion: 5 },
+    });
+    expect(apiExternalRefused.status, apiExternalRefused.body).toBe(403);
+    expect(json(apiExternalRefused).error.code).toBe("SOURCE_OUTSIDE_WORKSPACE");
+
+    const replayKey = "task-176-api-path-replay";
+    const apiExternalAllowed = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      extra: { "idempotency-key": replayKey },
+      body: { path: externalV3, allowExternalSource: true, as: "revise-gate-sender", expectedRowVersion: 5 },
+    });
+    expect(apiExternalAllowed.status, apiExternalAllowed.body).toBe(200);
+    expect(json(apiExternalAllowed).data).toMatchObject({ revision: 4, rowVersion: 6, replayed: false });
+
+    const apiReplayed = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      extra: { "idempotency-key": replayKey },
+      body: { path: externalV3, allowExternalSource: true, as: "revise-gate-sender" },
+    });
+    expect(apiReplayed.status, apiReplayed.body).toBe(200);
+    expect(json(apiReplayed).data).toEqual({ ...json(apiExternalAllowed).data, replayed: true });
+    expect(apiReplayed.headers["x-request-id"]).not.toBe(apiExternalAllowed.headers["x-request-id"]);
+
+    // A browser session cannot replay a committed API-token path revise receipt either.
+    const sessionReplayBlocked = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: sessionToken,
+      extra: { "idempotency-key": replayKey },
+      body: { path: externalV3, allowExternalSource: true, as: "revise-gate-sender" },
+    });
+    expect(sessionReplayBlocked.status, sessionReplayBlocked.body).toBe(403);
+    expect(json(sessionReplayBlocked).error).toMatchObject({
+      code: expectedRefusal.code,
+      message: expectedRefusal.message,
+    });
   });
 });

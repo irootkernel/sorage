@@ -1,0 +1,129 @@
+{
+  "responses": {
+    "importPathWithSession": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
+        "content-length": "364"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000176"
+        }
+      }
+    },
+    "revisePathWithSession": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
+        "content-length": "364"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000176"
+        }
+      }
+    },
+    "revisePathExternalOverrideWithSession": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
+        "content-length": "364"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000176"
+        }
+      }
+    },
+    "reviseAllowExternalOnlyWithSession": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
+        "content-length": "364"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000176"
+        }
+      }
+    },
+    "reviseNoChangeWithSession": {
+      "status": 200,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
+        "content-length": "291"
+      },
+      "body": {
+        "ok": true,
+        "data": {
+          "handoffId": "<uuid>",
+          "revision": 1,
+          "rowVersion": 3,
+          "reviewState": "awaiting_recipient",
+          "storageKey": null,
+          "replayed": false
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000176"
+        }
+      }
+    }
+  }
+}

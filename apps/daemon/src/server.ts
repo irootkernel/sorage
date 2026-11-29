@@ -5,7 +5,15 @@ import { type AppError, appError, type IdGenerator, newRequestId, successEnvelop
 import { bearerValue, type SessionService } from "./auth";
 import { WEB_APP_JS, WEB_CSS, WEB_INDEX_HTML } from "./web-assets.generated";
 import { compileRoutes, type RouteEntryInternal } from "./route-kit";
-import { rawHeaderValues, readJsonBody, sendError, sendJson, sendRaw, type DaemonRequestContext } from "./http-kit";
+import {
+  pathImportCliOnlyError,
+  rawHeaderValues,
+  readJsonBody,
+  sendError,
+  sendJson,
+  sendRaw,
+  type DaemonRequestContext,
+} from "./http-kit";
 
 /**
  * The daemon HTTP skeleton of TASK-042: loopback-only bind, the `Host` allowlist of
@@ -507,14 +515,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       const matched = domainRoutes.match(method, url.pathname);
       if (matched !== null) {
         if (matched.route.cliTokenOnly === true && auth.context.kind !== "api-token") {
-          sendError(
-            response,
-            requestId,
-            appError(
-              "FORBIDDEN_ACTOR",
-              "path-based imports are accepted only from the authenticated local CLI context",
-            ),
-          );
+          sendError(response, requestId, pathImportCliOnlyError());
           return;
         }
         let idempotencyKey: string | undefined;
