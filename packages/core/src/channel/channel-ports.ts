@@ -66,6 +66,19 @@ export interface ChannelCounters {
   unhandled: number;
 }
 
+/** Keyset continuation position for `GET /api/v1/channels` (`created_at DESC, id DESC`, SVC-011). */
+export interface ChannelListCursorKey {
+  createdAt: string;
+  id: string;
+}
+
+/** Filter and optional keyset page bounds for reading Channels. */
+export interface ChannelListFilter {
+  state: "open" | "closed" | "all";
+  after?: ChannelListCursorKey | undefined;
+  limit?: number | undefined;
+}
+
 /** The mutation transaction: one `BEGIN IMMEDIATE` through the shared helper, one clock read per transaction. */
 export interface ChannelTransaction {
   channelByName(name: string): Result<ChannelRecord | null, AppError>;
@@ -105,7 +118,7 @@ export interface ChannelReader {
   participant(channelId: string, handle: string): Result<ParticipantRecord | null, AppError>;
   pageMessages(channelId: string, query: MessagePageQuery, limit: number): Result<MessageRecord[], AppError>;
   counters(channelId: string): Result<ChannelCounters, AppError>;
-  listChannels(filter: { state: "open" | "closed" | "all" }): Result<ChannelSummary[], AppError>;
+  listChannels(filter: ChannelListFilter): Result<ChannelSummary[], AppError>;
 }
 
 export interface ChannelRepository {

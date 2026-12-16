@@ -1255,6 +1255,120 @@ function buildComponentSchemas(): JsonObject {
         projectId: { type: "string", format: "uuid", pattern: CANONICAL_UUID_PATTERN },
       },
     },
+
+    // ---- Channels (read-only, zero-write; TASK-181, SVC-011) ----------------
+    ChannelSummary: {
+      type: "object",
+      required: ["id", "name", "title", "state", "main", "createdAt", "closedAt"],
+      additionalProperties: false,
+      properties: {
+        id: prop({ type: "string", format: "uuid" }, "remote_safe"),
+        name: prop({ type: "string" }, "remote_untrusted_text"),
+        title: prop({ type: ["string", "null"] }, "remote_untrusted_text"),
+        state: prop({ type: "string", enum: ["open", "closed"] }, "remote_safe"),
+        main: prop({ type: "string" }, "remote_untrusted_text"),
+        createdAt: prop({ type: "string", format: "date-time" }, "remote_safe"),
+        closedAt: prop({ type: ["string", "null"], format: "date-time" }, "remote_safe"),
+      },
+    },
+    ChannelListData: {
+      type: "object",
+      required: ["items", "nextCursor"],
+      additionalProperties: false,
+      properties: {
+        items: { type: "array", items: { $ref: "#/components/schemas/ChannelSummary" } },
+        nextCursor: prop({ type: ["string", "null"] }, "remote_safe"),
+      },
+    },
+    ChannelParticipantView: {
+      type: "object",
+      required: ["handle", "role", "addedAt", "removedAt"],
+      additionalProperties: false,
+      properties: {
+        handle: prop({ type: "string" }, "remote_untrusted_text"),
+        role: prop({ type: "string", enum: ["main", "worker", "judge"] }, "remote_safe"),
+        addedAt: prop({ type: "string", format: "date-time" }, "remote_safe"),
+        removedAt: prop({ type: ["string", "null"], format: "date-time" }, "remote_safe"),
+      },
+    },
+    ChannelView: {
+      type: "object",
+      required: [
+        "id",
+        "name",
+        "title",
+        "state",
+        "main",
+        "participantCount",
+        "messageCount",
+        "unhandledCount",
+        "participants",
+        "createdAt",
+        "closedAt",
+      ],
+      additionalProperties: false,
+      properties: {
+        id: prop({ type: "string", format: "uuid" }, "remote_safe"),
+        name: prop({ type: "string" }, "remote_untrusted_text"),
+        title: prop({ type: ["string", "null"] }, "remote_untrusted_text"),
+        state: prop({ type: "string", enum: ["open", "closed"] }, "remote_safe"),
+        main: prop({ type: "string" }, "remote_untrusted_text"),
+        participantCount: prop({ type: "integer", minimum: 0 }, "remote_safe"),
+        messageCount: prop({ type: "integer", minimum: 0 }, "remote_safe"),
+        unhandledCount: prop({ type: "integer", minimum: 0 }, "remote_safe"),
+        participants: { type: "array", items: { $ref: "#/components/schemas/ChannelParticipantView" } },
+        createdAt: prop({ type: "string", format: "date-time" }, "remote_safe"),
+        closedAt: prop({ type: ["string", "null"], format: "date-time" }, "remote_safe"),
+      },
+    },
+    ChannelDetailData: {
+      type: "object",
+      required: ["channel"],
+      additionalProperties: false,
+      properties: {
+        channel: { $ref: "#/components/schemas/ChannelView" },
+      },
+    },
+    ChannelMessageView: {
+      type: "object",
+      required: [
+        "seq",
+        "kind",
+        "from",
+        "to",
+        "ref",
+        "body",
+        "bodyPath",
+        "bodyPending",
+        "handled",
+        "handledAt",
+        "handleNote",
+        "createdAt",
+      ],
+      additionalProperties: false,
+      properties: {
+        seq: prop({ type: "integer", minimum: 1 }, "remote_safe"),
+        kind: prop({ type: "string", enum: ["report", "question", "relay_request"] }, "remote_safe"),
+        from: prop({ type: "string" }, "remote_untrusted_text"),
+        to: prop({ type: ["string", "null"] }, "remote_untrusted_text"),
+        ref: prop({ type: ["string", "null"] }, "remote_untrusted_text"),
+        body: prop({ type: ["string", "null"] }, "remote_untrusted_text"),
+        bodyPath: prop({ type: ["string", "null"] }, "mac_only"),
+        bodyPending: prop({ type: "boolean" }, "remote_safe"),
+        handled: prop({ type: "boolean" }, "remote_safe"),
+        handledAt: prop({ type: ["string", "null"], format: "date-time" }, "remote_safe"),
+        handleNote: prop({ type: ["string", "null"] }, "remote_untrusted_text"),
+        createdAt: prop({ type: "string", format: "date-time" }, "remote_safe"),
+      },
+    },
+    ChannelMessagesData: {
+      type: "object",
+      required: ["items"],
+      additionalProperties: false,
+      properties: {
+        items: { type: "array", items: { $ref: "#/components/schemas/ChannelMessageView" } },
+      },
+    },
   };
 }
 
@@ -1271,6 +1385,7 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
   });
   const genericOk = jsonResponse("Success response (`sorage.envelope/v1`).", envelopeSchema({ type: "object" }));
   const idParam = pathParam("id", "Resource identifier (UUID or Project slug where supported).");
+  const channelParam = pathParam("channel", "URL-encoded Channel name or UUID (CHN-002).");
 
   switch (route.operationId) {
     case "runtime.identity":
@@ -1943,6 +2058,93 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
           default: defaultError,
         },
       };
+    case "channel.list":
+      return {
+        listContinuation: {
+          itemPath: "data.items",
+          cursorParam: "cursor",
+          limitParam: "limit",
+          nextCursorPath: "data.nextCursor",
+        },
+        parameters: [
+          queryParam("state", "Channel lifecycle state filter (`open`, `closed`, or `all` default).", {
+            type: "string",
+            enum: ["open", "closed", "all"],
+            default: "all",
+          }),
+          queryParam("limit", "Page size (1..200; default 50).", {
+            type: "integer",
+            minimum: 1,
+            maximum: 200,
+            default: 50,
+          }),
+          queryParam("cursor", "Opaque state-bound keyset continuation cursor.", { type: "string" }),
+        ],
+        responses: {
+          "200": jsonResponse(
+            "Paged Channel summaries (zero-write).",
+            envelopeSchema({ $ref: "#/components/schemas/ChannelListData" }),
+          ),
+          default: defaultError,
+        },
+      };
+    case "channel.get":
+      return {
+        parameters: [channelParam],
+        responses: {
+          "200": jsonResponse(
+            "Channel detail with complete participant roster and counts (zero-write).",
+            envelopeSchema({ $ref: "#/components/schemas/ChannelDetailData" }),
+          ),
+          default: defaultError,
+        },
+      };
+    case "channel.messages":
+      return {
+        listContinuation: {
+          itemPath: "data.items",
+          afterParam: "after",
+          limitParam: "limit",
+          sequenceField: "seq",
+        },
+        parameters: [
+          channelParam,
+          queryParam("all", "Include handled messages when true (default false: unhandled oldest first).", {
+            type: "boolean",
+            default: false,
+          }),
+          queryParam(
+            "after",
+            "Restrict results to messages with sequence number strictly greater than this non-negative safe integer (0..9007199254740991).",
+            { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          ),
+          queryParam(
+            "from",
+            "Filter by active sending participant handle (1 to 64 Unicode scalar values, at most 256 UTF-8 bytes, control-free, CHN-002; validated against the Channel roster).",
+            {
+              type: "string",
+              minLength: 1,
+              maxLength: 64,
+            },
+          ),
+          queryParam("kind", "Filter by message kind.", {
+            type: "string",
+            enum: ["report", "question", "relay_request"],
+          }),
+          queryParam("limit", "Page size (1..200; defaults to configured ui.defaultPageSize, factory default 50).", {
+            type: "integer",
+            minimum: 1,
+            maximum: 200,
+          }),
+        ],
+        responses: {
+          "200": jsonResponse(
+            "Complete-content Channel message listing (zero-write).",
+            envelopeSchema({ $ref: "#/components/schemas/ChannelMessagesData" }),
+          ),
+          default: defaultError,
+        },
+      };
     default:
       throw new Error(`No OpenAPI specification defined for operationId "${route.operationId}"`);
   }
@@ -2015,6 +2217,18 @@ export function buildOpenApiV1Document(): JsonObject {
           limitParam: "limit",
           nextCursorPath: "data.nextCursor",
         },
+        "channel.list": {
+          itemPath: "data.items",
+          cursorParam: "cursor",
+          limitParam: "limit",
+          nextCursorPath: "data.nextCursor",
+        },
+        "channel.messages": {
+          itemPath: "data.items",
+          afterParam: "after",
+          limitParam: "limit",
+          sequenceField: "seq",
+        },
         "handoff.events": {
           itemPath: "data",
           paging: "none",
@@ -2074,7 +2288,7 @@ export function buildDescribeDocument(endpoints: { installationId: string; versi
       },
     ],
     required_headers: [],
-    capabilities: ["handoffs", "memos"],
+    capabilities: ["handoffs", "memos", "channels.read"],
     content_origins: [],
   };
 }

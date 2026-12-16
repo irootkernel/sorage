@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AppError, Result } from "../../src/shared/errors";
 import { addParticipant, closeChannel, createChannel, removeParticipant } from "../../src/channel/channel-commands";
 import { channelError } from "../../src/channel/channel-errors";
+import { listChannelsPage } from "../../src/channel/channel-queries";
+import { encodeCursor, filterHash } from "../../src/primitives/cursor";
 import {
   type ChannelEventInput,
   channelDomainEvent,
@@ -269,20 +271,29 @@ function fakeRepository() {
     participant: transaction.participant,
     pageMessages: transaction.pageMessages,
     counters: transaction.counters,
-    listChannels: (filter) =>
-      ok(
-        [...channels.values()]
-          .filter((channel) => filter.state === "all" || channel.state === filter.state)
-          .map((channel) => ({
-            id: channel.id,
-            name: channel.name,
-            title: channel.title,
-            state: channel.state,
-            main: [...(rosters.get(channel.id)?.values() ?? [])].find((p) => p.role === "main")?.handle ?? "",
-            createdAt: channel.createdAt,
-            closedAt: channel.closedAt,
-          })),
-      ),
+    listChannels: (filter) => {
+      const sorted = [...channels.values()]
+        .filter((channel) => filter.state === "all" || channel.state === filter.state)
+        .sort((left, right) => {
+          if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? 1 : -1;
+          return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+        })
+        .filter((channel) => {
+          if (filter.after === undefined) return true;
+          if (channel.createdAt !== filter.after.createdAt) return channel.createdAt < filter.after.createdAt;
+          return channel.id < filter.after.id;
+        })
+        .map((channel) => ({
+          id: channel.id,
+          name: channel.name,
+          title: channel.title,
+          state: channel.state,
+          main: [...(rosters.get(channel.id)?.values() ?? [])].find((p) => p.role === "main")?.handle ?? "",
+          createdAt: channel.createdAt,
+          closedAt: channel.closedAt,
+        }));
+      return ok(filter.limit === undefined ? sorted : sorted.slice(0, filter.limit));
+    },
   };
 
   const repository: ChannelRepository = {
@@ -625,5 +636,68 @@ describe("the rebuilt command behavior", () => {
   it("keeps the name bound within its byte budget", () => {
     expect(utf8ByteLength("\uc544".repeat(86))).toBeGreaterThan(CHANNEL_NAME_BYTES);
     expect(validateChannelName("\uc544".repeat(86)).ok).toBe(false);
+  });
+
+  it("pages Channels deterministically with state-bound keyset cursors and strict bounds (SVC-011)", () => {
+    const h = harness();
+    // Create 3 channels sharing the exact same timestamp to test (createdAt DESC, id DESC) tie-breaking.
+    const c1 = unwrap(createChannel(h.ports, { name: "chan-1" })).channel;
+    const c2 = unwrap(createChannel(h.ports, { name: "chan-2" })).channel;
+    const c3 = unwrap(createChannel(h.ports, { name: "chan-3" })).channel;
+    unwrap(closeChannel(h.ports, { channelRef: c2.id }));
+
+    // Page through all 3 with limit=2 -> 2 items + nextCursor, then 1 item + null.
+    const page1 = unwrap(listChannelsPage(h.ports, { limit: 2 }));
+    expect(page1.items.map((item) => item.id)).toEqual([c3.id, c2.id]);
+    expect(page1.nextCursor).not.toBeNull();
+
+    const page2 = unwrap(listChannelsPage(h.ports, { limit: 2, cursor: page1.nextCursor }));
+    expect(page2.items.map((item) => item.id)).toEqual([c1.id]);
+    expect(page2.nextCursor).toBeNull();
+
+    // State filter mismatch with cursor fails 422 CURSOR_INVALID.
+    const mismatch = listChannelsPage(h.ports, { state: "open", cursor: page1.nextCursor });
+    expect(!mismatch.ok && mismatch.error.code).toBe("CURSOR_INVALID");
+
+    // Empty, tampered, or checksum-valid-but-invalid-timestamp cursors fail CURSOR_INVALID (B3).
+    const allIdentity = filterHash({
+      namespace: "channels",
+      installationId: h.ports.installationId,
+      state: "all",
+    });
+    const invalidTimestampCursors = [
+      "not-a-timestamp",
+      "2026-02-30T00:00:00.000Z",
+      "2026-12-17T08:00:00Z",
+      "2026-12-17",
+    ].map((badTs) =>
+      encodeCursor({
+        filterHash: allIdentity,
+        lastSortKey: JSON.stringify([badTs, c3.id]),
+        limit: 2,
+      }),
+    );
+    for (const badCursor of ["", "not-a-cursor", `${page1.nextCursor ?? ""}x`, ...invalidTimestampCursors]) {
+      const bad = listChannelsPage(h.ports, { cursor: badCursor });
+      expect(!bad.ok && bad.error.code, badCursor).toBe("CURSOR_INVALID");
+    }
+
+    // Filtered open/closed pages match state cleanly.
+    const openPage = unwrap(listChannelsPage(h.ports, { state: "open", limit: 1 }));
+    expect(openPage.items.map((item) => item.id)).toEqual([c3.id]);
+    expect(openPage.nextCursor).not.toBeNull();
+    const openPage2 = unwrap(listChannelsPage(h.ports, { state: "open", cursor: openPage.nextCursor }));
+    expect(openPage2.items.map((item) => item.id)).toEqual([c1.id]);
+    expect(openPage2.nextCursor).toBeNull();
+
+    const closedPage = unwrap(listChannelsPage(h.ports, { state: "closed" }));
+    expect(closedPage.items.map((item) => item.id)).toEqual([c2.id]);
+    expect(closedPage.nextCursor).toBeNull();
+
+    // Bounds & state validation fail CHN_INVALID_INPUT.
+    for (const badInput of [{ state: "active" }, { limit: 0 }, { limit: -1 }, { limit: 201 }, { limit: 1.5 }]) {
+      const res = listChannelsPage(h.ports, badInput);
+      expect(!res.ok && res.error.code, JSON.stringify(badInput)).toBe("CHN_INVALID_INPUT");
+    }
   });
 });

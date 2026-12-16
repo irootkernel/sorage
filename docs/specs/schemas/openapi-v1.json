@@ -50,6 +50,18 @@
         "limitParam": "limit",
         "nextCursorPath": "data.nextCursor"
       },
+      "channel.list": {
+        "itemPath": "data.items",
+        "cursorParam": "cursor",
+        "limitParam": "limit",
+        "nextCursorPath": "data.nextCursor"
+      },
+      "channel.messages": {
+        "itemPath": "data.items",
+        "afterParam": "after",
+        "limitParam": "limit",
+        "sequenceField": "seq"
+      },
       "handoff.events": {
         "itemPath": "data",
         "paging": "none",
@@ -5133,6 +5145,284 @@
           }
         }
       }
+    },
+    "/channels": {
+      "get": {
+        "operationId": "channel.list",
+        "summary": "List Channels with state filtering and opaque keyset cursor pagination (zero-write).",
+        "tags": [
+          "Channels"
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Channel lifecycle state filter (`open`, `closed`, or `all` default).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed",
+                "all"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size (1..200; default 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque state-bound keyset continuation cursor.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-aquarium-list-continuation": {
+          "itemPath": "data.items",
+          "cursorParam": "cursor",
+          "limitParam": "limit",
+          "nextCursorPath": "data.nextCursor"
+        },
+        "responses": {
+          "200": {
+            "description": "Paged Channel summaries (zero-write).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "x-aquarium-sensitivity": "remote_safe"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ChannelListData"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/EnvelopeMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Sorage error envelope (`sorage.envelope/v1`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/channels/{channel}": {
+      "get": {
+        "operationId": "channel.get",
+        "summary": "Read one Channel with its complete participant roster and message counts (zero-write).",
+        "tags": [
+          "Channels"
+        ],
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "description": "URL-encoded Channel name or UUID (CHN-002).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel detail with complete participant roster and counts (zero-write).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "x-aquarium-sensitivity": "remote_safe"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ChannelDetailData"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/EnvelopeMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Sorage error envelope (`sorage.envelope/v1`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/channels/{channel}/messages": {
+      "get": {
+        "operationId": "channel.messages",
+        "summary": "List Channel messages with complete untrusted bodies and sequence continuation (zero-write).",
+        "tags": [
+          "Channels"
+        ],
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "description": "URL-encoded Channel name or UUID (CHN-002).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "description": "Include handled messages when true (default false: unhandled oldest first).",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Restrict results to messages with sequence number strictly greater than this non-negative safe integer (0..9007199254740991).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active sending participant handle (1 to 64 Unicode scalar values, at most 256 UTF-8 bytes, control-free, CHN-002; validated against the Channel roster).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Filter by message kind.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "report",
+                "question",
+                "relay_request"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size (1..200; defaults to configured ui.defaultPageSize, factory default 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "x-aquarium-list-continuation": {
+          "itemPath": "data.items",
+          "afterParam": "after",
+          "limitParam": "limit",
+          "sequenceField": "seq"
+        },
+        "responses": {
+          "200": {
+            "description": "Complete-content Channel message listing (zero-write).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "x-aquarium-sensitivity": "remote_safe"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ChannelMessagesData"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/EnvelopeMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Sorage error envelope (`sorage.envelope/v1`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7946,6 +8236,325 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "ChannelSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "title",
+          "state",
+          "main",
+          "createdAt",
+          "closedAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "name": {
+            "type": "string",
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "main": {
+            "type": "string",
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          }
+        }
+      },
+      "ChannelListData": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_safe"
+          }
+        }
+      },
+      "ChannelParticipantView": {
+        "type": "object",
+        "required": [
+          "handle",
+          "role",
+          "addedAt",
+          "removedAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string",
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "main",
+              "worker",
+              "judge"
+            ],
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "removedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          }
+        }
+      },
+      "ChannelView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "title",
+          "state",
+          "main",
+          "participantCount",
+          "messageCount",
+          "unhandledCount",
+          "participants",
+          "createdAt",
+          "closedAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "name": {
+            "type": "string",
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "main": {
+            "type": "string",
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "participantCount": {
+            "type": "integer",
+            "minimum": 0,
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "messageCount": {
+            "type": "integer",
+            "minimum": 0,
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "unhandledCount": {
+            "type": "integer",
+            "minimum": 0,
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelParticipantView"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          }
+        }
+      },
+      "ChannelDetailData": {
+        "type": "object",
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelView"
+          }
+        }
+      },
+      "ChannelMessageView": {
+        "type": "object",
+        "required": [
+          "seq",
+          "kind",
+          "from",
+          "to",
+          "ref",
+          "body",
+          "bodyPath",
+          "bodyPending",
+          "handled",
+          "handledAt",
+          "handleNote",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "report",
+              "question",
+              "relay_request"
+            ],
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "from": {
+            "type": "string",
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "bodyPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "mac_only"
+          },
+          "bodyPending": {
+            "type": "boolean",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "handled": {
+            "type": "boolean",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "handledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "handleNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-aquarium-sensitivity": "remote_untrusted_text"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "x-aquarium-sensitivity": "remote_safe"
+          }
+        }
+      },
+      "ChannelMessagesData": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelMessageView"
+            }
           }
         }
       }

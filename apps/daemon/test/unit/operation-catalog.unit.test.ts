@@ -151,6 +151,18 @@ describe("catalogRouteFlags and build-openapi --check drift gate", () => {
         passiveReadAllowed: true,
         zeroWrite: true,
       });
+      for (const [path, operationId] of [
+        ["/api/v1/channels", "channel.list"],
+        ["/api/v1/channels/{channel}", "channel.get"],
+        ["/api/v1/channels/{channel}/messages", "channel.messages"],
+      ] as const) {
+        const flags = catalogRouteFlags("GET", path);
+        expect(flags, path).toEqual({
+          operationId,
+          passiveReadAllowed: true,
+          zeroWrite: true,
+        });
+      }
       expect(catalogRouteFlags("GET", "/api/v1/handoffs/{id}/artifact/content").passiveReadAllowed).toBeUndefined();
       expect(catalogRouteFlags("GET", "/api/v1/diagnostics").passiveReadAllowed).toBeUndefined();
     } finally {

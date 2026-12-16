@@ -48,6 +48,7 @@ export const APP_ADAPTERS_ALLOWLIST: Record<string, readonly string[]> = {
   ],
   "@sorage/daemon": [
     "src/memo-command-ports",
+    "src/channel-command-ports",
     "src/backup-command-ports",
     "src/config-command-ports",
     "src/daemon-command-ports",

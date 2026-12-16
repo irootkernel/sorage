@@ -408,19 +408,25 @@ export function createSqliteChannelRepository(
     counters: transaction.counters,
     listChannels: (filter) =>
       databaseResult(() => {
-        const rows = (filter.state === "all"
-          ? db
-              .prepare(
-                `SELECT c.*, (SELECT p.handle FROM channel_participants p WHERE p.channel_id = c.id AND p.role = 'main') AS main_handle
-                     FROM channels c ORDER BY c.created_at DESC, c.id DESC`,
-              )
-              .all()
-          : db
-              .prepare(
-                `SELECT c.*, (SELECT p.handle FROM channel_participants p WHERE p.channel_id = c.id AND p.role = 'main') AS main_handle
-                     FROM channels c WHERE c.state = ? ORDER BY c.created_at DESC, c.id DESC`,
-              )
-              .all(filter.state)) as unknown as Array<ChannelRow & { main_handle: string | null }>;
+        const where: string[] = [];
+        const params: unknown[] = [];
+        if (filter.state !== "all") {
+          where.push("c.state = ?");
+          params.push(filter.state);
+        }
+        if (filter.after !== undefined) {
+          where.push("(c.created_at < ? OR (c.created_at = ? AND c.id < ?))");
+          params.push(filter.after.createdAt, filter.after.createdAt, filter.after.id);
+        }
+        const whereClause = where.length === 0 ? "" : ` WHERE ${where.join(" AND ")}`;
+        const limitClause = filter.limit === undefined ? "" : " LIMIT ?";
+        if (filter.limit !== undefined) params.push(filter.limit);
+        const rows = db
+          .prepare(
+            `SELECT c.*, (SELECT p.handle FROM channel_participants p WHERE p.channel_id = c.id AND p.role = 'main') AS main_handle
+               FROM channels c${whereClause} ORDER BY c.created_at DESC, c.id DESC${limitClause}`,
+          )
+          .all(...params) as unknown as Array<ChannelRow & { main_handle: string | null }>;
         return ok(
           rows.map((row) => ({
             id: row.id,

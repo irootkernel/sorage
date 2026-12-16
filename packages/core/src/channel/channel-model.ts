@@ -28,7 +28,10 @@ export const CHANNEL_REF_SCALARS = 200;
 export const CHANNEL_REF_BYTES = 800;
 export const CHANNEL_NOTE_BYTES = 8_000;
 
-/** The validated list upper bound of the `channel messages --limit` option (section 38.4). */
+/** The default page size for bounded `GET /api/v1/channels` cursor pagination (SVC-011, §43.9). */
+export const CHANNEL_LIST_DEFAULT_LIMIT = 50;
+
+/** The validated list upper bound of Channel list and `channel messages --limit` options (section 38.4, §43.9). */
 export const CHANNEL_LIST_MAX_LIMIT = 200;
 
 /** The Channel domain schema floor: Channel surfaces exist only from version 11 on (SHR-009). */

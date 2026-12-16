@@ -60,14 +60,9 @@ const routes: FlatRoute[] = [
 
 /**
  * Routes that later tasks or milestones own; the catalog row exists, the route does not yet.
- * TASK-181 removes the three read-only Channel routes; TASK-182 removes GET /api/v1/changes.
+ * TASK-182 removes GET /api/v1/changes.
  */
-const DEFERRED = new Set<string>([
-  "GET /api/v1/changes",
-  "GET /api/v1/channels",
-  "GET /api/v1/channels/{channel}",
-  "GET /api/v1/channels/{channel}/messages",
-]);
+const DEFERRED = new Set<string>(["GET /api/v1/changes"]);
 
 describe("the symbolic error to HTTP status matrix (API-011)", () => {
   it("maps every catalogue code to the status the section 15 table documents", () => {
@@ -155,6 +150,13 @@ describe("the shared route and CLI table", () => {
     { route: "GET /api/v1/config", cli: "sorage config show", useCase: "showConfiguration" },
     { route: "PUT /api/v1/config", cli: "sorage config set", useCase: "setConfigurationValue" },
     { route: "POST /api/v1/token/rotate", cli: "sorage token rotate", useCase: "rotateApiToken" },
+    { route: "GET /api/v1/channels", cli: "sorage channel list", useCase: "listChannelsPage" },
+    { route: "GET /api/v1/channels/{channel}", cli: "sorage channel show", useCase: "showChannel" },
+    {
+      route: "GET /api/v1/channels/{channel}/messages",
+      cli: "sorage channel messages",
+      useCase: "listChannelMessages",
+    },
   ];
 
   it("pairs every route with the CLI command and core use case that owns it", () => {

@@ -40,11 +40,15 @@ const operationsGoldenPath = fileURLToPath(new URL("./golden/aquarium-operations
 
 /**
  * Independent normative oracle copied verbatim from interfaces-and-operations.md §43.3
- * for TASK-179 (pre-TASK-181 Channel reads and pre-TASK-182 `/api/v1/changes`).
+ * for TASK-181 (38 approved remote operations: TASK-179 35 + 3 read-only Channel routes;
+ * TASK-182 `/api/v1/changes` remains omitted until TASK-182 ships).
  * Any extra OR missing `remote: true` entry in the manifest MUST fail this test (D16 ceiling).
  */
-const APPROVED_REMOTE_OPERATIONS_T179 = [
+const APPROVED_REMOTE_OPERATIONS_T181 = [
   "backup.status",
+  "channel.get",
+  "channel.list",
+  "channel.messages",
   "config.get",
   "handoff.accept",
   "handoff.archive",
@@ -314,6 +318,7 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     const parsed = JSON.parse(uds.rawBody) as DescribeDocument;
     expect(parsed.schema).toBe("aquarium.describe/v1");
     expect("ok" in parsed).toBe(false);
+    expect(parsed.capabilities).toEqual(["handoffs", "memos", "channels.read"]);
     const trackedDigest = `sha256:${createHash("sha256").update(readFileSync(trackedOpenApiPath)).digest("hex")}`;
     expect(parsed.api[0]?.digest).toBe(trackedDigest);
     expect(parsed.api[0]?.digest).toBe(OPENAPI_V1_DIGEST);
@@ -441,14 +446,15 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
   });
 });
 
-describe("D16 remote-scope ceiling and multi-shape parity (SVC-005, SVC-006)", () => {
-  it("marks remote: true for the EXACT approved TASK-179 D16 set and nothing extra or missing", () => {
+describe("D16 remote-scope ceiling and multi-shape parity (SVC-005, SVC-006, SVC-011)", () => {
+  it("marks remote: true for the EXACT approved TASK-181 D16 set (38 operations) and nothing extra or missing", () => {
     const manifest = buildOperationManifest();
     const actualRemote = manifest.operations
       .filter((op) => op.remote)
       .map((op) => op.id)
       .sort();
-    expect(actualRemote).toEqual([...APPROVED_REMOTE_OPERATIONS_T179].sort());
+    expect(actualRemote).toHaveLength(38);
+    expect(actualRemote).toEqual([...APPROVED_REMOTE_OPERATIONS_T181].sort());
 
     // Explicit regressions for R3-11 and Item 14 Option A.
     for (const localOnlyId of [
@@ -696,6 +702,31 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
     });
     expect(openapi["x-aquarium-contract"].listContinuation["handoff.list"]?.itemPath).toBe("data.handoffs");
     expect(openapi["x-aquarium-contract"].listContinuation["memo.list"]?.itemPath).toBe("data.items");
+    expect(openapi["x-aquarium-contract"].listContinuation["channel.list"]).toEqual({
+      itemPath: "data.items",
+      cursorParam: "cursor",
+      limitParam: "limit",
+      nextCursorPath: "data.nextCursor",
+    });
+    expect(openapi["x-aquarium-contract"].listContinuation["channel.messages"]).toEqual({
+      itemPath: "data.items",
+      afterParam: "after",
+      limitParam: "limit",
+      sequenceField: "seq",
+    });
+
+    // B4: Channel messages OpenAPI parameter bounds (`after` safe integer max & `from` 64-scalar handle bound).
+    const chMsgParams = openapi.paths["/channels/{channel}/messages"]?.get?.parameters ?? [];
+    expect(chMsgParams.find((param) => param.in === "query" && param.name === "after")?.schema).toEqual({
+      type: "integer",
+      minimum: 0,
+      maximum: 9007199254740991,
+    });
+    expect(chMsgParams.find((param) => param.in === "query" && param.name === "from")?.schema).toEqual({
+      type: "string",
+      minLength: 1,
+      maxLength: 64,
+    });
 
     // R3-09 / R1-32 mac_only sensitivity pin on critical host-path/internal/error fields (§43.5).
     expect(schemas.RuntimeStatusData?.properties?.host?.["x-aquarium-sensitivity"]).toBe("mac_only");
@@ -710,6 +741,50 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
     expect(schemas.VaultStatusData?.properties?.path?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.VaultStatusData?.properties?.layoutProblems?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.BackupRunRow?.properties?.failureMessage?.["x-aquarium-sensitivity"]).toBe("mac_only");
+    expect(schemas.ChannelMessageView?.properties?.bodyPath?.["x-aquarium-sensitivity"]).toBe("mac_only");
+    for (const field of ["from", "to", "ref", "body", "handleNote"] as const) {
+      expect(schemas.ChannelMessageView?.properties?.[field]?.["x-aquarium-sensitivity"], `msg.${field}`).toBe(
+        "remote_untrusted_text",
+      );
+    }
+    for (const field of ["seq", "kind", "bodyPending", "handled", "handledAt", "createdAt"] as const) {
+      expect(schemas.ChannelMessageView?.properties?.[field]?.["x-aquarium-sensitivity"], `msg.${field}`).toBe(
+        "remote_safe",
+      );
+    }
+    for (const field of ["name", "title", "main"] as const) {
+      expect(schemas.ChannelSummary?.properties?.[field]?.["x-aquarium-sensitivity"], `summary.${field}`).toBe(
+        "remote_untrusted_text",
+      );
+      expect(schemas.ChannelView?.properties?.[field]?.["x-aquarium-sensitivity"], `view.${field}`).toBe(
+        "remote_untrusted_text",
+      );
+    }
+    for (const field of ["id", "state", "createdAt", "closedAt"] as const) {
+      expect(schemas.ChannelSummary?.properties?.[field]?.["x-aquarium-sensitivity"], `summary.${field}`).toBe(
+        "remote_safe",
+      );
+    }
+    expect(schemas.ChannelListData?.properties?.nextCursor?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    expect(schemas.ChannelParticipantView?.properties?.handle?.["x-aquarium-sensitivity"]).toBe(
+      "remote_untrusted_text",
+    );
+    for (const field of ["role", "addedAt", "removedAt"] as const) {
+      expect(schemas.ChannelParticipantView?.properties?.[field]?.["x-aquarium-sensitivity"], `part.${field}`).toBe(
+        "remote_safe",
+      );
+    }
+    for (const field of [
+      "id",
+      "state",
+      "participantCount",
+      "messageCount",
+      "unhandledCount",
+      "createdAt",
+      "closedAt",
+    ] as const) {
+      expect(schemas.ChannelView?.properties?.[field]?.["x-aquarium-sensitivity"], `view.${field}`).toBe("remote_safe");
+    }
     expect(schemas.EnvelopeMeta?.properties?.requestId?.["x-aquarium-sensitivity"]).toBe("mac_only");
     const errProps = schemas.ErrorEnvelope?.properties?.error as {
       properties?: Record<string, Record<string, unknown>>;

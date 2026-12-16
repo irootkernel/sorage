@@ -412,6 +412,43 @@ function notReady(path: string): AppError {
   return appError("NOT_FOUND", `no endpoint at ${path}`, { path });
 }
 
+/**
+ * Extracts the raw request-target pathname before `?` or `#` without collapsing
+ * dot segments (`.`, `..`, `%2E`, `%2E%2E`) or decoding percent-escapes.
+ */
+export function rawPathnameOf(rawUrl: string | undefined): string {
+  const input = rawUrl ?? "/";
+  const queryIndex = input.indexOf("?");
+  const hashIndex = input.indexOf("#");
+  let end = input.length;
+  if (queryIndex !== -1 && queryIndex < end) end = queryIndex;
+  if (hashIndex !== -1 && hashIndex < end) end = hashIndex;
+  const pathPart = input.slice(0, end);
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(pathPart)) {
+    const schemeEnd = pathPart.indexOf("://") + 3;
+    const slash = pathPart.indexOf("/", schemeEnd);
+    return slash === -1 ? "/" : pathPart.slice(slash);
+  }
+  return pathPart === "" ? "/" : pathPart;
+}
+
+/**
+ * Preserves raw undecoded path segments on Channel and static-asset prefixes so
+ * encoded dot Channel names (`%2E`, `%2E%2E`) never collapse into sibling routes
+ * (e.g. `/api/v1/channels/%2E/messages` -> `/api/v1/channels/messages`) and raw
+ * dot-segments under `/assets/` cannot traverse to other routes.
+ */
+function effectivePathnameOf(rawPathname: string, normalizedPathname: string): string {
+  if (
+    rawPathname === "/api/v1/channels" ||
+    rawPathname.startsWith("/api/v1/channels/") ||
+    rawPathname.startsWith("/assets/")
+  ) {
+    return rawPathname;
+  }
+  return normalizedPathname;
+}
+
 export type DaemonRequestHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
 /**
@@ -528,9 +565,11 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      requestPathname = url.pathname;
-      const isPublicPath = publicPaths.has(url.pathname);
-      const route = routes.find((entry) => entry.path === url.pathname && entry.method === method);
+      const rawPathname = rawPathnameOf(request.url);
+      const effectivePathname = effectivePathnameOf(rawPathname, url.pathname);
+      requestPathname = effectivePathname;
+      const isPublicPath = publicPaths.has(effectivePathname);
+      const route = routes.find((entry) => entry.path === effectivePathname && entry.method === method);
 
       // The public meta endpoints answer without a credential; their method rule is
       // still enforced, so a wrong verb on a public path is a 405, not a 401.
@@ -560,10 +599,10 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         sendError(
           response,
           requestId,
-          appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${url.pathname}`, {
-            path: url.pathname,
+          appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${effectivePathname}`, {
+            path: effectivePathname,
             allow: routes
-              .filter((entry) => entry.path === url.pathname)
+              .filter((entry) => entry.path === effectivePathname)
               .map((entry) => entry.method)
               .join(", "),
           }),
@@ -574,7 +613,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       // The session exchange is the only endpoint that takes the one-time fragment
       // secret instead of a bearer token (SEC-019); on UDS it is local_only and
       // refused before reading any body or touching one-time secrets (SVC-003).
-      if (url.pathname === sessionPath) {
+      if (effectivePathname === sessionPath) {
         if (method !== "POST") {
           sendError(
             response,
@@ -636,7 +675,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           sendError(
             response,
             requestId,
-            appError("UNAUTHENTICATED", "no Authorization header was presented", { path: url.pathname }),
+            appError("UNAUTHENTICATED", "no Authorization header was presented", { path: effectivePathname }),
           );
           return;
         }
@@ -644,7 +683,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           sendError(
             response,
             requestId,
-            appError("NOT_FOUND", `no endpoint at ${url.pathname}`, { path: url.pathname }),
+            appError("NOT_FOUND", `no endpoint at ${effectivePathname}`, { path: effectivePathname }),
           );
           return;
         }
@@ -656,7 +695,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         authContext = auth.context;
       }
 
-      if (url.pathname === rotatePath) {
+      if (effectivePathname === rotatePath) {
         if (method !== "POST") {
           sendError(
             response,
@@ -707,7 +746,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
 
-      const matched = domainRoutes.match(method, url.pathname);
+      const matched = domainRoutes.match(method, effectivePathname);
       if (matched !== null) {
         logOperation = matched.route.operationId;
         logZeroWrite = matched.route.zeroWrite === true;
@@ -879,13 +918,13 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         }
         return;
       }
-      const domainAllowed = domainRoutes.allowedMethods(url.pathname);
+      const domainAllowed = domainRoutes.allowedMethods(effectivePathname);
       if (domainAllowed.length > 0) {
         sendError(
           response,
           requestId,
-          appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${url.pathname}`, {
-            path: url.pathname,
+          appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${effectivePathname}`, {
+            path: effectivePathname,
             allow: domainAllowed.join(", "),
           }),
         );
@@ -925,22 +964,26 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         });
         return;
       }
-      if (paths.has(url.pathname)) {
+      if (paths.has(effectivePathname)) {
         const allowed = routes
-          .filter((entry) => entry.path === url.pathname)
+          .filter((entry) => entry.path === effectivePathname)
           .map((entry) => entry.method)
-          .concat(url.pathname === sessionPath ? ["POST"] : []);
+          .concat(effectivePathname === sessionPath ? ["POST"] : []);
         sendError(
           response,
           requestId,
-          appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${url.pathname}`, {
-            path: url.pathname,
+          appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${effectivePathname}`, {
+            path: effectivePathname,
             allow: allowed.join(", "),
           }),
         );
         return;
       }
-      sendError(response, requestId, appError("NOT_FOUND", `no endpoint at ${url.pathname}`, { path: url.pathname }));
+      sendError(
+        response,
+        requestId,
+        appError("NOT_FOUND", `no endpoint at ${effectivePathname}`, { path: effectivePathname }),
+      );
     } catch (cause) {
       const error: AppError = isAppError(cause)
         ? cause

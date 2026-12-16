@@ -1009,6 +1009,33 @@
         "Idempotency-Key",
         "Idempotency-Mode"
       ]
+    },
+    {
+      "id": "channel.list",
+      "method": "GET",
+      "path": "/channels",
+      "class": "read",
+      "remote": true,
+      "body": "none",
+      "response": "json"
+    },
+    {
+      "id": "channel.get",
+      "method": "GET",
+      "path": "/channels/{channel}",
+      "class": "read",
+      "remote": true,
+      "body": "none",
+      "response": "json"
+    },
+    {
+      "id": "channel.messages",
+      "method": "GET",
+      "path": "/channels/{channel}/messages",
+      "class": "read",
+      "remote": true,
+      "body": "none",
+      "response": "json"
     }
   ],
   "errors": [

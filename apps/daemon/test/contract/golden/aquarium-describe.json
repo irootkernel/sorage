@@ -8,7 +8,7 @@
     {
       "base": "/api/v1",
       "contract": "openapi-3.1",
-      "digest": "sha256:1b469fb0fff707400d56b8c439c053ef294d02ec5dca60b6daaa9a79b420069c",
+      "digest": "sha256:e704d49c5dee3defa3c996f2d9539dfbe7b6714278fb3d7531bdd5c4d4a44a97",
       "envelope": "sorage.envelope/v1"
     }
   ],
@@ -24,7 +24,8 @@
   "required_headers": [],
   "capabilities": [
     "handoffs",
-    "memos"
+    "memos",
+    "channels.read"
   ],
   "content_origins": []
 }

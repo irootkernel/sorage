@@ -1,14 +1,18 @@
+import { decodeCursor, encodeCursor, filterHash } from "../primitives/cursor";
+import { isCanonicalUtcTimestamp } from "../primitives/identity";
 import { appError, err, ok, type Result } from "../shared/errors";
 import { channelNotFound, invalid, resolveChannel } from "./channel-internal";
 import {
+  CHANNEL_LIST_DEFAULT_LIMIT,
   CHANNEL_LIST_MAX_LIMIT,
   type ChannelSummary,
   type ChannelView,
+  isChannelUuid,
   type MessageKind,
   type MessageRecord,
   type MessageView,
 } from "./channel-model";
-import type { ChannelCommandPorts } from "./channel-ports";
+import type { ChannelCommandPorts, ChannelListCursorKey } from "./channel-ports";
 import { validateChannelHandle } from "./channel-validation";
 import { channelViewOf, messageViewOf } from "./channel-views";
 
@@ -28,6 +32,84 @@ export function listChannels(
   const listed = ports.channels.read((reader) => reader.listChannels({ state }));
   if (!listed.ok) return listed;
   return ok({ items: listed.value });
+}
+
+export interface ListChannelsPageInput {
+  state?: unknown;
+  limit?: unknown;
+  cursor?: unknown;
+}
+
+export interface ListedChannelsPage {
+  items: ChannelSummary[];
+  nextCursor: string | null;
+}
+
+/**
+ * Bounded keyset-cursor Channel list for `GET /api/v1/channels` (SVC-011, §43.3, §43.9):
+ * `state` defaults to `all`, `limit` defaults to 50 (min 1, max 200), ordered newest first
+ * (`created_at DESC, id DESC`), with an opaque cursor bound to `state` and installation identity.
+ */
+export function listChannelsPage(
+  ports: ChannelCommandPorts,
+  input: ListChannelsPageInput = {},
+): Result<ListedChannelsPage> {
+  const state = input.state === undefined || input.state === null ? "all" : input.state;
+  if (state !== "open" && state !== "closed" && state !== "all") {
+    return invalid("Channel list accepts state open, closed or all");
+  }
+  let limit = CHANNEL_LIST_DEFAULT_LIMIT;
+  if (input.limit !== undefined && input.limit !== null) {
+    if (typeof input.limit !== "number" || !Number.isSafeInteger(input.limit) || input.limit < 1) {
+      return invalid("The limit parameter is a positive integer");
+    }
+    if (input.limit > CHANNEL_LIST_MAX_LIMIT) {
+      return invalid(`The limit parameter is at most ${String(CHANNEL_LIST_MAX_LIMIT)}`);
+    }
+    limit = input.limit;
+  }
+  const identity = filterHash({
+    namespace: "channels",
+    installationId: ports.installationId,
+    state,
+  });
+  let after: ChannelListCursorKey | undefined;
+  if (input.cursor !== undefined && input.cursor !== null) {
+    if (typeof input.cursor !== "string" || input.cursor.length === 0) {
+      return err(appError("CURSOR_INVALID", "Invalid Channel list cursor", { cursor: true }));
+    }
+    const decoded = decodeCursor(input.cursor, identity);
+    if (!decoded.ok) return decoded;
+    let parsedTuple: unknown;
+    try {
+      parsedTuple = JSON.parse(decoded.value.lastSortKey);
+    } catch {
+      return err(appError("CURSOR_INVALID", "Invalid Channel cursor tuple", { cursor: true }));
+    }
+    if (
+      !Array.isArray(parsedTuple) ||
+      parsedTuple.length !== 2 ||
+      !isCanonicalUtcTimestamp(parsedTuple[0]) ||
+      !isChannelUuid(parsedTuple[1])
+    ) {
+      return err(appError("CURSOR_INVALID", "Invalid Channel cursor tuple", { cursor: true }));
+    }
+    after = { createdAt: parsedTuple[0], id: parsedTuple[1] };
+  }
+  const listed = ports.channels.read((reader) => reader.listChannels({ state, after, limit: limit + 1 }));
+  if (!listed.ok) return listed;
+  const overflow = listed.value.length > limit;
+  const items = overflow ? listed.value.slice(0, limit) : listed.value;
+  const last = items.at(-1);
+  const nextCursor =
+    overflow && last !== undefined
+      ? encodeCursor({
+          filterHash: identity,
+          lastSortKey: JSON.stringify([last.createdAt, last.id]),
+          limit,
+        })
+      : null;
+  return ok({ items, nextCursor });
 }
 
 export interface ShowChannelInput {

@@ -19,6 +19,8 @@ export interface RouteEntryInternal {
   zeroWrite?: boolean;
   /** True when the route is bodyless and reads its explicit actor strictly from query params. */
   actorQueryOnly?: boolean;
+  /** True when path parameter segments are passed undecoded for strict route-level UTF-8 decoding. */
+  rawPathParams?: boolean;
   idempotencyScope?: "send" | "revise" | "deletion-approve" | "backup-run";
 }
 
@@ -43,6 +45,8 @@ function matchPath(route: CompiledRoute, path: string[]): Record<string, string>
     const value = path[index] as string;
     if ("literal" in segment) {
       if (segment.literal !== value) return null;
+    } else if (route.route.rawPathParams === true) {
+      params[segment.parameter] = value;
     } else {
       try {
         params[segment.parameter] = decodeURIComponent(value);

@@ -19,4 +19,33 @@ describe("compileRoutes", () => {
     expect(routes.match("GET", "/handoffs/%ZZ")).toBeNull();
     expect(routes.allowedMethods("/handoffs/%ZZ")).toEqual([]);
   });
+
+  it("preserves raw segments when rawPathParams is enabled for strict route-level decoding (B1)", () => {
+    const channelShow: RouteEntryInternal = {
+      method: "GET",
+      pattern: "/api/v1/channels/{channel}",
+      rawPathParams: true,
+      handler: () => undefined,
+    };
+    const channelMessages: RouteEntryInternal = {
+      method: "GET",
+      pattern: "/api/v1/channels/{channel}/messages",
+      rawPathParams: true,
+      handler: () => undefined,
+    };
+    const channelRoutes = compileRoutes([channelShow, channelMessages]);
+    expect(channelRoutes.match("GET", "/api/v1/channels/%2E")).toEqual({
+      route: channelShow,
+      params: { channel: "%2E" },
+    });
+    expect(channelRoutes.match("GET", "/api/v1/channels/%2E%2E/messages")).toEqual({
+      route: channelMessages,
+      params: { channel: "%2E%2E" },
+    });
+    expect(channelRoutes.match("GET", "/api/v1/channels/%FF")).toEqual({
+      route: channelShow,
+      params: { channel: "%FF" },
+    });
+    expect(channelRoutes.allowedMethods("/api/v1/channels/%2E")).toEqual(["GET"]);
+  });
 });

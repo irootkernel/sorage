@@ -28,6 +28,7 @@ export type RouteGroup =
   | "handoff-mutation"
   | "ops"
   | "memo"
+  | "channel-read"
   | "cli-only";
 
 export interface OperationPrecondition {
@@ -140,10 +141,10 @@ const IDEMPOTENCY_KEY_HEADER: readonly string[] = ["Idempotency-Key"];
 const MEMO_IDEMPOTENCY_HEADERS: readonly string[] = ["Idempotency-Key", "Idempotency-Mode"];
 
 /**
- * Normative route and request-shape catalog for TASK-179 (all currently implemented
- * `/api/v1` routes plus route-less CLI-only `backup.restore`). Unimplemented
- * TASK-181 Channel read routes and TASK-182 `GET /api/v1/changes` are deliberately
- * absent until their owning Tasks ship.
+ * Normative route and request-shape catalog for EPIC-026 (all currently implemented
+ * `/api/v1` routes, including TASK-181 read-only zero-write Channel routes, plus
+ * route-less CLI-only `backup.restore`). Unimplemented TASK-182 `GET /api/v1/changes`
+ * is deliberately absent until its owning Task ships.
  */
 export const OPERATION_CATALOG: readonly CatalogOperationDefinition[] = [
   // ---- Runtime & skeleton ---------------------------------------------------
@@ -1155,6 +1156,47 @@ export const OPERATION_CATALOG: readonly CatalogOperationDefinition[] = [
     routeGroup: "memo",
     tag: "Memos",
     summary: "Reopen a closed Project Memo.",
+  },
+
+  // ---- Channels (read-only, zero-write) -------------------------------------
+  {
+    id: "channel.list",
+    method: "GET",
+    path: "/channels",
+    class: "read",
+    remote: true,
+    body: "none",
+    response: "json",
+    routeGroup: "channel-read",
+    tag: "Channels",
+    summary: "List Channels with state filtering and opaque keyset cursor pagination (zero-write).",
+    zeroWrite: true,
+  },
+  {
+    id: "channel.get",
+    method: "GET",
+    path: "/channels/{channel}",
+    class: "read",
+    remote: true,
+    body: "none",
+    response: "json",
+    routeGroup: "channel-read",
+    tag: "Channels",
+    summary: "Read one Channel with its complete participant roster and message counts (zero-write).",
+    zeroWrite: true,
+  },
+  {
+    id: "channel.messages",
+    method: "GET",
+    path: "/channels/{channel}/messages",
+    class: "read",
+    remote: true,
+    body: "none",
+    response: "json",
+    routeGroup: "channel-read",
+    tag: "Channels",
+    summary: "List Channel messages with complete untrusted bodies and sequence continuation (zero-write).",
+    zeroWrite: true,
   },
 ] as const;
 

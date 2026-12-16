@@ -1,5 +1,6 @@
 import { createMemoRoutes } from "./memo-routes";
 import type { RouteEntryInternal } from "./route-kit";
+import { createChannelReadRoutes } from "./routes/channel-read-routes";
 import { createRouteContext, type DomainRouteDeps } from "./routes/context";
 import { createHandoffMutationRoutes } from "./routes/handoff-mutation-routes";
 import { createHandoffReadRoutes } from "./routes/handoff-read-routes";
@@ -16,5 +17,6 @@ export function createDomainRoutes(deps: DomainRouteDeps): RouteEntryInternal[] 
     ...createHandoffMutationRoutes(context),
     ...createOpsRoutes(),
     ...createMemoRoutes({ ...context.databaseOptions, ...(deps.memoClock ? { clock: deps.memoClock } : {}) }),
+    ...createChannelReadRoutes(),
   ];
 }
