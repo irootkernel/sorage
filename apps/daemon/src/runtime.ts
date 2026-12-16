@@ -1,22 +1,33 @@
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import {
+  type AppError,
   appError,
   backupTickDecision,
+  ERROR_CODES,
+  err,
+  ok,
+  type Result,
   runBackupOnceAsync,
   setConfigurationValue,
   showConfiguration,
   SORAGE_VERSION,
 } from "@sorage/core";
 import { createNodeBackupCommandPorts } from "@sorage/adapters/src/backup-command-ports";
-import { schemaAdmissionOf } from "@sorage/adapters/src/daemon-command-ports";
-import type { Configuration } from "@sorage/core";
-import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import {
   createNodeDaemonPorts,
   type DaemonRunRecord,
+  inspectPreExistingSocket,
   openNodeDaemonDatabase,
+  schemaAdmissionOf,
+  type SocketStatLike,
+  validateRunDirectory,
+  validateSocketPathLength,
 } from "@sorage/adapters/src/daemon-command-ports";
+import type { Configuration } from "@sorage/core";
+import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
+import { ensureRunDir } from "@sorage/adapters/src/home";
 import { createLogger } from "@sorage/adapters/src/logging";
 import {
   createNodeApiTokenStore,
@@ -27,6 +38,8 @@ import { createSessionService } from "./auth";
 import { createDomainRoutes } from "./domain-routes";
 import { createDaemonServer, type DaemonConfigService, type DaemonServerOptions } from "./server";
 import { createHash } from "node:crypto";
+
+export { inspectPreExistingSocket, type SocketStatLike, validateRunDirectory, validateSocketPathLength };
 
 /**
  * The in-process daemon runtime behind `daemon serve`, `sorage daemon start`, and
@@ -74,7 +87,8 @@ export interface ServeDaemonOptions {
 export interface RunningDaemon {
   host: string;
   port: number;
-  record: DaemonRunRecord;
+  socketPath: string;
+  record: DaemonRunRecord & { socketPath: string };
   /** Performs one bounded sweep tick immediately. */
   runSweepTick(): Promise<SweepTickResult>;
   /** Performs one backup scheduler tick immediately and reports what it decided. */
@@ -83,11 +97,135 @@ export interface RunningDaemon {
   drain(): Promise<void>;
 }
 
+function formatOctalMode(mode: number): string {
+  return (mode & 0o777).toString(8).padStart(4, "0");
+}
+
+function configInvalidWithRecovery(
+  message: string,
+  details: Record<string, unknown>,
+  suggestedCommand: string,
+): AppError {
+  return { ...appError("CONFIG_INVALID", message, details), recovery: { suggestedCommand } };
+}
+
+function verifyBoundSocket(socketPath: string, expectedUid: number | undefined): Result<void, AppError> {
+  try {
+    chmodSync(socketPath, 0o600);
+    const st = lstatSync(socketPath);
+    if (!st.isSocket()) {
+      return err(appError("CONFIG_INVALID", `bound path ${socketPath} is not a Unix domain socket`, { socketPath }));
+    }
+    if (expectedUid !== undefined && st.uid !== expectedUid) {
+      return err(
+        appError("CONFIG_INVALID", `bound socket ${socketPath} is owned by uid ${st.uid}, expected ${expectedUid}`, {
+          socketPath,
+          uid: st.uid,
+          expectedUid,
+        }),
+      );
+    }
+    if ((st.mode & 0o077) !== 0) {
+      const mode = formatOctalMode(st.mode);
+      return err(
+        appError("CONFIG_INVALID", `bound socket ${socketPath} has unsafe permissions ${mode}`, { socketPath, mode }),
+      );
+    }
+    return ok(undefined);
+  } catch (error) {
+    return err(
+      appError("CONFIG_INVALID", `could not secure Unix domain socket ${socketPath}: ${String(error)}`, {
+        socketPath,
+      }),
+    );
+  }
+}
+
+function unlinkOwnedSocketIfSafe(socketPath: string, expectedUid: number | undefined): void {
+  const checked = inspectPreExistingSocket(socketPath, { uid: expectedUid });
+  if (!checked.ok || checked.value !== "stale-owned-socket") return;
+  try {
+    unlinkSync(socketPath);
+  } catch {
+    // Already removed by server close or concurrent teardown.
+  }
+}
+
+const CLOSE_IDLE_FALLBACK_MS = 200;
+
+function closeHttpServer(server: Server, options: { forceImmediate?: boolean } = {}): Promise<void> {
+  return new Promise((resolve) => {
+    if (!server.listening) {
+      resolve();
+      return;
+    }
+    let finished = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
+      resolve();
+    };
+    server.close(finish);
+    if (options.forceImmediate === true) {
+      server.closeAllConnections?.();
+    } else {
+      server.closeIdleConnections?.();
+      // Half-open or idle-stuck sockets that do not count as active HTTP
+      // requests must never deadlock graceful drain or lock/socket cleanup.
+      fallbackTimer = setTimeout(() => {
+        server.closeAllConnections?.();
+      }, CLOSE_IDLE_FALLBACK_MS);
+      fallbackTimer.unref?.();
+    }
+  });
+}
+
+const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set(ERROR_CODES);
+
+function isAppErrorLike(value: unknown): value is AppError {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as { code?: unknown; message?: unknown };
+  return (
+    typeof candidate.code === "string" && KNOWN_ERROR_CODES.has(candidate.code) && typeof candidate.message === "string"
+  );
+}
+
+function toAppError(error: unknown, fallbackMessage: string): AppError {
+  if (isAppErrorLike(error)) return error;
+  const causeMessage = error instanceof Error ? error.message : String(error);
+  return appError("INTERNAL_ERROR", `${fallbackMessage}: ${causeMessage}`);
+}
+
 export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDaemon> {
   const config = showConfiguration(createNodeConfigCommandPorts());
   if (!config.ok) return Promise.reject(config.error);
   const { host, port } = config.value.server;
   const ports = createNodeDaemonPorts();
+  const runDir = ports.home.runDir;
+  const socketPath = ports.home.daemonSocket;
+  const myUid = process.getuid?.();
+
+  // Pre-lock UDS confinement checks (GEN-005, SEC-001, SVC-002): enforce the
+  // 103-byte platform path ceiling, create `run/` with 0700 if absent, and fail
+  // closed on any non-directory, foreign-owned, or group/other-accessible `run/`
+  // BEFORE writing `run/daemon.lock`.
+  const lengthCheck = validateSocketPathLength(socketPath);
+  if (!lengthCheck.ok) return Promise.reject(lengthCheck.error);
+  try {
+    ensureRunDir(runDir);
+  } catch (error) {
+    return Promise.reject(
+      configInvalidWithRecovery(
+        `could not create owner-only run directory ${runDir}: ${String(error)}`,
+        { runDir },
+        `chmod 0700 ${runDir}`,
+      ),
+    );
+  }
+  const runDirCheck = validateRunDirectory(runDir, { uid: myUid });
+  if (!runDirCheck.ok) return Promise.reject(runDirCheck.error);
 
   const lock = ports.acquireDaemonLock();
   if (!lock.ok) {
@@ -98,7 +236,7 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
 
   // The database open is the first operational step that can throw after the
   // lock is held — a refused schema admission surfaces here — so it runs
-  // before the token, session service, listener, daemon record, or any timer
+  // before the token, session service, listeners, daemon record, or any timer
   // exists, and its failure releases only this process's own lock and closes
   // its own failed connection. Nothing of a foreign daemon is touched.
   const stateDir = ports.home.stateDir;
@@ -122,48 +260,88 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
       // A failed connection is closed on refusal below; nothing to double-close.
     }
   };
-  const token = createNodeApiTokenStore({ stateDir });
-  token.ensure();
-  const auth = createSessionService({
-    token,
-    webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-    entropy: createNodeTokenEntropy(),
-  });
 
+  // After holding daemon.lock and opening storage, inspect any pre-existing
+  // daemon.sock: refuse unsafe/foreign/non-socket entries without unlinking, and
+  // unlink only a verified owner-only stale socket before binding UDS.
+  const preSocket = inspectPreExistingSocket(socketPath, { uid: myUid });
+  if (!preSocket.ok) {
+    closeDatabase();
+    lock.release?.();
+    return Promise.reject(preSocket.error);
+  }
+  if (preSocket.value === "stale-owned-socket") {
+    try {
+      unlinkSync(socketPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        closeDatabase();
+        lock.release?.();
+        return Promise.reject(
+          appError("CONFIG_INVALID", `could not remove stale Unix domain socket ${socketPath}: ${String(error)}`, {
+            socketPath,
+          }),
+        );
+      }
+    }
+  }
+
+  let token: ReturnType<typeof createNodeApiTokenStore>;
+  let tcpServer: Server;
+  let udsServer: Server;
   let draining = false;
   let inFlight = 0;
   // Late-bound so the restart hook and the listen callback share one drain.
   let drain: () => Promise<void> = async () => {};
-  const serverFactory = options.serverFactory ?? createDaemonServer;
-  const configService = createDaemonConfigService({
-    host,
-    port,
-    startedAt: new Date().toISOString(),
-  });
-  const server = serverFactory({
-    host,
-    port,
-    endpoints: { installationId: config.value.installationId, version: SORAGE_VERSION },
-    auth,
-    tokenRotate: () => token.rotate(),
-    config: configService,
-    domainRoutes: createDomainRoutes({ database }),
-    onRestartRequest: () => {
-      // The controlled restart of RUN-008: answer, then run the same graceful
-      // drain SEC-015 mandates for a stop - refuse mutations, let in-flight
-      // requests finish - before the listener, the record, and the lock go.
-      setTimeout(() => {
-        void drain().then(() => (options.restartExit ?? ((code: number) => process.exit(code)))(0));
-      }, 50);
-    },
-    isDraining: () => draining,
-    onRequestStart: () => {
-      inFlight += 1;
-    },
-    onRequestEnd: () => {
-      inFlight -= 1;
-    },
-  });
+  try {
+    token = createNodeApiTokenStore({ stateDir });
+    token.ensure();
+    const auth = createSessionService({
+      token,
+      webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
+      entropy: createNodeTokenEntropy(),
+    });
+
+    const serverFactory = options.serverFactory ?? createDaemonServer;
+    const configService = createDaemonConfigService({
+      host,
+      port,
+      startedAt: new Date().toISOString(),
+    });
+    const domainRoutes = createDomainRoutes({ database });
+    const inFlightKeys = new Set<string>();
+    const sharedServerOptions: Omit<DaemonServerOptions, "transport"> = {
+      host,
+      port,
+      inFlightKeys,
+      endpoints: { installationId: config.value.installationId, version: SORAGE_VERSION },
+      auth,
+      tokenRotate: () => token.rotate(),
+      config: configService,
+      domainRoutes,
+      onRestartRequest: () => {
+        // The controlled restart of RUN-008: answer, then run the same graceful
+        // drain SEC-015 mandates for a stop - refuse mutations, let in-flight
+        // requests finish - before the listeners, the socket, the record, and the lock go.
+        setTimeout(() => {
+          void drain().then(() => (options.restartExit ?? ((code: number) => process.exit(code)))(0));
+        }, 50);
+      },
+      isDraining: () => draining,
+      onRequestStart: () => {
+        inFlight += 1;
+      },
+      onRequestEnd: () => {
+        inFlight -= 1;
+      },
+    };
+    tcpServer = serverFactory({ ...sharedServerOptions, transport: "loopback" });
+    udsServer = serverFactory({ ...sharedServerOptions, transport: "uds" });
+  } catch (error) {
+    closeDatabase();
+    lock.release?.();
+    return Promise.reject(toAppError(error, "the daemon server could not be created"));
+  }
 
   const logger = createInstanceLogger(ports.home);
 
@@ -320,83 +498,147 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
   };
 
   return new Promise((resolve, reject) => {
-    server.once("error", (error: Error) => {
+    let settled = false;
+    let udsSocketCreated = false;
+    let daemonRecordWritten = false;
+    const rollback = async (error: unknown): Promise<void> => {
+      if (settled) return;
+      settled = true;
+      stopSweep();
+      stopBackup();
+      await Promise.all([
+        closeHttpServer(udsServer, { forceImmediate: true }),
+        closeHttpServer(tcpServer, { forceImmediate: true }),
+      ]);
+      if (udsSocketCreated) unlinkOwnedSocketIfSafe(socketPath, myUid);
+      if (daemonRecordWritten) ports.removeDaemonRecord();
       closeDatabase();
       lock.release?.();
-      reject(appError("PORT_IN_USE", `the configured port is already bound: ${error.message}`));
+      reject(toAppError(error, "the daemon failed during startup"));
+    };
+
+    tcpServer.once("error", (error: Error) => {
+      void rollback(appError("PORT_IN_USE", `the configured port is already bound: ${error.message}`));
     });
-    server.listen(port, host, () => {
-      // Arm background intervals only after bind succeeds so a PORT_IN_USE
-      // failure never leaves timers running against a closed database.
-      stopSweep =
-        options.scheduleSweep === undefined ? scheduleTimer(runSweepTick) : options.scheduleSweep(runSweepTick);
-      stopBackup =
-        options.scheduleBackup === undefined ? scheduleTimer(runBackupTick) : options.scheduleBackup(runBackupTick);
-      const record: DaemonRunRecord = {
-        pid: process.pid,
-        host,
-        port,
-        startedAt: new Date().toISOString(),
-        version: SORAGE_VERSION,
-        installationId: config.value.installationId,
-      };
-      // The record is the bind marker: written atomically only after listen succeeded.
-      ports.writeDaemonRecord(record);
-      drain = async () => {
-        // Refuse new mutations first and abort any in-progress sweep; wait for
-        // in-flight HTTP requests and active background ticks within the drain
-        // budget before closing the listener, database, record, and lock (SEC-015).
-        draining = true;
-        stopSweep();
-        stopBackup();
-        sweepAbort?.abort();
-        // Yield once so requests already queued in the event loop are admitted and
-        // answered with SERVICE_PAUSED rather than losing their connection.
-        await new Promise((wake) => setImmediate(wake));
-        const deadline = Date.now() + 10_000;
-        const background: Array<Promise<unknown>> = [];
-        if (sweepInFlight !== null) background.push(sweepInFlight);
-        if (backupTickInFlight !== null) background.push(backupTickInFlight);
-        if (background.length > 0) {
-          const remaining = Math.max(0, deadline - Date.now());
-          let drainTimer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            await Promise.race([
-              Promise.allSettled(background),
-              new Promise<void>((wake) => {
-                drainTimer = setTimeout(wake, remaining);
-                drainTimer.unref?.();
-              }),
-            ]);
-          } finally {
-            if (drainTimer !== undefined) clearTimeout(drainTimer);
-          }
-        }
-        while (inFlight > 0 && Date.now() < deadline) {
-          await new Promise((wake) => setTimeout(wake, 50));
-        }
-        server.close();
-        closeDatabase();
-        ports.removeDaemonRecord();
-        lock.release?.();
-      };
-      if (options.armSignals !== undefined) {
-        options.armSignals(() => {
-          void drain().then(() => process.exit(0));
+    try {
+      tcpServer.listen(port, host, () => {
+        udsServer.once("error", (error: Error) => {
+          void rollback(
+            appError("CONFIG_INVALID", `the Unix domain socket ${socketPath} could not be bound: ${error.message}`, {
+              socketPath,
+            }),
+          );
         });
-      }
-      resolve({
-        host,
-        port,
-        record,
-        runSweepTick,
-        runBackupTick,
-        drain: async () => {
-          await drain();
-          server.closeAllConnections?.();
-        },
+        try {
+          udsServer.listen(socketPath, () => {
+            try {
+              udsSocketCreated = true;
+              const verified = verifyBoundSocket(socketPath, myUid);
+              if (!verified.ok) {
+                void rollback(verified.error);
+                return;
+              }
+              // Arm background intervals only after both listeners are bound so a bind
+              // failure never leaves timers running against a closed database.
+              stopSweep =
+                options.scheduleSweep === undefined ? scheduleTimer(runSweepTick) : options.scheduleSweep(runSweepTick);
+              stopBackup =
+                options.scheduleBackup === undefined
+                  ? scheduleTimer(runBackupTick)
+                  : options.scheduleBackup(runBackupTick);
+              const record: DaemonRunRecord & { socketPath: string } = {
+                pid: process.pid,
+                host,
+                port,
+                socketPath,
+                startedAt: new Date().toISOString(),
+                version: SORAGE_VERSION,
+                installationId: config.value.installationId,
+              };
+              // The record is the bind marker: written atomically only after both listeners succeeded.
+              ports.writeDaemonRecord(record);
+              daemonRecordWritten = true;
+
+              let drainPromise: Promise<void> | null = null;
+              drain = () => {
+                if (drainPromise !== null) return drainPromise;
+                drainPromise = (async () => {
+                  // Refuse new mutations across both listeners first and abort any
+                  // in-progress sweep; wait for in-flight HTTP requests across both
+                  // listeners and active background ticks within the drain budget
+                  // before closing both listeners, unlinking daemon.sock, removing
+                  // daemon.json, closing storage, and releasing daemon.lock (SEC-015, SVC-002).
+                  draining = true;
+                  stopSweep();
+                  stopBackup();
+                  sweepAbort?.abort();
+                  // Yield once so requests already queued in the event loop are admitted and
+                  // answered with SERVICE_PAUSED rather than losing their connection.
+                  await new Promise((wake) => setImmediate(wake));
+                  const deadline = Date.now() + 10_000;
+                  const background: Array<Promise<unknown>> = [];
+                  if (sweepInFlight !== null) background.push(sweepInFlight);
+                  if (backupTickInFlight !== null) background.push(backupTickInFlight);
+                  if (background.length > 0) {
+                    const remaining = Math.max(0, deadline - Date.now());
+                    let drainTimer: ReturnType<typeof setTimeout> | undefined;
+                    try {
+                      await Promise.race([
+                        Promise.allSettled(background),
+                        new Promise<void>((wake) => {
+                          drainTimer = setTimeout(wake, remaining);
+                          drainTimer.unref?.();
+                        }),
+                      ]);
+                    } finally {
+                      if (drainTimer !== undefined) clearTimeout(drainTimer);
+                    }
+                  }
+                  while (inFlight > 0 && Date.now() < deadline) {
+                    await new Promise((wake) => setTimeout(wake, 20));
+                  }
+                  const forceImmediate = inFlight > 0;
+                  await Promise.all([
+                    closeHttpServer(tcpServer, { forceImmediate }),
+                    closeHttpServer(udsServer, { forceImmediate }),
+                  ]);
+                  unlinkOwnedSocketIfSafe(socketPath, myUid);
+                  closeDatabase();
+                  ports.removeDaemonRecord();
+                  lock.release?.();
+                })();
+                return drainPromise;
+              };
+              if (options.armSignals !== undefined) {
+                options.armSignals(() => {
+                  void drain().then(() => process.exit(0));
+                });
+              }
+              settled = true;
+              resolve({
+                host,
+                port,
+                socketPath,
+                record,
+                runSweepTick,
+                runBackupTick,
+                drain: async () => {
+                  await drain();
+                  tcpServer.closeAllConnections?.();
+                  udsServer.closeAllConnections?.();
+                },
+              });
+            } catch (error) {
+              void rollback(toAppError(error, "could not finish daemon startup"));
+            }
+          });
+        } catch (error) {
+          void rollback(toAppError(error, `the Unix domain socket ${socketPath} could not be bound`));
+        }
       });
-    });
+    } catch (error) {
+      void rollback(toAppError(error, `the configured port ${port} could not be bound`));
+    }
   });
 }
 

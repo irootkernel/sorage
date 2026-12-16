@@ -1,14 +1,21 @@
 import type { IncomingMessage } from "node:http";
 import { appError, errorSpec } from "@sorage/core";
 import { describe, expect, it } from "vitest";
-import { createDaemonServer, isHostAllowed, isLoopbackBindAddress } from "../../src/server";
+import { createDaemonServer, isHostAllowed, isLoopbackBindAddress, isUdsHostAllowed } from "../../src/server";
 import {
   CONTENT_SECURITY_POLICY,
+  localOnlyClientError,
   pathImportCliOnlyError,
   rawHeaderValues,
   readJsonBody,
   SECURITY_HEADERS,
 } from "../../src/http-kit";
+import {
+  inspectPreExistingSocket,
+  type SocketStatLike,
+  validateRunDirectory,
+  validateSocketPathLength,
+} from "../../src/runtime";
 
 describe("the loopback bind guard (SEC-001)", () => {
   it("accepts only the loopback literals as bind addresses", () => {
@@ -164,5 +171,123 @@ describe("pathImportCliOnlyError (API-004)", () => {
       appError("FORBIDDEN_ACTOR", "path-based imports are accepted only from the authenticated local CLI context"),
     );
     expect(errorSpec(error.code).httpStatus).toBe(403);
+  });
+});
+
+describe("the UDS Host header gate (SEC-017, SVC-003)", () => {
+  it("accepts exact portless localhost case-insensitively", () => {
+    expect(isUdsHostAllowed("localhost")).toBe(true);
+    expect(isUdsHostAllowed("LOCALHOST")).toBe(true);
+    expect(isUdsHostAllowed("LocalHost")).toBe(true);
+  });
+
+  it("rejects missing, whitespace-padded, port-qualified, IP-literal, and foreign Host headers", () => {
+    for (const bad of [
+      undefined,
+      "",
+      " localhost",
+      "localhost ",
+      "localhost:46321",
+      "localhost:80",
+      "127.0.0.1",
+      "127.0.0.1:46321",
+      "[::1]",
+      "::1",
+      "attacker.example",
+      "localhost.evil",
+    ]) {
+      expect(isUdsHostAllowed(bad), String(bad)).toBe(false);
+    }
+  });
+});
+
+describe("localOnlyClientError (SEC-002, SVC-003)", () => {
+  it("returns FORBIDDEN_ACTOR at HTTP 403", () => {
+    const error = localOnlyClientError();
+    expect(error.code).toBe("FORBIDDEN_ACTOR");
+    expect(errorSpec(error.code).httpStatus).toBe(403);
+  });
+});
+
+describe("UDS path length, run/ directory, and pre-existing socket predicates (GEN-005, SEC-001, SVC-002)", () => {
+  const makeStat = (over: Partial<SocketStatLike>): SocketStatLike => ({
+    isDirectory: () => false,
+    isSocket: () => false,
+    uid: 501,
+    mode: 0o700,
+    ...over,
+  });
+
+  it("enforces the 103-byte UTF-8 socket path ceiling", () => {
+    expect(validateSocketPathLength("/".padEnd(103, "a")).ok).toBe(true);
+    const over = validateSocketPathLength("/".padEnd(104, "a"));
+    expect(over.ok).toBe(false);
+    if (!over.ok) {
+      expect(over.error.code).toBe("CONFIG_INVALID");
+      expect(over.error.recovery?.suggestedCommand).toContain("SORAGE_HOME");
+    }
+    // Multi-byte UTF-8 characters count by UTF-8 byte length, not JS code units.
+    const utf8Over = validateSocketPathLength(`/${"가".repeat(35)}`);
+    expect(utf8Over.ok).toBe(false);
+  });
+
+  it("validates run/ directory type, owner uid, and 0700 permissions", () => {
+    const okDir = validateRunDirectory("/tmp/x/run", {
+      uid: 501,
+      lstat: () => makeStat({ isDirectory: () => true, uid: 501, mode: 0o040700 }),
+    });
+    expect(okDir.ok).toBe(true);
+
+    const groupWorld = validateRunDirectory("/tmp/x/run", {
+      uid: 501,
+      lstat: () => makeStat({ isDirectory: () => true, uid: 501, mode: 0o040755 }),
+    });
+    expect(groupWorld.ok).toBe(false);
+    if (!groupWorld.ok) {
+      expect(groupWorld.error.code).toBe("CONFIG_INVALID");
+      expect(groupWorld.error.recovery?.suggestedCommand).toBe("chmod 0700 /tmp/x/run");
+    }
+
+    const foreign = validateRunDirectory("/tmp/x/run", {
+      uid: 501,
+      lstat: () => makeStat({ isDirectory: () => true, uid: 502, mode: 0o040700 }),
+    });
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) expect(foreign.error.code).toBe("CONFIG_INVALID");
+
+    const nonDir = validateRunDirectory("/tmp/x/run", {
+      uid: 501,
+      lstat: () => makeStat({ isDirectory: () => false, uid: 501, mode: 0o100700 }),
+    });
+    expect(nonDir.ok).toBe(false);
+    if (!nonDir.ok) expect(nonDir.error.code).toBe("CONFIG_INVALID");
+  });
+
+  it("classifies absent, owner-only stale socket, and refuses non-socket, foreign-owned, or 0644 sockets", () => {
+    const absent = inspectPreExistingSocket("/tmp/x/run/daemon.sock", {
+      uid: 501,
+      lstat: () => {
+        const err = new Error("missing") as NodeJS.ErrnoException;
+        err.code = "ENOENT";
+        throw err;
+      },
+    });
+    expect(absent).toEqual({ ok: true, value: "absent" });
+
+    const stale = inspectPreExistingSocket("/tmp/x/run/daemon.sock", {
+      uid: 501,
+      lstat: () => makeStat({ isSocket: () => true, uid: 501, mode: 0o140600 }),
+    });
+    expect(stale).toEqual({ ok: true, value: "stale-owned-socket" });
+
+    for (const bad of [
+      makeStat({ isSocket: () => false, uid: 501, mode: 0o100600 }),
+      makeStat({ isSocket: () => true, uid: 502, mode: 0o140600 }),
+      makeStat({ isSocket: () => true, uid: 501, mode: 0o140644 }),
+    ]) {
+      const result = inspectPreExistingSocket("/tmp/x/run/daemon.sock", { uid: 501, lstat: () => bad });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe("CONFIG_INVALID");
+    }
   });
 });

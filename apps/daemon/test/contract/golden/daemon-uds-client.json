@@ -1,0 +1,438 @@
+{
+  "daemonRecord": {
+    "pid": "<pid>",
+    "host": "127.0.0.1",
+    "port": "<port>",
+    "socketPath": "<home>/run/daemon.sock",
+    "startedAt": "<startedAt>",
+    "version": "<version>",
+    "installationId": "<uuid>"
+  },
+  "responses": {
+    "healthOnUds": {
+      "status": 200,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "201"
+      },
+      "body": {
+        "ok": true,
+        "data": {
+          "installationId": "<uuid>",
+          "version": "0.1.7-contract"
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "hostPortRejectedOnUds": {
+      "status": 421,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "438"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "HOST_NOT_ALLOWED",
+          "message": "the Host header \"localhost:46321\" must be portless localhost on the Unix domain socket",
+          "details": {
+            "host": "localhost:46321"
+          },
+          "recovery": {
+            "suggestedCommand": "Send Host: localhost (without a port) when connecting over the Unix domain socket"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "webShellNotFoundOnUds": {
+      "status": 404,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "343"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "no endpoint at /",
+          "details": {
+            "path": "/"
+          },
+          "recovery": {
+            "suggestedCommand": "Check the endpoint path against the API catalog of interfaces-and-operations.md"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "sessionRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "tokenRotateRefusedEvenWithApiTokenHeader": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "importPathRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "uploadRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "reviseByPathRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "reviseUploadRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "revealRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "vaultMoveRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "projectCreateRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "projectBindRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "projectUnbindRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "projectResolveRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "diagnosticsRefusedOnUds": {
+      "status": 403,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "342"
+      },
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "FORBIDDEN_ACTOR",
+          "message": "local-only operations are refused on the client context",
+          "details": {},
+          "recovery": {
+            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+          }
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    },
+    "reviseNoChangeAllowedOnUds": {
+      "status": 200,
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-type": "application/json; charset=utf-8",
+        "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
+        "content-length": "291"
+      },
+      "body": {
+        "ok": true,
+        "data": {
+          "handoffId": "<uuid>",
+          "revision": 1,
+          "rowVersion": 3,
+          "reviewState": "awaiting_recipient",
+          "storageKey": null,
+          "replayed": false
+        },
+        "meta": {
+          "requestId": "2f0ac9a0-0000-4000-8000-000000000178"
+        }
+      }
+    }
+  }
+}

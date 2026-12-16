@@ -3,6 +3,7 @@ import {
   createNodeDaemonPorts,
   type DaemonRunRecord,
   daemonStartAdmissionRefusal,
+  daemonStartUdsPreflightRefusal,
 } from "@sorage/adapters/src/daemon-command-ports";
 import { blockingSleepMs } from "@sorage/adapters/src/sleep";
 import type { AppError, Configuration, Result } from "@sorage/core";
@@ -44,6 +45,13 @@ export interface DaemonRuntimePorts {
    * is confirmed unsupported, or null when the caller keeps its own behavior.
    */
   historyAdmissionRefusal(): AppError | null;
+  /**
+   * Read-only UDS confinement check before spawning detached `daemon serve`:
+   * surfaces `CONFIG_INVALID` with explicit recovery immediately for an overlong
+   * `SORAGE_HOME`, an unsafe `0755` or non-directory `run/`, or an unsafe
+   * pre-existing `daemon.sock` instead of timing out with `DAEMON_UNAVAILABLE`.
+   */
+  udsPreflightRefusal?(): AppError | null;
   spawnDaemon(): void;
   signal(pid: number, signal: NodeJS.Signals): boolean;
 }
@@ -58,6 +66,7 @@ export function createDaemonRuntimePorts(): DaemonRuntimePorts {
     portHeld: (host, port) => selfProbe(["__port-probe", host, String(port)]),
     healthConfirms: (host, port, installationId) => selfProbe(["__health-probe", host, String(port), installationId]),
     historyAdmissionRefusal: () => daemonStartAdmissionRefusal(),
+    udsPreflightRefusal: () => daemonStartUdsPreflightRefusal(),
     spawnDaemon: () => {
       const child = spawn(process.execPath, selfInvocationArgv(["daemon", "serve"]), {
         detached: true,
@@ -153,6 +162,10 @@ export function daemonStart(
   const admission = runtime.historyAdmissionRefusal();
   if (admission !== null) {
     return renderAppError(admission, ports, json);
+  }
+  const udsRefusal = runtime.udsPreflightRefusal?.() ?? null;
+  if (udsRefusal !== null) {
+    return renderAppError(udsRefusal, ports, json);
   }
   runtime.spawnDaemon();
   const now = options.now ?? Date.now;

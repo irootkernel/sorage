@@ -10,7 +10,7 @@ import type { ApiTokenStorePort, TokenEntropyPort, WebSecretPort } from "@sorage
  * file changes, which is what `sorage token rotate` invalidates them through.
  */
 
-export type AuthenticatedKind = "api-token" | "session";
+export type AuthenticatedKind = "api-token" | "session" | "client";
 
 export interface AuthenticatedContext {
   kind: AuthenticatedKind;

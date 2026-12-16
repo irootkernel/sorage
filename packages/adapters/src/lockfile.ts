@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, linkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, linkSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { type AppError, appError } from "@sorage/core";
+import { ensureRunDir } from "./home";
 
 /** The normative lockfile set under `<home>/run` (domain-and-architecture section 19). */
 export type LockName = "config" | "daemon" | "backup" | "vault-move" | "migration" | "inbox-marker";
@@ -135,7 +136,7 @@ export function isPidAlive(pid: number): boolean {
  */
 export function acquireLock(options: AcquireLockOptions): LockAcquisition {
   const { path, lock, ports } = options;
-  mkdirSync(dirname(path), { recursive: true });
+  ensureRunDir(dirname(path));
   const record: LockRecord = {
     pid: options.pid ?? process.pid,
     startedAt: ports.clock.now().toISOString(),

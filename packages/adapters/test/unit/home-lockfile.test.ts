@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHomePaths, resolveHome } from "../../src/home";
 import { evaluateStaleness, parseLockRecord, type LockRecord } from "../../src/lockfile";
@@ -9,8 +10,13 @@ function record(overrides: Partial<LockRecord> = {}): LockRecord {
 }
 
 describe("home resolution", () => {
-  it("honors a set SORAGE_HOME verbatim", () => {
+  it("honors a set SORAGE_HOME verbatim when absolute and canonicalizes relative overrides to absolute paths", () => {
     expect(resolveHome({ SORAGE_HOME: "/tmp/override" }, "/Users/tester")).toBe("/tmp/override");
+    expect(resolveHome({ SORAGE_HOME: "./rel-home" }, "/Users/tester")).toBe(resolve("./rel-home"));
+    const relPaths = createHomePaths({ SORAGE_HOME: "./rel-home" }, "/Users/tester");
+    expect(relPaths.home).toBe(resolve("./rel-home"));
+    expect(relPaths.runDir).toBe(resolve("./rel-home", "run"));
+    expect(relPaths.daemonSocket).toBe(resolve("./rel-home", "run", "daemon.sock"));
   });
 
   it("falls back to ~/.sorage when the override is unset, empty, or blank", () => {
@@ -27,6 +33,7 @@ describe("home resolution", () => {
     expect(paths.stateDir).toBe("/tmp/home-a/state");
     expect(paths.logsDir).toBe("/tmp/home-a/logs");
     expect(paths.runDir).toBe("/tmp/home-a/run");
+    expect(paths.daemonSocket).toBe("/tmp/home-a/run/daemon.sock");
     expect(paths.lockFile("config")).toBe("/tmp/home-a/run/config.lock");
     expect(paths.lockFile("vault-move")).toBe("/tmp/home-a/run/vault-move.lock");
   });

@@ -244,6 +244,7 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/{id}/artifact/reveal",
+    localOnly: true,
     handler: async (_request, response, context) => {
       const actor = contextActor(context);
       if (!actor.ok) return void respondError(response, context, actor.error);

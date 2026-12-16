@@ -25,6 +25,8 @@ export interface DaemonRequestContext {
   asUser?: boolean | undefined;
   /** The `Idempotency-Key` header of an idempotent route (API-012). */
   idempotencyKey?: string | undefined;
+  /** Pre-parsed JSON body when a transport guard inspected the body before dispatch. */
+  parsedJsonBody?: Record<string, unknown> | undefined;
 }
 
 export function rawHeaderValues(request: IncomingMessage, name: string): string[] {
@@ -125,4 +127,9 @@ export function respondError(response: ServerResponse, context: { requestId: str
 /** Refusal returned whenever a non-CLI caller attempts a path-based import (API-004). */
 export function pathImportCliOnlyError(): AppError {
   return appError("FORBIDDEN_ACTOR", "path-based imports are accepted only from the authenticated local CLI context");
+}
+
+/** Refusal returned whenever the UDS `client` context attempts a `local_only` operation (SEC-002, SVC-003). */
+export function localOnlyClientError(): AppError {
+  return appError("FORBIDDEN_ACTOR", "local-only operations are refused on the client context");
 }

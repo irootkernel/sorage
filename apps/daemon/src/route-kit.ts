@@ -9,6 +9,8 @@ export interface RouteEntryInternal {
   handler: (request: IncomingMessage, response: ServerResponse, context: DaemonRequestContext) => Promise<void> | void;
   /** True when a browser session token must not call this route (API-004). */
   cliTokenOnly?: boolean;
+  /** True when the UDS `client` context must be refused before any effect (SEC-002, SVC-003). */
+  localOnly?: boolean;
   idempotencyScope?: "send" | "revise" | "deletion-approve" | "backup-run";
 }
 

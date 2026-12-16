@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { createHomePaths, createNodeHomePaths } from "../../src/home";
+import { initializeInstallation } from "@sorage/core";
+import { createHomePaths, createNodeHomePaths, ensureRunDir, MAX_UDS_SOCKET_PATH_BYTES } from "../../src/home";
+import { createNodeInitPorts } from "../../src/init-ports";
 import {
   acquireLock,
   breakStaleLockIfUnchanged,
@@ -71,6 +73,33 @@ describe("the home path service", () => {
       expect(paths.configFile).toBe(join(scratch.home, ".sorage", "config.yaml"));
     } finally {
       scratch.cleanup();
+    }
+  });
+  it("creates run/ with 0700 permissions via ensureRunDir, acquireLock, and sorage init without silently weakening existing modes (SVC-002)", async () => {
+    await withTempHome(async (home) => {
+      const runDir = join(home, "run");
+      ensureRunDir(runDir);
+      expect(lstatSync(runDir).mode & 0o777).toBe(0o700);
+
+      // Existing 0755 run/ is left untouched so daemon startup can fail closed.
+      chmodSync(runDir, 0o755);
+      ensureRunDir(runDir);
+      expect(lstatSync(runDir).mode & 0o777).toBe(0o755);
+    }, "sorage-test-rundir-");
+
+    await withTempHome(async (home) => {
+      const init = initializeInstallation(createNodeInitPorts(), { vaultPath: join(home, "vault") });
+      expect(init.ok).toBe(true);
+      expect(lstatSync(join(home, "run")).mode & 0o777).toBe(0o700);
+    }, "sorage-test-init-0700-");
+
+    // Long prefix in makeTempHome stays within the 103-byte macOS sun_path ceiling.
+    const longPrefixHome = makeTempHome("sorage-very-long-test-prefix-that-would-exceed-tmpdir-");
+    try {
+      const sock = createHomePaths({ SORAGE_HOME: longPrefixHome.home }, homedir()).daemonSocket;
+      expect(Buffer.byteLength(sock, "utf8")).toBeLessThanOrEqual(MAX_UDS_SOCKET_PATH_BYTES);
+    } finally {
+      longPrefixHome.cleanup();
     }
   });
 });

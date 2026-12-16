@@ -59,6 +59,7 @@ export function createOpsRoutes(): RouteEntryInternal[] {
   add({
     method: "POST",
     pattern: "/api/v1/vault/move",
+    localOnly: true,
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       if (body.asUser !== true) {
@@ -181,6 +182,7 @@ export function createOpsRoutes(): RouteEntryInternal[] {
   add({
     method: "GET",
     pattern: "/api/v1/diagnostics",
+    localOnly: true,
     handler: async (_request, response, context) => {
       try {
         const ports = createNodeDoctorPorts();

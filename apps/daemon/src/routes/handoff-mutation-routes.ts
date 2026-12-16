@@ -24,6 +24,7 @@ import {
   withdrawReviewNote,
 } from "@sorage/core";
 import {
+  localOnlyClientError,
   pathImportCliOnlyError,
   readJsonBody,
   respond,
@@ -53,10 +54,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
   const routes: RouteEntryInternal[] = [];
   const add = (entry: RouteEntryInternal) => routes.push(entry);
 
-  // ---- Browser streaming upload (API-003, NFR-005) --------------------------
+  // ---- Browser streaming upload (API-003, NFR-005; local_only per Item 14 Option A) --
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/upload",
+    localOnly: true,
     idempotencyScope: "send",
     handler: async (request, response, context) => {
       const configPorts = createNodeConfigCommandPorts();
@@ -115,11 +117,12 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     },
   });
 
-  // ---- Handoff creation from a path (CLI token only, API-004) --------------
+  // ---- Handoff creation from a path (CLI token only, API-004, local_only) --
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/import-path",
     cliTokenOnly: true,
+    localOnly: true,
     idempotencyScope: "send",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
@@ -273,8 +276,13 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
       // for the CLI context, so the route is not CLI-token-only as a whole, but
       // the JSON path shape and external-source override are gated to the API
       // token below (API-004).
-      const contentType = String(request.headers["content-type"] ?? "");
+      const contentType = String(request.headers["content-type"] ?? "")
+        .trim()
+        .toLowerCase();
       if (contentType.startsWith("multipart/form-data")) {
+        if (context.auth?.kind === "client") {
+          return void respondError(response, context, localOnlyClientError());
+        }
         const configPorts = createNodeConfigCommandPorts();
         const current = configPorts.store.read();
         if (!current.ok || current.value === null) {
@@ -327,10 +335,14 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
           upload.value.cleanup();
         }
       }
-      const body = await readJsonBody(request);
+      const body = context.parsedJsonBody ?? (await readJsonBody(request));
       const isApiToken = context.auth?.kind === "api-token";
       if (!isApiToken && (Object.hasOwn(body, "path") || Object.hasOwn(body, "allowExternalSource"))) {
-        return void respondError(response, context, pathImportCliOnlyError());
+        return void respondError(
+          response,
+          context,
+          context.auth?.kind === "client" ? localOnlyClientError() : pathImportCliOnlyError(),
+        );
       }
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
       const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);

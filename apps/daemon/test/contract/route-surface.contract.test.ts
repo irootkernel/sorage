@@ -58,8 +58,16 @@ const routes: FlatRoute[] = [
   { method: "POST", pattern: "/api/v1/token/rotate" },
 ];
 
-/** Routes that later tasks or milestones own; the catalog row exists, the route does not yet. */
-const DEFERRED = new Set<string>([]);
+/**
+ * Routes that later tasks or milestones own; the catalog row exists, the route does not yet.
+ * TASK-181 removes the three read-only Channel routes; TASK-182 removes GET /api/v1/changes.
+ */
+const DEFERRED = new Set<string>([
+  "GET /api/v1/changes",
+  "GET /api/v1/channels",
+  "GET /api/v1/channels/{channel}",
+  "GET /api/v1/channels/{channel}/messages",
+]);
 
 describe("the symbolic error to HTTP status matrix (API-011)", () => {
   it("maps every catalogue code to the status the section 15 table documents", () => {

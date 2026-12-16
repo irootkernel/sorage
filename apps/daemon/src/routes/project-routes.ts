@@ -31,6 +31,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
   add({
     method: "POST",
     pattern: "/api/v1/projects",
+    localOnly: true,
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const actor = await resolveActor(body);
@@ -102,6 +103,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
   add({
     method: "POST",
     pattern: "/api/v1/projects/{id}/bindings",
+    localOnly: true,
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const actor = await resolveActor(body);
@@ -121,6 +123,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
   add({
     method: "DELETE",
     pattern: "/api/v1/projects/{id}/bindings/{bindingId}",
+    localOnly: true,
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -141,6 +144,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
   add({
     method: "POST",
     pattern: "/api/v1/projects/resolve",
+    localOnly: true,
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");

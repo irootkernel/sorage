@@ -5,7 +5,7 @@ import type { InitDatabasePort, InitPathsPort, InitPorts } from "@sorage/core";
 import { type AppError, appError, err, ok, type Result, SystemClock, UuidGenerator } from "@sorage/core";
 import { nodeEnsureVaultGit } from "./backup-command-ports";
 import { type ConfigStoreFs, createConfigStore } from "./config-store";
-import { createHomePaths, type HomeEnvironment } from "./home";
+import { createHomePaths, ensureRunDir, type HomeEnvironment } from "./home";
 import { createNodeLockProbePorts, type LockClock } from "./lockfile";
 import { productionMigrationPlan } from "./sqlite/migrations";
 import { asSchemaAdmission, openAndMigrate } from "./sqlite/migrator";
@@ -61,6 +61,10 @@ export function createNodeInitPorts(options: NodeInitPortsOptions = {}): InitPor
     },
     filesystem: {
       ensureDirectory: (path) => {
+        if (path === home.runDir) {
+          ensureRunDir(path);
+          return;
+        }
         // Node's recursive mkdir ignores existing directories, which is the contract.
         mkdirSync(path, { recursive: true });
       },

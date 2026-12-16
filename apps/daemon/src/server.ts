@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import { type AppError, appError, type IdGenerator, newRequestId, successEnvelope } from "@sorage/core";
-import { bearerValue, type SessionService } from "./auth";
+import { bearerValue, type AuthenticatedContext, type SessionService } from "./auth";
 import { WEB_APP_JS, WEB_CSS, WEB_INDEX_HTML } from "./web-assets.generated";
 import { compileRoutes, type RouteEntryInternal } from "./route-kit";
 import {
+  localOnlyClientError,
   pathImportCliOnlyError,
   rawHeaderValues,
   readJsonBody,
@@ -51,11 +52,23 @@ interface RouteEntry {
   handler: DaemonRouteHandler;
 }
 
+/** Listener transport boundary: loopback TCP (default) or owner-only local UDS. */
+export type DaemonTransport = "loopback" | "uds";
+
 export interface DaemonServerOptions {
-  /** The configured bind address; only the loopback literals are accepted. */
+  /** The configured bind address; only the loopback literals are accepted on loopback TCP. */
   host: string;
-  /** The configured port; part of the `Host` allowlist. */
+  /** The configured port; part of the loopback `Host` allowlist. */
   port: number;
+  /**
+   * Listener transport boundary: `"loopback"` (default) enforces port-bound `Host`,
+   * bearer auth (`api-token`/`session`), and Web shell routes; `"uds"` enforces
+   * portless `Host: localhost`, assigns `"client"` strictly from transport, omits
+   * Web shell routes, and refuses all `local_only` operations (SEC-002, SEC-017, SVC-003).
+   */
+  transport?: DaemonTransport | undefined;
+  /** Optional shared in-flight idempotency key set across dual listeners. */
+  inFlightKeys?: Set<string> | undefined;
   endpoints: DaemonEndpoints;
   /** Supplies readiness; defaults to always ready until later milestones add real checks. */
   readiness?: () => ReadinessReport | Promise<ReadinessReport>;
@@ -146,6 +159,16 @@ export function isHostAllowed(hostHeader: string | undefined, port: number): boo
   return ALLOWED_HOST_NAMES.has(name);
 }
 
+/**
+ * Decides whether a `Host` header value is valid on the portless Unix domain socket
+ * listener (SEC-017, SVC-003): exact portless `localhost` matched case-insensitively,
+ * with no port, no surrounding whitespace, and no IP literal.
+ */
+export function isUdsHostAllowed(hostHeader: string | undefined): boolean {
+  if (hostHeader === undefined) return false;
+  return hostHeader.toLowerCase() === "localhost";
+}
+
 /** The health, readiness, and version endpoints of section 18.1. */
 export function daemonRoutes(options: {
   endpoints: DaemonEndpoints;
@@ -209,30 +232,37 @@ export function daemonRoutes(options: {
 export function configRoutes(options: {
   config?: DaemonConfigService | undefined;
   onRestartRequest?: (() => void) | undefined;
+  includeWebShell?: boolean | undefined;
 }): RouteEntry[] {
   const { config } = options;
+  const includeWebShell = options.includeWebShell ?? true;
+  const webShellRoutes: RouteEntry[] = includeWebShell
+    ? [
+        {
+          method: "GET",
+          path: "/",
+          handler: (_request, response, context) => {
+            sendRaw(response, 200, context.requestId, "text/html; charset=utf-8", WEB_INDEX_HTML);
+          },
+        },
+        {
+          method: "GET",
+          path: "/assets/app.css",
+          handler: (_request, response, context) => {
+            sendRaw(response, 200, context.requestId, "text/css; charset=utf-8", WEB_CSS);
+          },
+        },
+        {
+          method: "GET",
+          path: "/assets/app.js",
+          handler: (_request, response, context) => {
+            sendRaw(response, 200, context.requestId, "text/javascript; charset=utf-8", WEB_APP_JS);
+          },
+        },
+      ]
+    : [];
   return [
-    {
-      method: "GET",
-      path: "/",
-      handler: (_request, response, context) => {
-        sendRaw(response, 200, context.requestId, "text/html; charset=utf-8", WEB_INDEX_HTML);
-      },
-    },
-    {
-      method: "GET",
-      path: "/assets/app.css",
-      handler: (_request, response, context) => {
-        sendRaw(response, 200, context.requestId, "text/css; charset=utf-8", WEB_CSS);
-      },
-    },
-    {
-      method: "GET",
-      path: "/assets/app.js",
-      handler: (_request, response, context) => {
-        sendRaw(response, 200, context.requestId, "text/javascript; charset=utf-8", WEB_APP_JS);
-      },
-    },
+    ...webShellRoutes,
     {
       method: "GET",
       path: "/api/v1/config",
@@ -339,7 +369,7 @@ export type DaemonRequestHandler = (request: IncomingMessage, response: ServerRe
  * endpoints a daemon-discovery probe needs before any credential exists in context,
  * plus the static shell whose data loads only through the authenticated API.
  */
-const PUBLIC_PATHS = new Set([
+const LOOPBACK_PUBLIC_PATHS = new Set([
   "/api/v1/health",
   "/api/v1/readiness",
   "/api/v1/version",
@@ -348,21 +378,32 @@ const PUBLIC_PATHS = new Set([
   "/assets/app.js",
 ]);
 
+/** On UDS, bundled Web shell routes stay loopback-only until EPIC-027 (§43.3). */
+const UDS_PUBLIC_PATHS = new Set(["/api/v1/health", "/api/v1/readiness", "/api/v1/version"]);
+
 /**
  * Builds the full request pipeline: request identifier, `Host` allowlist before routing
- * and before authentication (SEC-017), bearer authentication (SEC-019, SEC-020), route
- * dispatch, and the error middleware that renders an API-006 body for every failure.
+ * and before authentication (SEC-017), bearer or transport-bound authentication (SEC-002,
+ * SEC-019, SEC-020, SVC-003), route dispatch, and the error middleware that renders an
+ * API-006 body for every failure.
  */
 export function createDaemonRequestHandler(options: DaemonServerOptions): DaemonRequestHandler {
+  const transport: DaemonTransport = options.transport ?? "loopback";
+  const isUds = transport === "uds";
+  const publicPaths = isUds ? UDS_PUBLIC_PATHS : LOOPBACK_PUBLIC_PATHS;
   const routes = [
     ...daemonRoutes({
       endpoints: options.endpoints,
       readiness: options.readiness ?? (() => ({ ready: true })),
     }),
-    ...configRoutes({ config: options.config, onRestartRequest: options.onRestartRequest }),
+    ...configRoutes({
+      config: options.config,
+      onRestartRequest: options.onRestartRequest,
+      includeWebShell: !isUds,
+    }),
   ];
   const domainRoutes = compileRoutes(options.domainRoutes ?? []);
-  const inFlightKeys = new Set<string>();
+  const inFlightKeys = options.inFlightKeys ?? new Set<string>();
   const sessionPath = "/api/v1/session";
   const rotatePath = "/api/v1/token/rotate";
   const paths = new Set([...routes.map((route) => route.path), sessionPath, rotatePath]);
@@ -370,7 +411,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
   return async (request, response) => {
     const requestId = newRequestId(options.idGenerator ?? idGenerator);
     options.onRequestStart?.();
-    response.on("close", () => options.onRequestEnd?.());
+    response.once("close", () => options.onRequestEnd?.());
     try {
       // A draining daemon refuses new mutations before storage shutdown, while the
       // requests already in flight finish normally (SEC-015).
@@ -384,28 +425,42 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
       // Host validation runs before routing and before authentication (SEC-017), so a
-      // DNS-rebinding request is turned away before any handler or credential check.
-      if (!isHostAllowed(request.headers.host, options.port)) {
+      // DNS-rebinding or misdirected request is turned away before any handler or auth check.
+      const hostAllowed = isUds
+        ? rawHeaderValues(request, "host").length <= 1 && isUdsHostAllowed(request.headers.host)
+        : isHostAllowed(request.headers.host, options.port);
+      if (!hostAllowed) {
         sendError(
           response,
           requestId,
-          appError(
-            "HOST_NOT_ALLOWED",
-            `the Host header ${JSON.stringify(request.headers.host ?? "")} is outside the allowlist`,
-            { host: request.headers.host ?? null },
-          ),
+          isUds
+            ? {
+                ...appError(
+                  "HOST_NOT_ALLOWED",
+                  `the Host header ${JSON.stringify(request.headers.host ?? "")} must be portless localhost on the Unix domain socket`,
+                  { host: request.headers.host ?? null },
+                ),
+                recovery: {
+                  suggestedCommand: "Send Host: localhost (without a port) when connecting over the Unix domain socket",
+                },
+              }
+            : appError(
+                "HOST_NOT_ALLOWED",
+                `the Host header ${JSON.stringify(request.headers.host ?? "")} is outside the allowlist`,
+                { host: request.headers.host ?? null },
+              ),
         );
         return;
       }
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const isPublicPath = PUBLIC_PATHS.has(url.pathname);
+      const isPublicPath = publicPaths.has(url.pathname);
       const route = routes.find((entry) => entry.path === url.pathname && entry.method === method);
 
       // The public meta endpoints answer without a credential; their method rule is
       // still enforced, so a wrong verb on a public path is a 405, not a 401.
       if (isPublicPath) {
         if (route !== undefined) {
-          await route.handler(request, response, { requestId });
+          await route.handler(request, response, isUds ? { requestId, auth: { kind: "client" } } : { requestId });
           return;
         }
         sendError(
@@ -423,8 +478,8 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       }
 
       // The session exchange is the only endpoint that takes the one-time fragment
-      // secret instead of a bearer token (SEC-019); every other non-public route
-      // authenticates strictly before its handler runs.
+      // secret instead of a bearer token (SEC-019); on UDS it is local_only and
+      // refused before reading any body or touching one-time secrets (SVC-003).
       if (url.pathname === sessionPath) {
         if (method !== "POST") {
           sendError(
@@ -435,6 +490,10 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
               allow: "POST",
             }),
           );
+          return;
+        }
+        if (isUds) {
+          sendError(response, requestId, localOnlyClientError());
           return;
         }
         if (options.auth === undefined) {
@@ -457,25 +516,37 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
 
-      // Authentication precedes routing for every other path (section 17.2), so an
-      // unauthenticated probe learns nothing about which routes exist.
-      const presented = bearerValue(request.headers.authorization);
-      if (presented === null) {
-        sendError(
-          response,
-          requestId,
-          appError("UNAUTHENTICATED", "no Authorization header was presented", { path: url.pathname }),
-        );
-        return;
-      }
-      if (options.auth === undefined) {
-        sendError(response, requestId, appError("NOT_FOUND", `no endpoint at ${url.pathname}`, { path: url.pathname }));
-        return;
-      }
-      const auth = options.auth.authenticate(presented);
-      if (!auth.ok) {
-        sendError(response, requestId, auth.error);
-        return;
+      // Authentication precedes routing for every other path (section 17.2):
+      // on UDS, the transport strictly assigns the bearer-free `client` context
+      // (a stray Authorization header never elevates it); on loopback, bearer auth
+      // validates against the Installation API token and live browser sessions.
+      let authContext: AuthenticatedContext;
+      if (isUds) {
+        authContext = { kind: "client" };
+      } else {
+        const presented = bearerValue(request.headers.authorization);
+        if (presented === null) {
+          sendError(
+            response,
+            requestId,
+            appError("UNAUTHENTICATED", "no Authorization header was presented", { path: url.pathname }),
+          );
+          return;
+        }
+        if (options.auth === undefined) {
+          sendError(
+            response,
+            requestId,
+            appError("NOT_FOUND", `no endpoint at ${url.pathname}`, { path: url.pathname }),
+          );
+          return;
+        }
+        const auth = options.auth.authenticate(presented);
+        if (!auth.ok) {
+          sendError(response, requestId, auth.error);
+          return;
+        }
+        authContext = auth.context;
       }
 
       if (url.pathname === rotatePath) {
@@ -490,7 +561,11 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           );
           return;
         }
-        if (auth.context.kind !== "api-token") {
+        if (authContext.kind === "client") {
+          sendError(response, requestId, localOnlyClientError());
+          return;
+        }
+        if (authContext.kind !== "api-token") {
           sendError(
             response,
             requestId,
@@ -507,16 +582,39 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           sendError(response, requestId, rotated.error);
           return;
         }
-        options.auth.invalidate?.();
+        options.auth?.invalidate?.();
         sendJson(response, 200, requestId, successEnvelope({ rotated: true }, requestId));
         return;
       }
 
       const matched = domainRoutes.match(method, url.pathname);
       if (matched !== null) {
-        if (matched.route.cliTokenOnly === true && auth.context.kind !== "api-token") {
+        if (matched.route.localOnly === true && authContext.kind === "client") {
+          sendError(response, requestId, localOnlyClientError());
+          return;
+        }
+        if (matched.route.cliTokenOnly === true && authContext.kind !== "api-token") {
           sendError(response, requestId, pathImportCliOnlyError());
           return;
+        }
+        // On UDS `client`, refuse local_only shapes of POST /api/v1/handoffs/{id}/revise
+        // (ReviseUpload multipart and ReviseByPath JSON carrying path/allowExternalSource)
+        // BEFORE checking or reserving inFlightKeys so a refused client call never collides
+        // with or reserves an Idempotency-Key held by an authorized loopback caller.
+        let parsedJsonBody: Record<string, unknown> | undefined;
+        if (matched.route.idempotencyScope === "revise" && authContext.kind === "client") {
+          const contentType = String(request.headers["content-type"] ?? "")
+            .trim()
+            .toLowerCase();
+          if (contentType.startsWith("multipart/form-data")) {
+            sendError(response, requestId, localOnlyClientError());
+            return;
+          }
+          parsedJsonBody = await readJsonBody(request);
+          if (Object.hasOwn(parsedJsonBody, "path") || Object.hasOwn(parsedJsonBody, "allowExternalSource")) {
+            sendError(response, requestId, localOnlyClientError());
+            return;
+          }
         }
         let idempotencyKey: string | undefined;
         let flightKey: string | undefined;
@@ -550,11 +648,12 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         try {
           await matched.route.handler(request, response, {
             requestId,
-            auth: auth.context,
+            auth: authContext,
             params: matched.params,
             as: url.searchParams.get("as") ?? undefined,
             asUser: url.searchParams.get("asUser") === "true",
             idempotencyKey,
+            parsedJsonBody,
           });
         } finally {
           if (flightKey !== undefined) inFlightKeys.delete(flightKey);
@@ -575,7 +674,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       }
 
       if (route !== undefined) {
-        await route.handler(request, response, { requestId, auth: auth.context });
+        await route.handler(request, response, { requestId, auth: authContext });
         return;
       }
       if (paths.has(url.pathname)) {
@@ -614,7 +713,8 @@ const idGenerator: IdGenerator = { next: () => randomUUID() };
  * non-loopback bind address fails here at startup, before the socket exists (SEC-001).
  */
 export function createDaemonServer(options: DaemonServerOptions): Server {
-  if (!isLoopbackBindAddress(options.host)) {
+  const transport: DaemonTransport = options.transport ?? "loopback";
+  if (transport === "loopback" && !isLoopbackBindAddress(options.host)) {
     throw appError(
       "CONFIG_INVALID",
       `server.host must be the loopback literal 127.0.0.1 or ::1, never a name such as localhost; got ${JSON.stringify(options.host)}`,
@@ -622,7 +722,11 @@ export function createDaemonServer(options: DaemonServerOptions): Server {
     );
   }
   const handler = createDaemonRequestHandler(options);
-  return createServer((request, response) => {
+  const onRequest = (request: IncomingMessage, response: ServerResponse) => {
     void handler(request, response);
-  });
+  };
+  // On UDS, disable Node's bare-400 missing-Host rejection so raw HTTP/1.1
+  // requests omitting Host reach our Host gate and receive 421 HOST_NOT_ALLOWED
+  // with SEC-018 security headers (SEC-017, SEC-018, SVC-003).
+  return transport === "uds" ? createServer({ requireHostHeader: false }, onRequest) : createServer(onRequest);
 }

@@ -5,12 +5,21 @@ export const DAEMON_VERSION = SORAGE_VERSION;
 
 export type {
   AuthenticatedContext,
+  AuthenticatedKind,
   AuthResult,
   SessionService,
   SessionServiceOptions,
 } from "./auth";
 export { bearerValue, createSessionService } from "./auth";
-export { serveDaemon } from "./runtime";
+export {
+  inspectPreExistingSocket,
+  serveDaemon,
+  validateRunDirectory,
+  validateSocketPathLength,
+  type RunningDaemon,
+  type ServeDaemonOptions,
+  type SocketStatLike,
+} from "./runtime";
 
 export type {
   DaemonConfigService,
@@ -19,6 +28,7 @@ export type {
   DaemonRequestHandler,
   DaemonRouteHandler,
   DaemonServerOptions,
+  DaemonTransport,
   ReadinessReport,
 } from "./server";
 export {
@@ -27,5 +37,11 @@ export {
   daemonRoutes,
   isHostAllowed,
   isLoopbackBindAddress,
+  isUdsHostAllowed,
 } from "./server";
-export { CONTENT_SECURITY_POLICY, SECURITY_HEADERS, type DaemonRequestContext } from "./http-kit";
+export {
+  CONTENT_SECURITY_POLICY,
+  localOnlyClientError,
+  SECURITY_HEADERS,
+  type DaemonRequestContext,
+} from "./http-kit";

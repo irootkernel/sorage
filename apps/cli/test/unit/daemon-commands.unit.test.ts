@@ -166,6 +166,29 @@ describe("daemon start (RUN-013)", () => {
     expect(human.err.join("")).toContain("STORAGE_SCHEMA_UNSUPPORTED: future schema");
   });
 
+  it("refuses unsafe UDS preflight with CONFIG_INVALID and recovery before spawning (TASK-178)", () => {
+    const runtime = ports();
+    runtime.udsPreflightRefusal = () => ({
+      ...appError("CONFIG_INVALID", "the run directory /tmp/x/run has unsafe permissions 0755"),
+      recovery: { suggestedCommand: "chmod 0700 /tmp/x/run" },
+    });
+    const jsonHarness = sink();
+    expect(daemonStart(runtime, jsonHarness.ports, { json: true })).toBe(78);
+    expect(JSON.parse(jsonHarness.err.join(""))).toMatchObject({
+      ok: false,
+      error: {
+        code: "CONFIG_INVALID",
+        recovery: { suggestedCommand: "chmod 0700 /tmp/x/run" },
+      },
+    });
+    expect(runtime.calls.spawned).toBe(0);
+
+    const humanHarness = sink();
+    expect(daemonStart(runtime, humanHarness.ports)).toBe(78);
+    expect(humanHarness.err.join("")).toContain("CONFIG_INVALID:");
+    expect(humanHarness.err.join("")).toContain("Recovery: chmod 0700 /tmp/x/run");
+  });
+
   it("spawns, confirms health, and reports the record in JSON or human form", () => {
     const runtime = ports({ record: RECORD });
     const jsonHarness = sink();
