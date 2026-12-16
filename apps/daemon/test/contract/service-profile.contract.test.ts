@@ -5,7 +5,7 @@ import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import { initializeInstallation } from "@sorage/core";
+import { ERROR_CODES, type ErrorCode, errorSpec, initializeInstallation } from "@sorage/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDomainRoutes } from "../../src/domain-routes";
 import { buildOpenApiV1Json, OPENAPI_V1_DIGEST } from "../../src/openapi-v1";
@@ -14,6 +14,7 @@ import {
   buildOperationManifest,
   CATALOG_HTTP_ROUTES,
   type DescribeDocument,
+  type ErrorActionClass,
   type OperationManifestDocument,
 } from "../../src/operation-catalog";
 import { type RunningDaemon, serveDaemon } from "../../src/runtime";
@@ -100,6 +101,110 @@ const CLOSED_MANIFEST_OPERATION_KEYS = new Set([
 ]);
 const CLOSED_SHAPE_KEYS = new Set(["content_type", "variant"]);
 const CLOSED_PRECONDITION_KEYS = new Set(["in", "name"]);
+const CLOSED_MANIFEST_ERROR_KEYS = new Set(["code", "http_status", "action_class", "retryable"]);
+const CLOSED_ACTION_CLASSES = new Set<ErrorActionClass>([
+  "retry",
+  "refresh",
+  "reconcile",
+  "fix_request",
+  "denied",
+  "target_missing",
+  "unavailable",
+  "incompatible",
+  "operator_repair",
+]);
+
+/**
+ * Independent normative oracle copied verbatim from interfaces-and-operations.md §43.6
+ * covering all 76 published symbolic error codes (`SVC-008`, `API-011`).
+ */
+const EXPECTED_ERROR_ORACLE_S43_6: ReadonlyArray<readonly [ErrorCode, number, ErrorActionClass, boolean]> = [
+  // retry (4)
+  ["ARTIFACT_MATERIALIZING", 409, "retry", true],
+  ["SERVICE_PAUSED", 423, "retry", true],
+  ["BACKUP_IN_PROGRESS", 409, "retry", true],
+  ["STORAGE_INSPECTION_UNAVAILABLE", 503, "retry", true],
+  // refresh (20)
+  ["CONFIG_CONFLICT", 409, "refresh", false],
+  ["PROJECT_ARCHIVED", 409, "refresh", false],
+  ["PROJECT_UNBOUND", 409, "refresh", false],
+  ["PROJECT_SLUG_CONFLICT", 409, "refresh", false],
+  ["BINDING_DUPLICATE", 409, "refresh", false],
+  ["PROCESSING_STATE_CONFLICT", 409, "refresh", false],
+  ["ROW_VERSION_CONFLICT", 409, "refresh", false],
+  ["REVISION_CONFLICT", 409, "refresh", false],
+  ["REVIEW_NOTE_PRESENT", 409, "refresh", false],
+  ["NO_REVIEW_NOTE", 409, "refresh", false],
+  ["HANDOFF_TERMINAL", 409, "refresh", false],
+  ["HANDOFF_NOT_TERMINAL", 409, "refresh", false],
+  ["HANDOFF_ALREADY_FETCHED", 409, "refresh", false],
+  ["HANDOFF_ARCHIVE_INVALID", 409, "refresh", false],
+  ["HANDOFF_NOT_ARCHIVED", 409, "refresh", false],
+  ["DELETION_ALREADY_REQUESTED", 409, "refresh", false],
+  ["CURSOR_INVALID", 422, "refresh", false],
+  ["MEMO_NOT_OPEN", 409, "refresh", false],
+  ["CHN_CLOSED", 409, "refresh", false],
+  ["EXCHANGE_CLAIM_CONFLICT", 409, "refresh", false],
+  // reconcile (4)
+  ["CONTENT_MATERIALIZING", 409, "reconcile", false],
+  ["MEMO_REPLAY_UNAVAILABLE", 409, "reconcile", false],
+  ["HANDOFF_REPLAY_UNAVAILABLE", 409, "reconcile", false],
+  ["EXCHANGE_REPLAY_UNAVAILABLE", 409, "reconcile", false],
+  // fix_request (18)
+  ["CONFIG_INVALID", 422, "fix_request", false],
+  ["UNREGISTERED_RECIPIENT", 422, "fix_request", false],
+  ["AMBIGUOUS_PROJECT", 409, "fix_request", false],
+  ["SENDER_IDENTITY_DOWNGRADE", 409, "fix_request", false],
+  ["VAULT_CONTAINMENT", 422, "fix_request", false],
+  ["HANDOFF_INVALID_INPUT", 422, "fix_request", false],
+  ["CONFIRMATION_REQUIRED", 422, "fix_request", false],
+  ["METHOD_NOT_ALLOWED", 405, "fix_request", false],
+  ["NO_CONTENT_CHANGE", 422, "fix_request", false],
+  ["NO_CHANGE_LIMIT", 409, "fix_request", false],
+  ["PINNED_DELETE_CONFIRMATION", 422, "fix_request", false],
+  ["IDEMPOTENCY_CONFLICT", 409, "fix_request", false],
+  ["ARTIFACT_TOO_LARGE", 413, "fix_request", false],
+  ["MEMO_INVALID_INPUT", 422, "fix_request", false],
+  ["MEMO_TOO_LARGE", 413, "fix_request", false],
+  ["CHN_INVALID_INPUT", 422, "fix_request", false],
+  ["CHN_TOO_LARGE", 413, "fix_request", false],
+  ["EXCHANGE_INVALID_INPUT", 422, "fix_request", false],
+  // denied (6)
+  ["FORBIDDEN_ACTOR", 403, "denied", false],
+  ["USER_CONTEXT_REQUIRED", 403, "denied", false],
+  ["HOST_NOT_ALLOWED", 421, "denied", false],
+  ["UNAUTHENTICATED", 401, "denied", false],
+  ["TOKEN_INVALID", 401, "denied", false],
+  ["SOURCE_OUTSIDE_WORKSPACE", 403, "denied", false],
+  // target_missing (8)
+  ["PROJECT_NOT_FOUND", 404, "target_missing", false],
+  ["HANDOFF_NOT_FOUND", 404, "target_missing", false],
+  ["NOT_FOUND", 404, "target_missing", false],
+  ["HANDOFF_DELETED", 409, "target_missing", false],
+  ["MEMO_NOT_FOUND", 404, "target_missing", false],
+  ["CHN_NOT_FOUND", 404, "target_missing", false],
+  ["CHN_MESSAGE_NOT_FOUND", 404, "target_missing", false],
+  ["CHN_PARTICIPANT_NOT_FOUND", 404, "target_missing", false],
+  // unavailable (3)
+  ["NOT_INITIALIZED", 503, "unavailable", false],
+  ["DAEMON_UNAVAILABLE", 503, "unavailable", false],
+  ["EXCHANGE_MATERIAL_UNAVAILABLE", 409, "unavailable", false],
+  // incompatible (2)
+  ["VAULT_SCHEMA_UNSUPPORTED", 409, "incompatible", false],
+  ["STORAGE_SCHEMA_UNSUPPORTED", 422, "incompatible", false],
+  // operator_repair (11)
+  ["ARTIFACT_CORRUPTED", 409, "operator_repair", false],
+  ["CONTENT_CORRUPTED", 409, "operator_repair", false],
+  ["VAULT_INTEGRITY_ERROR", 409, "operator_repair", false],
+  ["PORT_IN_USE", 409, "operator_repair", false],
+  ["GIT_BACKUP_CONFLICT", 409, "operator_repair", false],
+  ["GIT_AUTH_REQUIRED", 409, "operator_repair", false],
+  ["RESTORE_TARGET_NOT_EMPTY", 409, "operator_repair", false],
+  ["MEMO_FILE_READ_FAILED", 500, "operator_repair", false],
+  ["STORAGE_INTEGRITY_ERROR", 409, "operator_repair", false],
+  ["STORAGE_MIGRATION_REQUIRED", 422, "operator_repair", false],
+  ["INTERNAL_ERROR", 500, "operator_repair", false],
+];
 
 const tmpRoot = existsSync("/private/tmp") ? "/private/tmp" : "/tmp";
 const home = mkdtempSync(join(tmpRoot, "sr179c-"));
@@ -232,14 +337,22 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     const parsed = JSON.parse(uds.rawBody) as OperationManifestDocument;
     expect(parsed.schema).toBe("aquarium.operation-manifest/v1");
     expect("ok" in parsed).toBe(false);
-    expect(parsed.errors).toEqual([]);
+    expect(parsed.errors).toHaveLength(76);
 
-    // R1-34 closed-key check at root, per-operation, shape, and precondition objects.
+    // R1-34 closed-key check at root, per-operation, shape, precondition, and error objects.
     for (const key of Object.keys(parsed)) {
       expect(CLOSED_MANIFEST_ROOT_KEYS.has(key), `unexpected root key ${key}`).toBe(true);
     }
     expect("digest" in parsed).toBe(false);
     expect("sensitivity" in parsed).toBe(false);
+
+    for (const entry of parsed.errors) {
+      for (const key of Object.keys(entry)) {
+        expect(CLOSED_MANIFEST_ERROR_KEYS.has(key), `unexpected error key ${key} on ${entry.code}`).toBe(true);
+      }
+      expect(Object.keys(entry).sort()).toEqual(["action_class", "code", "http_status", "retryable"]);
+      expect(CLOSED_ACTION_CLASSES.has(entry.action_class), `invalid action_class on ${entry.code}`).toBe(true);
+    }
 
     const seenIds = new Set<string>();
     for (const op of parsed.operations) {
@@ -282,6 +395,49 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
       return;
     }
     expect(uds.rawBody).toBe(readFileSync(operationsGoldenPath, "utf8"));
+  });
+
+  it("publishes exact 76/76 ERROR_CODES with API-011 HTTP statuses, §43.6 action_class, and 4-code retryable set (SVC-008)", () => {
+    const manifest = buildOperationManifest();
+    expect(ERROR_CODES).toHaveLength(76);
+    expect(EXPECTED_ERROR_ORACLE_S43_6).toHaveLength(76);
+    expect(manifest.errors).toHaveLength(ERROR_CODES.length);
+
+    // 1:1 coverage with ERROR_CODES (no duplicates, no missing, no extra).
+    const manifestCodes = manifest.errors.map((entry) => entry.code);
+    expect(new Set(manifestCodes).size).toBe(ERROR_CODES.length);
+    expect([...manifestCodes].sort()).toEqual([...ERROR_CODES].sort());
+
+    const byCode = new Map(manifest.errors.map((entry) => [entry.code, entry]));
+    for (const [code, expectedStatus, expectedActionClass, expectedRetryable] of EXPECTED_ERROR_ORACLE_S43_6) {
+      const actual = byCode.get(code);
+      expect(actual, `missing manifest error entry for ${code}`).toBeDefined();
+      expect(actual?.http_status, `${code} http_status vs §43.6`).toBe(expectedStatus);
+      expect(actual?.http_status, `${code} http_status vs API-011 errorSpec`).toBe(errorSpec(code).httpStatus);
+      expect(actual?.action_class, `${code} action_class`).toBe(expectedActionClass);
+      expect(actual?.retryable, `${code} retryable`).toBe(expectedRetryable);
+      expect(Object.keys(actual ?? {}).sort()).toEqual(["action_class", "code", "http_status", "retryable"]);
+    }
+
+    // Strict 4-code retryable: true invariant.
+    const retryableCodes = manifest.errors
+      .filter((entry) => entry.retryable)
+      .map((entry) => entry.code)
+      .sort();
+    expect(retryableCodes).toEqual([
+      "ARTIFACT_MATERIALIZING",
+      "BACKUP_IN_PROGRESS",
+      "SERVICE_PAUSED",
+      "STORAGE_INSPECTION_UNAVAILABLE",
+    ]);
+
+    // Explicit regression: CONTENT_MATERIALIZING is reconcile + retryable: false (MEM-014).
+    expect(byCode.get("CONTENT_MATERIALIZING")).toEqual({
+      code: "CONTENT_MATERIALIZING",
+      http_status: 409,
+      action_class: "reconcile",
+      retryable: false,
+    });
   });
 });
 

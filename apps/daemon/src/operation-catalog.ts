@@ -1,4 +1,4 @@
-import { type AppError, appError, err, ok, type Result } from "@sorage/core";
+import { type AppError, appError, ERROR_CODES, type ErrorCode, err, errorSpec, ok, type Result } from "@sorage/core";
 
 /**
  * Single-source route and request-shape catalog for the `/api/v1` daemon surface
@@ -59,10 +59,21 @@ export interface ManifestOperationEntry {
   readonly response_headers?: readonly string[];
 }
 
+export type ErrorActionClass =
+  | "retry"
+  | "refresh"
+  | "reconcile"
+  | "fix_request"
+  | "denied"
+  | "target_missing"
+  | "unavailable"
+  | "incompatible"
+  | "operator_repair";
+
 export interface ManifestErrorEntry {
-  readonly code: string;
+  readonly code: ErrorCode;
   readonly http_status: number;
-  readonly action_class: string;
+  readonly action_class: ErrorActionClass;
   readonly retryable: boolean;
 }
 
@@ -108,6 +119,8 @@ export interface CatalogOperationDefinition extends ManifestOperationEntry {
   readonly tag: string;
   readonly cliTokenOnly?: boolean;
   readonly idempotencyScope?: IdempotencyScope;
+  /** True when the HTTP route enforces covered zero-write read semantics (suppressing `logs/sorage.log`). */
+  readonly zeroWrite?: boolean;
 }
 
 const PRE_ROW_VERSION: readonly OperationPrecondition[] = [{ in: "body", name: "expectedRowVersion" }];
@@ -343,6 +356,7 @@ export const OPERATION_CATALOG: readonly CatalogOperationDefinition[] = [
     routeGroup: "ops",
     tag: "Backup",
     summary: "Read backup schedule, run summaries, and repository size via side-effect-free read path.",
+    zeroWrite: true,
   },
   {
     id: "backup.run",
@@ -1152,6 +1166,9 @@ export interface CatalogHttpRoute {
   readonly routeGroup: RouteGroup;
   readonly localOnly: boolean;
   readonly cliTokenOnly: boolean;
+  readonly passiveReadAllowed: boolean;
+  readonly zeroWrite: boolean;
+  readonly actorQueryOnly: boolean;
   readonly idempotencyScope?: IdempotencyScope;
   readonly entries: readonly CatalogOperationDefinition[];
 }
@@ -1171,6 +1188,13 @@ function buildCatalogHttpRoutes(): readonly CatalogHttpRoute[] {
     if (first === undefined || first.method === undefined || first.path === undefined) continue;
     const operationId = entries.length === 1 ? first.id : (first.operation ?? first.id);
     const idempotencyScope = entries.find((entry) => entry.idempotencyScope !== undefined)?.idempotencyScope;
+    const passiveReadAllowed = first.method === "GET" && entries.every((entry) => entry.class === "read");
+    const zeroWrite = entries.every((entry) => entry.zeroWrite === true);
+    // Bodyless routes whose actor comes strictly from query params (`as`/`asUser`):
+    // checked synchronously in the request pipeline before handler dispatch or storage lookup.
+    const actorQueryOnly =
+      entries.every((entry) => entry.body === "none") &&
+      (entries.some((entry) => entry.actor !== undefined) || operationId === "handoff.artifact.reveal");
     routes.push({
       method: first.method,
       apiPath: first.path,
@@ -1179,6 +1203,9 @@ function buildCatalogHttpRoutes(): readonly CatalogHttpRoute[] {
       routeGroup: first.routeGroup,
       localOnly: entries.every((entry) => entry.class === "local_only"),
       cliTokenOnly: entries.every((entry) => entry.cliTokenOnly === true),
+      passiveReadAllowed,
+      zeroWrite,
+      actorQueryOnly,
       ...(idempotencyScope !== undefined ? { idempotencyScope } : {}),
       entries,
     });
@@ -1194,7 +1221,8 @@ const ROUTE_INDEX = new Map<string, CatalogHttpRoute>(
 );
 
 /**
- * Resolves router-level metadata (`localOnly`, `cliTokenOnly`, `idempotencyScope`)
+ * Resolves router-level metadata (`operationId`, `localOnly`, `cliTokenOnly`,
+ * `passiveReadAllowed`, `zeroWrite`, `actorQueryOnly`, `idempotencyScope`)
  * from the single declarative catalog for one `/api/v1` route. Throws immediately if
  * a production route is missing from `OPERATION_CATALOG`.
  */
@@ -1202,8 +1230,12 @@ export function catalogRouteFlags(
   method: HttpMethod,
   fullPath: string,
 ): {
+  operationId: string;
   localOnly?: boolean;
   cliTokenOnly?: boolean;
+  passiveReadAllowed?: boolean;
+  zeroWrite?: boolean;
+  actorQueryOnly?: boolean;
   idempotencyScope?: IdempotencyScope;
 } {
   const entry = ROUTE_INDEX.get(`${method} ${fullPath}`);
@@ -1211,11 +1243,129 @@ export function catalogRouteFlags(
     throw new Error(`Route ${method} ${fullPath} is missing from OPERATION_CATALOG`);
   }
   return {
+    operationId: entry.operationId,
     ...(entry.localOnly ? { localOnly: true } : {}),
     ...(entry.cliTokenOnly ? { cliTokenOnly: true } : {}),
+    ...(entry.passiveReadAllowed ? { passiveReadAllowed: true } : {}),
+    ...(entry.zeroWrite ? { zeroWrite: true } : {}),
+    ...(entry.actorQueryOnly ? { actorQueryOnly: true } : {}),
     ...(entry.idempotencyScope !== undefined ? { idempotencyScope: entry.idempotencyScope } : {}),
   };
 }
+
+/**
+ * Static per-code classification for all 76 symbolic error codes of `ERROR_CODES`
+ * (ADR-0042, SVC-008, API-011, interfaces-and-operations §43.6).
+ *
+ * Typed strictly as `Record<ErrorCode, ...>` so TypeScript enforces exhaustive 1:1
+ * coverage against `ERROR_CODES`, while `http_status` is derived directly from
+ * `errorSpec(code).httpStatus`.
+ */
+const ERROR_CLASSIFICATION: Readonly<
+  Record<ErrorCode, { readonly action_class: ErrorActionClass; readonly retryable: boolean }>
+> = {
+  // retry (4 safe unchanged transient retries)
+  ARTIFACT_MATERIALIZING: { action_class: "retry", retryable: true },
+  SERVICE_PAUSED: { action_class: "retry", retryable: true },
+  BACKUP_IN_PROGRESS: { action_class: "retry", retryable: true },
+  STORAGE_INSPECTION_UNAVAILABLE: { action_class: "retry", retryable: true },
+
+  // refresh (20 state/version/cursor conflicts; never retryable)
+  CONFIG_CONFLICT: { action_class: "refresh", retryable: false },
+  PROJECT_ARCHIVED: { action_class: "refresh", retryable: false },
+  PROJECT_UNBOUND: { action_class: "refresh", retryable: false },
+  PROJECT_SLUG_CONFLICT: { action_class: "refresh", retryable: false },
+  BINDING_DUPLICATE: { action_class: "refresh", retryable: false },
+  PROCESSING_STATE_CONFLICT: { action_class: "refresh", retryable: false },
+  ROW_VERSION_CONFLICT: { action_class: "refresh", retryable: false },
+  REVISION_CONFLICT: { action_class: "refresh", retryable: false },
+  REVIEW_NOTE_PRESENT: { action_class: "refresh", retryable: false },
+  NO_REVIEW_NOTE: { action_class: "refresh", retryable: false },
+  HANDOFF_TERMINAL: { action_class: "refresh", retryable: false },
+  HANDOFF_NOT_TERMINAL: { action_class: "refresh", retryable: false },
+  HANDOFF_ALREADY_FETCHED: { action_class: "refresh", retryable: false },
+  HANDOFF_ARCHIVE_INVALID: { action_class: "refresh", retryable: false },
+  HANDOFF_NOT_ARCHIVED: { action_class: "refresh", retryable: false },
+  DELETION_ALREADY_REQUESTED: { action_class: "refresh", retryable: false },
+  CURSOR_INVALID: { action_class: "refresh", retryable: false },
+  MEMO_NOT_OPEN: { action_class: "refresh", retryable: false },
+  CHN_CLOSED: { action_class: "refresh", retryable: false },
+  EXCHANGE_CLAIM_CONFLICT: { action_class: "refresh", retryable: false },
+
+  // reconcile (4 unknown-outcome / post-commit recovery codes; never blind-retryable)
+  CONTENT_MATERIALIZING: { action_class: "reconcile", retryable: false },
+  MEMO_REPLAY_UNAVAILABLE: { action_class: "reconcile", retryable: false },
+  HANDOFF_REPLAY_UNAVAILABLE: { action_class: "reconcile", retryable: false },
+  EXCHANGE_REPLAY_UNAVAILABLE: { action_class: "reconcile", retryable: false },
+
+  // fix_request (18 caller/input/request validation failures)
+  CONFIG_INVALID: { action_class: "fix_request", retryable: false },
+  UNREGISTERED_RECIPIENT: { action_class: "fix_request", retryable: false },
+  AMBIGUOUS_PROJECT: { action_class: "fix_request", retryable: false },
+  SENDER_IDENTITY_DOWNGRADE: { action_class: "fix_request", retryable: false },
+  VAULT_CONTAINMENT: { action_class: "fix_request", retryable: false },
+  HANDOFF_INVALID_INPUT: { action_class: "fix_request", retryable: false },
+  CONFIRMATION_REQUIRED: { action_class: "fix_request", retryable: false },
+  METHOD_NOT_ALLOWED: { action_class: "fix_request", retryable: false },
+  NO_CONTENT_CHANGE: { action_class: "fix_request", retryable: false },
+  NO_CHANGE_LIMIT: { action_class: "fix_request", retryable: false },
+  PINNED_DELETE_CONFIRMATION: { action_class: "fix_request", retryable: false },
+  IDEMPOTENCY_CONFLICT: { action_class: "fix_request", retryable: false },
+  ARTIFACT_TOO_LARGE: { action_class: "fix_request", retryable: false },
+  MEMO_INVALID_INPUT: { action_class: "fix_request", retryable: false },
+  MEMO_TOO_LARGE: { action_class: "fix_request", retryable: false },
+  CHN_INVALID_INPUT: { action_class: "fix_request", retryable: false },
+  CHN_TOO_LARGE: { action_class: "fix_request", retryable: false },
+  EXCHANGE_INVALID_INPUT: { action_class: "fix_request", retryable: false },
+
+  // denied (6 auth/host/actor/workspace refusals)
+  FORBIDDEN_ACTOR: { action_class: "denied", retryable: false },
+  USER_CONTEXT_REQUIRED: { action_class: "denied", retryable: false },
+  HOST_NOT_ALLOWED: { action_class: "denied", retryable: false },
+  UNAUTHENTICATED: { action_class: "denied", retryable: false },
+  TOKEN_INVALID: { action_class: "denied", retryable: false },
+  SOURCE_OUTSIDE_WORKSPACE: { action_class: "denied", retryable: false },
+
+  // target_missing (8 missing/tombstoned entity codes)
+  PROJECT_NOT_FOUND: { action_class: "target_missing", retryable: false },
+  HANDOFF_NOT_FOUND: { action_class: "target_missing", retryable: false },
+  NOT_FOUND: { action_class: "target_missing", retryable: false },
+  HANDOFF_DELETED: { action_class: "target_missing", retryable: false },
+  MEMO_NOT_FOUND: { action_class: "target_missing", retryable: false },
+  CHN_NOT_FOUND: { action_class: "target_missing", retryable: false },
+  CHN_MESSAGE_NOT_FOUND: { action_class: "target_missing", retryable: false },
+  CHN_PARTICIPANT_NOT_FOUND: { action_class: "target_missing", retryable: false },
+
+  // unavailable (3 service/material unavailability codes)
+  NOT_INITIALIZED: { action_class: "unavailable", retryable: false },
+  DAEMON_UNAVAILABLE: { action_class: "unavailable", retryable: false },
+  EXCHANGE_MATERIAL_UNAVAILABLE: { action_class: "unavailable", retryable: false },
+
+  // incompatible (2 unsupported schema version codes)
+  VAULT_SCHEMA_UNSUPPORTED: { action_class: "incompatible", retryable: false },
+  STORAGE_SCHEMA_UNSUPPORTED: { action_class: "incompatible", retryable: false },
+
+  // operator_repair (11 integrity/environment/operator intervention codes)
+  ARTIFACT_CORRUPTED: { action_class: "operator_repair", retryable: false },
+  CONTENT_CORRUPTED: { action_class: "operator_repair", retryable: false },
+  VAULT_INTEGRITY_ERROR: { action_class: "operator_repair", retryable: false },
+  PORT_IN_USE: { action_class: "operator_repair", retryable: false },
+  GIT_BACKUP_CONFLICT: { action_class: "operator_repair", retryable: false },
+  GIT_AUTH_REQUIRED: { action_class: "operator_repair", retryable: false },
+  RESTORE_TARGET_NOT_EMPTY: { action_class: "operator_repair", retryable: false },
+  MEMO_FILE_READ_FAILED: { action_class: "operator_repair", retryable: false },
+  STORAGE_INTEGRITY_ERROR: { action_class: "operator_repair", retryable: false },
+  STORAGE_MIGRATION_REQUIRED: { action_class: "operator_repair", retryable: false },
+  INTERNAL_ERROR: { action_class: "operator_repair", retryable: false },
+};
+
+/** Static 76-code error table derived from `ERROR_CODES`, `errorSpec`, and §43.6. */
+export const ERROR_CATALOG: readonly ManifestErrorEntry[] = ERROR_CODES.map((code) => ({
+  code,
+  http_status: errorSpec(code).httpStatus,
+  action_class: ERROR_CLASSIFICATION[code].action_class,
+  retryable: ERROR_CLASSIFICATION[code].retryable,
+}));
 
 /** Projects one catalog entry strictly onto the closed Interface Set v1 §5.1/§5.2 keys (R1-34). */
 function toManifestEntry(entry: CatalogOperationDefinition): ManifestOperationEntry {
@@ -1247,7 +1397,8 @@ function toManifestEntry(entry: CatalogOperationDefinition): ManifestOperationEn
 /**
  * Builds the raw `aquarium.operation-manifest/v1` document for `GET /aquarium/v1/operations`.
  * Contains ONLY the closed Interface Set v1 §5.1/§5.2 keys (no `digest`, no `sensitivity`).
- * `errors` is an empty placeholder in TASK-179 and populated with all 76 error codes in TASK-180.
+ * `errors` publishes all 76 symbolic error codes with `code`, `http_status`, `action_class`,
+ * and `retryable` (SVC-008, API-011, §43.6).
  */
 export function buildOperationManifest(): OperationManifestDocument {
   return {
@@ -1255,7 +1406,12 @@ export function buildOperationManifest(): OperationManifestDocument {
     tool: "sorage",
     api: API_V1_BASE,
     operations: OPERATION_CATALOG.map(toManifestEntry),
-    errors: [],
+    errors: ERROR_CATALOG.map((entry) => ({
+      code: entry.code,
+      http_status: entry.http_status,
+      action_class: entry.action_class,
+      retryable: entry.retryable,
+    })),
   };
 }
 

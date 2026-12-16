@@ -17,6 +17,7 @@ import {
   vaultStatus,
   vaultVerify,
 } from "@sorage/core";
+import { validateActorContradiction } from "../aquarium-headers";
 import { readJsonBody, respond, respondError } from "../http-kit";
 import { catalogRouteFlags, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
@@ -64,6 +65,12 @@ export function createOpsRoutes(): RouteEntryInternal[] {
     pattern: "/api/v1/vault/move",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
+      const contradiction = validateActorContradiction(
+        context.clientContext,
+        context.as ?? (typeof body.as === "string" ? body.as : undefined),
+        body.asUser === true,
+      );
+      if (!contradiction.ok) return void respondError(response, context, contradiction.error);
       if (body.asUser !== true) {
         return void respondError(
           response,
@@ -139,6 +146,12 @@ export function createOpsRoutes(): RouteEntryInternal[] {
       pattern: `/api/v1/backup/${action}`,
       handler: async (request, response, context) => {
         const body = await readJsonBody(request);
+        const contradiction = validateActorContradiction(
+          context.clientContext,
+          context.as ?? (typeof body.as === "string" ? body.as : undefined),
+          body.asUser === true,
+        );
+        if (!contradiction.ok) return void respondError(response, context, contradiction.error);
         if (body.asUser !== true) {
           return void respondError(
             response,

@@ -35,7 +35,7 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
     pattern: "/api/v1/handoffs",
     handler: async (request, response, context) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const actor = actorInputOf(url.searchParams, {});
+      const actor = actorInputOf(url.searchParams, {}, context.clientContext);
       if (!actor.ok) return void respond(response, context, actor);
       const query = {
         limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 50,

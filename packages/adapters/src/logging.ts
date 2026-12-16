@@ -28,7 +28,7 @@ export interface LoggerConfig {
   /** The Sorage home whose path is redacted from records. */
   homePath?: string | undefined;
   /** Token material and other secrets that must never reach a log line. */
-  secrets?: string[] | undefined;
+  secrets?: readonly string[] | (() => readonly string[]) | undefined;
 }
 
 export interface LogRecord {
@@ -63,7 +63,8 @@ export function createLogger(config: LoggerConfig) {
   function renderLine(record: LogRecord): string {
     const enriched: LogRecord = { ts: new Date().toISOString(), ...record };
     const redacted = config.includeFullPaths === true ? enriched : redactPaths(enriched, config.homePath);
-    const safe = scrubSecrets(redacted, config.secrets);
+    const currentSecrets = typeof config.secrets === "function" ? config.secrets() : config.secrets;
+    const safe = scrubSecrets(redacted, currentSecrets);
     return JSON.stringify(safe);
   }
 
@@ -126,7 +127,7 @@ export function redactPaths(value: unknown, homePath?: string): unknown {
  * or a fragment of at least SECRET_FRAGMENT_LENGTH characters, so no recoverable token
  * material lands in a log file.
  */
-export function scrubSecrets(value: unknown, secrets?: string[]): unknown {
+export function scrubSecrets(value: unknown, secrets?: readonly string[]): unknown {
   const guarded = (secrets ?? []).filter((secret) => secret.length >= SECRET_FRAGMENT_LENGTH);
   if (guarded.length === 0) return value;
   const scrubText = (text: string): string => {

@@ -2,6 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import { type AppError, appError, type IdGenerator, newRequestId, successEnvelope } from "@sorage/core";
+import {
+  type AquariumClientContext,
+  parseAquariumHeaders,
+  validateActorContradiction,
+  validatePassiveRead,
+} from "./aquarium-headers";
 import { bearerValue, type AuthenticatedContext, type SessionService } from "./auth";
 import { catalogRouteFlags, classifyContentType, classifyReviseJsonBody } from "./operation-catalog";
 import { serviceProfileRoutes } from "./service-profile-routes";
@@ -12,6 +18,7 @@ import {
   pathImportCliOnlyError,
   rawHeaderValues,
   readJsonBody,
+  responseErrorCodeOf,
   sendError,
   sendJson,
   sendRaw,
@@ -51,8 +58,28 @@ export type DaemonRouteHandler = (
 interface RouteEntry {
   method: string;
   path: string;
+  operationId?: string;
+  passiveReadAllowed?: boolean;
+  zeroWrite?: boolean;
+  actorQueryOnly?: boolean;
   handler: DaemonRouteHandler;
 }
+
+/** Structured audit log record emitted for ordinary (non-zero-write) daemon HTTP requests (SVC-009). */
+export interface DaemonHttpLogRecord {
+  readonly requestId: string;
+  readonly pid: number;
+  readonly transport: DaemonTransport;
+  readonly method: string;
+  readonly path: string;
+  readonly operation?: string;
+  readonly status: number;
+  readonly durationMs: number;
+  readonly errorCode?: string;
+  readonly clientContext?: AquariumClientContext;
+}
+
+export type DaemonRequestLogger = (record: DaemonHttpLogRecord) => void;
 
 /** Listener transport boundary: loopback TCP (default) or owner-only local UDS. */
 export type DaemonTransport = "loopback" | "uds";
@@ -98,6 +125,8 @@ export interface DaemonServerOptions {
   onRestartRequest?: () => void;
   /** The `/api/v1` domain routes of TASK-046, supplied by the daemon runtime. */
   domainRoutes?: RouteEntryInternal[];
+  /** Structured request logger for ordinary (non-zero-write) HTTP requests (SVC-009). */
+  requestLogger?: DaemonRequestLogger | undefined;
 }
 
 export interface DaemonConfigSnapshot {
@@ -181,6 +210,7 @@ export function daemonRoutes(options: {
     {
       method: "GET",
       path: "/api/v1/health",
+      ...catalogRouteFlags("GET", "/api/v1/health"),
       handler: (_request, response, context) => {
         sendJson(
           response,
@@ -199,6 +229,7 @@ export function daemonRoutes(options: {
     {
       method: "GET",
       path: "/api/v1/readiness",
+      ...catalogRouteFlags("GET", "/api/v1/readiness"),
       handler: async (_request, response, context) => {
         const report = await readiness();
         sendJson(response, report.ready ? 200 : 503, context.requestId, successEnvelope(report, context.requestId));
@@ -207,6 +238,7 @@ export function daemonRoutes(options: {
     {
       method: "GET",
       path: "/api/v1/version",
+      ...catalogRouteFlags("GET", "/api/v1/version"),
       handler: (_request, response, context) => {
         sendJson(
           response,
@@ -243,6 +275,7 @@ export function configRoutes(options: {
         {
           method: "GET",
           path: "/",
+          passiveReadAllowed: true,
           handler: (_request, response, context) => {
             sendRaw(response, 200, context.requestId, "text/html; charset=utf-8", WEB_INDEX_HTML);
           },
@@ -250,6 +283,7 @@ export function configRoutes(options: {
         {
           method: "GET",
           path: "/assets/app.css",
+          passiveReadAllowed: true,
           handler: (_request, response, context) => {
             sendRaw(response, 200, context.requestId, "text/css; charset=utf-8", WEB_CSS);
           },
@@ -257,6 +291,7 @@ export function configRoutes(options: {
         {
           method: "GET",
           path: "/assets/app.js",
+          passiveReadAllowed: true,
           handler: (_request, response, context) => {
             sendRaw(response, 200, context.requestId, "text/javascript; charset=utf-8", WEB_APP_JS);
           },
@@ -268,6 +303,7 @@ export function configRoutes(options: {
     {
       method: "GET",
       path: "/api/v1/config",
+      ...catalogRouteFlags("GET", "/api/v1/config"),
       handler: (_request, response, context) => {
         if (config === undefined) return sendError(response, context.requestId, notReady("GET /api/v1/config"));
         const snapshot = config.get();
@@ -279,8 +315,11 @@ export function configRoutes(options: {
     {
       method: "PUT",
       path: "/api/v1/config",
+      ...catalogRouteFlags("PUT", "/api/v1/config"),
       handler: async (request, response, context) => {
         if (config === undefined) return sendError(response, context.requestId, notReady("PUT /api/v1/config"));
+        const queryContradiction = validateActorContradiction(context.clientContext, context.as, context.asUser);
+        if (!queryContradiction.ok) return sendError(response, context.requestId, queryContradiction.error);
         const etag = request.headers["if-match"];
         if (typeof etag !== "string" || etag === "") {
           return sendError(
@@ -294,6 +333,12 @@ export function configRoutes(options: {
           );
         }
         const body = await readJsonBody(request);
+        const bodyContradiction = validateActorContradiction(
+          context.clientContext,
+          context.as ?? (typeof body.as === "string" ? body.as : undefined),
+          context.asUser === true || body.asUser === true,
+        );
+        if (!bodyContradiction.ok) return sendError(response, context.requestId, bodyContradiction.error);
         const key = typeof body.key === "string" ? body.key : "";
         const rawValue = typeof body.value === "string" ? body.value : "";
         if (key === "") {
@@ -330,6 +375,7 @@ export function configRoutes(options: {
     {
       method: "POST",
       path: "/api/v1/runtime/reload",
+      ...catalogRouteFlags("POST", "/api/v1/runtime/reload"),
       handler: (_request, response, context) => {
         if (config === undefined)
           return sendError(response, context.requestId, notReady("POST /api/v1/runtime/reload"));
@@ -341,6 +387,7 @@ export function configRoutes(options: {
     {
       method: "GET",
       path: "/api/v1/runtime/status",
+      ...catalogRouteFlags("GET", "/api/v1/runtime/status"),
       handler: (_request, response, context) => {
         if (config === undefined) return sendError(response, context.requestId, notReady("GET /api/v1/runtime/status"));
         const status = config.status();
@@ -351,6 +398,7 @@ export function configRoutes(options: {
     {
       method: "POST",
       path: "/api/v1/runtime/restart",
+      ...catalogRouteFlags("POST", "/api/v1/runtime/restart"),
       handler: (_request, response, context) => {
         sendJson(response, 200, context.requestId, successEnvelope({ restarting: true }, context.requestId));
         // The response is flushed by sendJson before the drain begins.
@@ -407,7 +455,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
   const transport: DaemonTransport = options.transport ?? "loopback";
   const isUds = transport === "uds";
   const publicPaths = isUds ? UDS_PUBLIC_PATHS : LOOPBACK_PUBLIC_PATHS;
-  const routes = [
+  const routes: RouteEntry[] = [
     ...daemonRoutes({
       endpoints: options.endpoints,
       readiness: options.readiness ?? (() => ({ ready: true })),
@@ -431,12 +479,18 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
 
   return async (request, response) => {
     const requestId = newRequestId(options.idGenerator ?? idGenerator);
+    const startedAt = Date.now();
+    const method = request.method ?? "GET";
+    let requestPathname = "/";
+    let logOperation: string | undefined;
+    let logZeroWrite = false;
+    let logClientContext: AquariumClientContext | undefined;
+    let shouldLog = false;
     options.onRequestStart?.();
     response.once("close", () => options.onRequestEnd?.());
     try {
       // A draining daemon refuses new mutations before storage shutdown, while the
       // requests already in flight finish normally (SEC-015).
-      const method = request.method ?? "GET";
       if (options.isDraining?.() === true && method !== "GET" && method !== "HEAD") {
         sendError(
           response,
@@ -474,6 +528,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      requestPathname = url.pathname;
       const isPublicPath = publicPaths.has(url.pathname);
       const route = routes.find((entry) => entry.path === url.pathname && entry.method === method);
 
@@ -481,7 +536,25 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       // still enforced, so a wrong verb on a public path is a 405, not a 401.
       if (isPublicPath) {
         if (route !== undefined) {
-          await route.handler(request, response, isUds ? { requestId, auth: { kind: "client" } } : { requestId });
+          logOperation = route.operationId;
+          logZeroWrite = route.zeroWrite === true;
+          shouldLog = true;
+          const parsedI2 = parseAquariumHeaders(request);
+          if (!parsedI2.ok) {
+            sendError(response, requestId, parsedI2.error);
+            return;
+          }
+          logClientContext = parsedI2.value;
+          const passiveCheck = validatePassiveRead(logClientContext, method, route.passiveReadAllowed === true);
+          if (!passiveCheck.ok) {
+            sendError(response, requestId, passiveCheck.error);
+            return;
+          }
+          await route.handler(request, response, {
+            requestId,
+            ...(isUds ? { auth: { kind: "client" } } : {}),
+            ...(logClientContext !== undefined ? { clientContext: logClientContext } : {}),
+          });
           return;
         }
         sendError(
@@ -515,6 +588,19 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         }
         if (sessionRoute.localOnly === true && isUds) {
           sendError(response, requestId, localOnlyClientError());
+          return;
+        }
+        logOperation = sessionRoute.operationId;
+        shouldLog = true;
+        const parsedI2 = parseAquariumHeaders(request);
+        if (!parsedI2.ok) {
+          sendError(response, requestId, parsedI2.error);
+          return;
+        }
+        logClientContext = parsedI2.value;
+        const passiveCheck = validatePassiveRead(logClientContext, method, false);
+        if (!passiveCheck.ok) {
+          sendError(response, requestId, passiveCheck.error);
           return;
         }
         if (options.auth === undefined) {
@@ -594,6 +680,19 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           );
           return;
         }
+        logOperation = rotateRoute.operationId;
+        shouldLog = true;
+        const parsedI2 = parseAquariumHeaders(request);
+        if (!parsedI2.ok) {
+          sendError(response, requestId, parsedI2.error);
+          return;
+        }
+        logClientContext = parsedI2.value;
+        const passiveCheck = validatePassiveRead(logClientContext, method, false);
+        if (!passiveCheck.ok) {
+          sendError(response, requestId, passiveCheck.error);
+          return;
+        }
         if (options.tokenRotate === undefined) {
           sendError(response, requestId, appError("NOT_FOUND", `no endpoint at ${rotatePath}`, { path: rotatePath }));
           return;
@@ -610,6 +709,9 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
 
       const matched = domainRoutes.match(method, url.pathname);
       if (matched !== null) {
+        logOperation = matched.route.operationId;
+        logZeroWrite = matched.route.zeroWrite === true;
+        shouldLog = true;
         if (matched.route.localOnly === true && authContext.kind === "client") {
           sendError(response, requestId, localOnlyClientError());
           return;
@@ -618,15 +720,38 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           sendError(response, requestId, pathImportCliOnlyError());
           return;
         }
-        // Synchronous Content-Type check before body ingestion or key reservation (SVC-006).
-        // On UDS `client`, also refuse local_only shapes (`ReviseUpload`, `ReviseByPath`)
-        // and invalid JSON revise shapes BEFORE checking or reserving `inFlightKeys` so a
-        // refused client call never collides with or reserves an authorized caller's key.
-        // Loopback keyed requests reserve `inFlightKeys` BEFORE awaiting body ingestion so
-        // overlapping slow/partial keyed requests serialize cleanly with 409 IDEMPOTENCY_CONFLICT.
+        // Advisory I2 header intake & D9 contradiction refusal before any domain effect,
+        // storage lookup, or UDS `inFlightKeys` reservation (SVC-009, SVC-010, §43.8),
+        // while preserving `403 FORBIDDEN_ACTOR` precedence for UDS `local_only` shapes
+        // (`ReviseUpload`, `ReviseByPath`) on mixed-class `POST /api/v1/handoffs/{id}/revise`.
+        const parsedI2 = parseAquariumHeaders(request);
+        if (parsedI2.ok) logClientContext = parsedI2.value;
+        const queryAs = url.searchParams.get("as") ?? undefined;
+        const queryAsUser = url.searchParams.get("asUser") === "true";
+
         let parsedJsonBody: Record<string, unknown> | undefined;
-        if (matched.route.idempotencyScope === "revise") {
+        if (matched.route.idempotencyScope === "revise" && authContext.kind === "client") {
           const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
+          if (contentType.kind === "multipart") {
+            sendError(response, requestId, localOnlyClientError());
+            return;
+          }
+          if (contentType.kind === "json" || contentType.kind === "absent") {
+            parsedJsonBody = await readJsonBody(request);
+            if (Object.hasOwn(parsedJsonBody, "path") || Object.hasOwn(parsedJsonBody, "allowExternalSource")) {
+              sendError(response, requestId, localOnlyClientError());
+              return;
+            }
+          }
+          if (!parsedI2.ok) {
+            sendError(response, requestId, parsedI2.error);
+            return;
+          }
+          const passiveCheck = validatePassiveRead(logClientContext, method, matched.route.passiveReadAllowed === true);
+          if (!passiveCheck.ok) {
+            sendError(response, requestId, passiveCheck.error);
+            return;
+          }
           if (contentType.kind === "unsupported") {
             sendError(
               response,
@@ -639,19 +764,72 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
             );
             return;
           }
-          if (authContext.kind === "client") {
-            if (contentType.kind === "multipart") {
-              sendError(response, requestId, localOnlyClientError());
+          const classified = classifyReviseJsonBody(parsedJsonBody as Record<string, unknown>);
+          if (!classified.ok) {
+            sendError(response, requestId, classified.error);
+            return;
+          }
+          const reviseActorCheck = validateActorContradiction(
+            logClientContext,
+            queryAs ?? (typeof parsedJsonBody?.as === "string" ? parsedJsonBody.as : undefined),
+            queryAsUser || parsedJsonBody?.asUser === true,
+          );
+          if (!reviseActorCheck.ok) {
+            sendError(response, requestId, reviseActorCheck.error);
+            return;
+          }
+        } else {
+          if (!parsedI2.ok) {
+            sendError(response, requestId, parsedI2.error);
+            return;
+          }
+          const passiveCheck = validatePassiveRead(logClientContext, method, matched.route.passiveReadAllowed === true);
+          if (!passiveCheck.ok) {
+            sendError(response, requestId, passiveCheck.error);
+            return;
+          }
+          if (matched.route.actorQueryOnly === true) {
+            const actorCheck = validateActorContradiction(logClientContext, queryAs, queryAsUser);
+            if (!actorCheck.ok) {
+              sendError(response, requestId, actorCheck.error);
               return;
             }
+          }
+          // Synchronous Content-Type check before key reservation on loopback `revise` (SVC-006).
+          // Loopback keyed requests reserve `inFlightKeys` BEFORE awaiting body ingestion so
+          // overlapping slow/partial keyed requests serialize cleanly with 409.
+          if (matched.route.idempotencyScope === "revise") {
+            const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
+            if (contentType.kind === "unsupported") {
+              sendError(
+                response,
+                requestId,
+                appError(
+                  "CONFIG_INVALID",
+                  "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json or multipart/form-data",
+                  { contentType: contentType.raw },
+                ),
+              );
+              return;
+            }
+          }
+          // On UDS `client` with `Aquarium-Actor: user`, pre-parse `deletion-approve` JSON
+          // and refuse D9 `Aquarium-Actor` contradictions BEFORE checking or reserving
+          // `inFlightKeys` (SVC-010, §43.8). Ordinary UDS `deletion-approve` requests without
+          // `Aquarium-Actor: user` reserve `inFlightKeys` before awaiting body ingestion.
+          if (
+            matched.route.idempotencyScope === "deletion-approve" &&
+            authContext.kind === "client" &&
+            logClientContext?.actor === "user"
+          ) {
             parsedJsonBody = await readJsonBody(request);
-            if (Object.hasOwn(parsedJsonBody, "path") || Object.hasOwn(parsedJsonBody, "allowExternalSource")) {
-              sendError(response, requestId, localOnlyClientError());
-              return;
-            }
-            const classified = classifyReviseJsonBody(parsedJsonBody);
-            if (!classified.ok) {
-              sendError(response, requestId, classified.error);
+            const deletionActorCheck = validateActorContradiction(
+              logClientContext,
+              queryAs ?? (typeof parsedJsonBody.as === "string" ? parsedJsonBody.as : undefined),
+              queryAsUser || parsedJsonBody.asUser === true,
+            );
+            if (!deletionActorCheck.ok) {
+              sendError(response, requestId, deletionActorCheck.error);
               return;
             }
           }
@@ -690,10 +868,11 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
             requestId,
             auth: authContext,
             params: matched.params,
-            as: url.searchParams.get("as") ?? undefined,
-            asUser: url.searchParams.get("asUser") === "true",
+            as: queryAs,
+            asUser: queryAsUser,
             idempotencyKey,
             parsedJsonBody,
+            ...(logClientContext !== undefined ? { clientContext: logClientContext } : {}),
           });
         } finally {
           if (flightKey !== undefined) inFlightKeys.delete(flightKey);
@@ -714,7 +893,36 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       }
 
       if (route !== undefined) {
-        await route.handler(request, response, { requestId, auth: authContext });
+        logOperation = route.operationId;
+        logZeroWrite = route.zeroWrite === true;
+        shouldLog = true;
+        const parsedI2 = parseAquariumHeaders(request);
+        if (!parsedI2.ok) {
+          sendError(response, requestId, parsedI2.error);
+          return;
+        }
+        logClientContext = parsedI2.value;
+        const passiveCheck = validatePassiveRead(logClientContext, method, route.passiveReadAllowed === true);
+        if (!passiveCheck.ok) {
+          sendError(response, requestId, passiveCheck.error);
+          return;
+        }
+        const queryAs = url.searchParams.get("as") ?? undefined;
+        const queryAsUser = url.searchParams.get("asUser") === "true";
+        if (route.actorQueryOnly === true) {
+          const actorCheck = validateActorContradiction(logClientContext, queryAs, queryAsUser);
+          if (!actorCheck.ok) {
+            sendError(response, requestId, actorCheck.error);
+            return;
+          }
+        }
+        await route.handler(request, response, {
+          requestId,
+          auth: authContext,
+          as: queryAs,
+          asUser: queryAsUser,
+          ...(logClientContext !== undefined ? { clientContext: logClientContext } : {}),
+        });
         return;
       }
       if (paths.has(url.pathname)) {
@@ -738,6 +946,26 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         ? cause
         : appError("INTERNAL_ERROR", "the daemon failed while handling the request", { cause: String(cause) });
       sendError(response, requestId, error);
+    } finally {
+      if (shouldLog && !logZeroWrite && options.requestLogger !== undefined) {
+        try {
+          const errorCode = responseErrorCodeOf(response);
+          options.requestLogger({
+            requestId,
+            pid: process.pid,
+            transport,
+            method,
+            path: requestPathname,
+            ...(logOperation !== undefined ? { operation: logOperation } : {}),
+            status: response.statusCode,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            ...(errorCode !== undefined ? { errorCode } : {}),
+            ...(logClientContext !== undefined ? { clientContext: logClientContext } : {}),
+          });
+        } catch {
+          // Structured audit logging failures never alter an HTTP response.
+        }
+      }
     }
   };
 }

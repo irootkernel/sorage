@@ -125,7 +125,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       const to = Array.isArray(body.to) ? body.to.map(String) : typeof body.to === "string" ? [body.to] : [];
       const result = withPorts(createNodeSendPorts(), (ports) =>
@@ -183,7 +187,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
       pattern: `/api/v1/handoffs/{id}/${operation === "comment" ? "comment" : `processing/${operation}`}`,
       handler: async (request, response, context) => {
         const body = await readReportJsonBody(request, operation === "comment");
-        const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+        const actor = actorInputOf(
+          new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+          body,
+          context.clientContext,
+        );
         if (!actor.ok) return void respond(response, context, actor);
         const input = {
           ...actor.value,
@@ -214,7 +222,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/{id}/review-note",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       const result = withPorts(createNodeReviewPorts(), (ports) =>
         setReviewNote(ports, {
@@ -234,7 +246,7 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const actor = actorInputOf(url.searchParams, body);
+      const actor = actorInputOf(url.searchParams, body, context.clientContext);
       if (!actor.ok) return void respondError(response, context, actor.error);
       const result = withPorts(createNodeReviewPorts(), (ports) =>
         removeReviewNote(ports, {
@@ -252,7 +264,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/{id}/review-note/withdraw",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       const result = withPorts(createNodeReviewPorts(), (ports) =>
         withdrawReviewNote(ports, {
@@ -334,10 +350,14 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
           const query = new URL(request.url ?? "/", "http://127.0.0.1").searchParams;
           const asField = fields.as?.[0];
           const asUserField = fields.asUser?.[0] === "true";
-          const actor = actorInputOf(query, {
-            ...(typeof asField === "string" ? { as: asField } : {}),
-            ...(asUserField ? { asUser: true } : {}),
-          });
+          const actor = actorInputOf(
+            query,
+            {
+              ...(typeof asField === "string" ? { as: asField } : {}),
+              ...(asUserField ? { asUser: true } : {}),
+            },
+            context.clientContext,
+          );
           if (!actor.ok) {
             return void respondError(response, context, actor.error);
           }
@@ -373,7 +393,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
       const classified = classifyReviseJsonBody(body);
       if (!classified.ok) return void respondError(response, context, classified.error);
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       const shape = classified.value;
       const result = withPorts(createNodeRevisionPorts(), (ports) =>
@@ -402,7 +426,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/{id}/accept",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       // HND-014 requires both expectations; a missing one is a malformed request,
       // not a stale one, so it answers CONFIG_INVALID instead of a bogus conflict.
@@ -424,7 +452,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/{id}/decline",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       const expectations = numericExpectations(body, ["expectedRowVersion"]);
       if (!expectations.ok) return void respondError(response, context, expectations.error);
@@ -444,7 +476,11 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/{id}/withdraw",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
+      const actor = actorInputOf(
+        new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
+        body,
+        context.clientContext,
+      );
       if (!actor.ok) return void respondError(response, context, actor.error);
       const result = withPorts(createNodeTerminalPorts(), (ports) =>
         withdrawHandoff(ports, {
@@ -467,10 +503,10 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     method: "POST",
     pattern: "/api/v1/handoffs/{id}/deletion-approve",
     handler: async (request, response, context) => {
-      const body = await readJsonBody(request);
+      const body = context.parsedJsonBody ?? (await readJsonBody(request));
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const actor = actorInputOf(url.searchParams, body);
+      const actor = actorInputOf(url.searchParams, body, context.clientContext);
       if (!actor.ok) return void respondError(response, context, actor.error);
       const result = withPorts(createNodeRetentionPorts(), (ports) =>
         approveDeletion(ports, {
@@ -491,7 +527,7 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     return async (request: IncomingMessage, response: ServerResponse, context: DaemonRequestContext) => {
       const body = await readJsonBody(request);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const actor = actorInputOf(url.searchParams, body);
+      const actor = actorInputOf(url.searchParams, body, context.clientContext);
       if (!actor.ok) return void respondError(response, context, actor.error);
       const base = {
         ...actor.value,

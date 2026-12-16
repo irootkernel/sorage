@@ -7,10 +7,18 @@ export interface RouteEntryInternal {
   method: string;
   pattern: string;
   handler: (request: IncomingMessage, response: ServerResponse, context: DaemonRequestContext) => Promise<void> | void;
+  /** Catalog operation identifier for audit logging. */
+  operationId?: string;
   /** True when a browser session token must not call this route (API-004). */
   cliTokenOnly?: boolean;
   /** True when the UDS `client` context must be refused before any effect (SEC-002, SVC-003). */
   localOnly?: boolean;
+  /** True when `Aquarium-Passive-Read: 1` is permitted (`GET`/`HEAD` of class `read`, SVC-010). */
+  passiveReadAllowed?: boolean;
+  /** True when the route is a zero-write covered read that suppresses `logs/sorage.log` (SVC-009). */
+  zeroWrite?: boolean;
+  /** True when the route is bodyless and reads its explicit actor strictly from query params. */
+  actorQueryOnly?: boolean;
   idempotencyScope?: "send" | "revise" | "deletion-approve" | "backup-run";
 }
 

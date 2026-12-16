@@ -16,6 +16,9 @@ import { buildOperationManifest } from "./operation-catalog";
 export interface ServiceProfileRouteEntry {
   method: string;
   path: string;
+  operationId: string;
+  passiveReadAllowed: boolean;
+  zeroWrite: boolean;
   handler: (request: IncomingMessage, response: ServerResponse, context: DaemonRequestContext) => Promise<void> | void;
 }
 
@@ -29,6 +32,9 @@ export function serviceProfileRoutes(options: {
     {
       method: "GET",
       path: "/aquarium/v1/describe",
+      operationId: "aquarium.describe",
+      passiveReadAllowed: true,
+      zeroWrite: true,
       handler: (_request, response, context) => {
         sendJson(response, 200, context.requestId, describeDocument);
       },
@@ -36,6 +42,9 @@ export function serviceProfileRoutes(options: {
     {
       method: "GET",
       path: "/aquarium/v1/operations",
+      operationId: "aquarium.operations",
+      passiveReadAllowed: true,
+      zeroWrite: true,
       handler: (_request, response, context) => {
         sendJson(response, 200, context.requestId, OPERATION_MANIFEST);
       },

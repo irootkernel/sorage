@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type AppError, appError, errorEnvelope, errorSpec, type Result, successEnvelope } from "@sorage/core";
+import type { AquariumClientContext } from "./aquarium-headers";
 import type { AuthenticatedContext } from "./auth";
 
 /** The exact `Content-Security-Policy` every daemon response carries (SEC-018). */
@@ -27,6 +28,20 @@ export interface DaemonRequestContext {
   idempotencyKey?: string | undefined;
   /** Pre-parsed JSON body when a transport guard inspected the body before dispatch. */
   parsedJsonBody?: Record<string, unknown> | undefined;
+  /** Validated advisory I2 `Aquarium-*` headers when present on the request (SVC-009). */
+  clientContext?: AquariumClientContext | undefined;
+}
+
+const RESPONSE_ERROR_CODES = new WeakMap<ServerResponse, string>();
+
+/** Records the symbolic error code emitted on a response for structured audit logging. */
+export function recordResponseErrorCode(response: ServerResponse, code: string): void {
+  RESPONSE_ERROR_CODES.set(response, code);
+}
+
+/** Reads the symbolic error code emitted on a response, if any. */
+export function responseErrorCodeOf(response: ServerResponse): string | undefined {
+  return RESPONSE_ERROR_CODES.get(response);
 }
 
 export function rawHeaderValues(request: IncomingMessage, name: string): string[] {
@@ -52,6 +67,7 @@ export function sendError(response: ServerResponse, requestId: string, error: Ap
   }
   const allow = error.details?.allow;
   const spec = errorSpec(error.code);
+  recordResponseErrorCode(response, error.code);
   if (typeof allow === "string") response.setHeader("Allow", allow);
   sendJson(response, spec.httpStatus, requestId, errorEnvelope(error, requestId));
 }
@@ -121,6 +137,7 @@ export function respond(
 }
 
 export function respondError(response: ServerResponse, context: { requestId: string }, error: AppError): void {
+  recordResponseErrorCode(response, error.code);
   sendJson(response, errorSpec(error.code).httpStatus, context.requestId, errorEnvelope(error, context.requestId));
 }
 

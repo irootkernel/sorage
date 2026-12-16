@@ -1011,5 +1011,462 @@
       ]
     }
   ],
-  "errors": []
+  "errors": [
+    {
+      "code": "NOT_INITIALIZED",
+      "http_status": 503,
+      "action_class": "unavailable",
+      "retryable": false
+    },
+    {
+      "code": "CONFIG_INVALID",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "CONFIG_CONFLICT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "DAEMON_UNAVAILABLE",
+      "http_status": 503,
+      "action_class": "unavailable",
+      "retryable": false
+    },
+    {
+      "code": "PROJECT_NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "PROJECT_ARCHIVED",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "PROJECT_UNBOUND",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "PROJECT_SLUG_CONFLICT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "BINDING_DUPLICATE",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "UNREGISTERED_RECIPIENT",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "AMBIGUOUS_PROJECT",
+      "http_status": 409,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "SENDER_IDENTITY_DOWNGRADE",
+      "http_status": 409,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "VAULT_CONTAINMENT",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_INVALID_INPUT",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "PROCESSING_STATE_CONFLICT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "FORBIDDEN_ACTOR",
+      "http_status": 403,
+      "action_class": "denied",
+      "retryable": false
+    },
+    {
+      "code": "USER_CONTEXT_REQUIRED",
+      "http_status": 403,
+      "action_class": "denied",
+      "retryable": false
+    },
+    {
+      "code": "CONFIRMATION_REQUIRED",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "HOST_NOT_ALLOWED",
+      "http_status": 421,
+      "action_class": "denied",
+      "retryable": false
+    },
+    {
+      "code": "NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "METHOD_NOT_ALLOWED",
+      "http_status": 405,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "UNAUTHENTICATED",
+      "http_status": 401,
+      "action_class": "denied",
+      "retryable": false
+    },
+    {
+      "code": "TOKEN_INVALID",
+      "http_status": 401,
+      "action_class": "denied",
+      "retryable": false
+    },
+    {
+      "code": "ROW_VERSION_CONFLICT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "REVISION_CONFLICT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "REVIEW_NOTE_PRESENT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "NO_REVIEW_NOTE",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "NO_CONTENT_CHANGE",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "NO_CHANGE_LIMIT",
+      "http_status": 409,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_TERMINAL",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_NOT_TERMINAL",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_DELETED",
+      "http_status": 409,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_ALREADY_FETCHED",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_ARCHIVE_INVALID",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_NOT_ARCHIVED",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "DELETION_ALREADY_REQUESTED",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "PINNED_DELETE_CONFIRMATION",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "IDEMPOTENCY_CONFLICT",
+      "http_status": 409,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "CURSOR_INVALID",
+      "http_status": 422,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "ARTIFACT_TOO_LARGE",
+      "http_status": 413,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "ARTIFACT_MATERIALIZING",
+      "http_status": 409,
+      "action_class": "retry",
+      "retryable": true
+    },
+    {
+      "code": "ARTIFACT_CORRUPTED",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "CONTENT_MATERIALIZING",
+      "http_status": 409,
+      "action_class": "reconcile",
+      "retryable": false
+    },
+    {
+      "code": "CONTENT_CORRUPTED",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "SOURCE_OUTSIDE_WORKSPACE",
+      "http_status": 403,
+      "action_class": "denied",
+      "retryable": false
+    },
+    {
+      "code": "VAULT_INTEGRITY_ERROR",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "VAULT_SCHEMA_UNSUPPORTED",
+      "http_status": 409,
+      "action_class": "incompatible",
+      "retryable": false
+    },
+    {
+      "code": "SERVICE_PAUSED",
+      "http_status": 423,
+      "action_class": "retry",
+      "retryable": true
+    },
+    {
+      "code": "PORT_IN_USE",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "BACKUP_IN_PROGRESS",
+      "http_status": 409,
+      "action_class": "retry",
+      "retryable": true
+    },
+    {
+      "code": "GIT_BACKUP_CONFLICT",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "GIT_AUTH_REQUIRED",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "RESTORE_TARGET_NOT_EMPTY",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "MEMO_FILE_READ_FAILED",
+      "http_status": 500,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "MEMO_NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "MEMO_INVALID_INPUT",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "MEMO_TOO_LARGE",
+      "http_status": 413,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "MEMO_NOT_OPEN",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "MEMO_REPLAY_UNAVAILABLE",
+      "http_status": 409,
+      "action_class": "reconcile",
+      "retryable": false
+    },
+    {
+      "code": "HANDOFF_REPLAY_UNAVAILABLE",
+      "http_status": 409,
+      "action_class": "reconcile",
+      "retryable": false
+    },
+    {
+      "code": "STORAGE_SCHEMA_UNSUPPORTED",
+      "http_status": 422,
+      "action_class": "incompatible",
+      "retryable": false
+    },
+    {
+      "code": "STORAGE_INTEGRITY_ERROR",
+      "http_status": 409,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "STORAGE_INSPECTION_UNAVAILABLE",
+      "http_status": 503,
+      "action_class": "retry",
+      "retryable": true
+    },
+    {
+      "code": "CHN_NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "CHN_MESSAGE_NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "CHN_PARTICIPANT_NOT_FOUND",
+      "http_status": 404,
+      "action_class": "target_missing",
+      "retryable": false
+    },
+    {
+      "code": "CHN_INVALID_INPUT",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "CHN_TOO_LARGE",
+      "http_status": 413,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "CHN_CLOSED",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "EXCHANGE_INVALID_INPUT",
+      "http_status": 422,
+      "action_class": "fix_request",
+      "retryable": false
+    },
+    {
+      "code": "EXCHANGE_CLAIM_CONFLICT",
+      "http_status": 409,
+      "action_class": "refresh",
+      "retryable": false
+    },
+    {
+      "code": "EXCHANGE_REPLAY_UNAVAILABLE",
+      "http_status": 409,
+      "action_class": "reconcile",
+      "retryable": false
+    },
+    {
+      "code": "EXCHANGE_MATERIAL_UNAVAILABLE",
+      "http_status": 409,
+      "action_class": "unavailable",
+      "retryable": false
+    },
+    {
+      "code": "INTERNAL_ERROR",
+      "http_status": 500,
+      "action_class": "operator_repair",
+      "retryable": false
+    },
+    {
+      "code": "STORAGE_MIGRATION_REQUIRED",
+      "http_status": 422,
+      "action_class": "operator_repair",
+      "retryable": false
+    }
+  ]
 }

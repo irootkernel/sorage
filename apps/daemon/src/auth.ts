@@ -30,6 +30,8 @@ export interface SessionService {
   invalidate?(): void;
   /** Returns the count of currently retained browser sessions. */
   activeSessionCount?(): number;
+  /** Returns all live credential material that must be scrubbed from structured logs (SEC-010). */
+  activeSecrets?(): readonly string[];
 }
 
 export interface SessionServiceOptions {
@@ -52,16 +54,24 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   // Sessions carry the API-token material they were issued under; a rotation writes a
   // different token file and immediately prunes every stale session entry.
   const sessions = new Map<string, string>();
+  // Redaction-only set of every genuine credential ever observed or issued by this
+  // daemon instance (live/rotated API tokens, live/invalidated session tokens, and
+  // validly consumed one-time browser secrets). Failed unauthenticated inputs never
+  // enter this set (SEC-010).
+  const redactedSecrets = new Set<string>();
   let cachedStat: CachedTokenStat | null = null;
   let lastToken: string | null = null;
 
   const updateObservedToken = (next: string | null): string | null => {
     if (next === null) {
+      if (lastToken !== null) redactedSecrets.add(lastToken);
       sessions.clear();
       lastToken = null;
       return null;
     }
+    redactedSecrets.add(next);
     if (lastToken !== null && !tokensEqual(lastToken, next)) {
+      redactedSecrets.add(lastToken);
       sessions.clear();
     }
     lastToken = next;
@@ -120,6 +130,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           error: appError("UNAUTHENTICATED", "the one-time browser secret is absent, expired, or already used"),
         };
       }
+      redactedSecrets.add(secret);
       const token = options.entropy.next();
       const current = readCurrentToken();
       if (current === null) {
@@ -129,6 +140,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         };
       }
       sessions.set(token, current);
+      redactedSecrets.add(token);
       return { ok: true, context: { kind: "session" }, token };
     },
     authenticate: (presented: string) => {
@@ -149,11 +161,17 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return { ok: false, error: appError("TOKEN_INVALID", "the presented token is unknown, rotated, or expired") };
     },
     invalidate: () => {
+      if (lastToken !== null) redactedSecrets.add(lastToken);
+      for (const sessionToken of sessions.keys()) redactedSecrets.add(sessionToken);
       cachedStat = null;
       lastToken = null;
       sessions.clear();
     },
     activeSessionCount: () => sessions.size,
+    activeSecrets: () => {
+      readCurrentToken();
+      return [...redactedSecrets];
+    },
   };
 }
 

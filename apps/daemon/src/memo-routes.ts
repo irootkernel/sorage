@@ -25,7 +25,7 @@ import {
 } from "@sorage/core";
 import { catalogRouteFlags, classifyContentType } from "./operation-catalog";
 import type { RouteEntryInternal } from "./route-kit";
-import { rawHeaderValues, SECURITY_HEADERS, type DaemonRequestContext } from "./http-kit";
+import { rawHeaderValues, recordResponseErrorCode, SECURITY_HEADERS, type DaemonRequestContext } from "./http-kit";
 import { consumeMemoMultipart } from "./memo-multipart";
 
 /** Collect bytes before one fatal decode. Overflow stops accumulation without destroying the response socket. */
@@ -78,6 +78,7 @@ function queryInput(request: IncomingMessage, list: boolean): Result<Record<stri
 
 function respond(response: ServerResponse, context: DaemonRequestContext, result: Result<unknown>): void {
   const error = result.ok ? null : memoError(result.error);
+  if (error !== null) recordResponseErrorCode(response, error.code);
   response.statusCode = error ? errorSpec(error.code).httpStatus : 200;
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
   response.setHeader("Content-Type", "application/json; charset=utf-8");

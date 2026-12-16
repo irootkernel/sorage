@@ -24,6 +24,7 @@ import {
   USER_ACTOR,
 } from "@sorage/core";
 import type { Clock } from "@sorage/core";
+import { type AquariumClientContext, validateActorContradiction } from "../aquarium-headers";
 import type { DaemonRequestContext } from "../http-kit";
 
 export interface DomainRouteDeps {
@@ -102,9 +103,12 @@ export function createRouteContext(deps: DomainRouteDeps) {
   const actorInputOf = (
     query: URLSearchParams,
     body: Record<string, unknown>,
+    clientContext?: AquariumClientContext,
   ): CoreResult<ReadActorInput, AppError> => {
     const as = query.get("as") ?? (typeof body.as === "string" ? body.as : undefined);
     const asUser = query.get("asUser") === "true" || body.asUser === true;
+    const contradiction = validateActorContradiction(clientContext, as, asUser);
+    if (!contradiction.ok) return contradiction;
     if (as === undefined && asUser !== true) {
       return {
         ok: false,
@@ -117,7 +121,17 @@ export function createRouteContext(deps: DomainRouteDeps) {
     return { ok: true, value: { path: "", userHome, as, asUser } };
   };
 
-  async function resolveActor(body: Record<string, unknown>): Promise<CoreResult<ActorRef, AppError>> {
+  async function resolveActor(
+    body: Record<string, unknown>,
+    requestContext?: DaemonRequestContext,
+  ): Promise<CoreResult<ActorRef, AppError>> {
+    const bodyAs = typeof body.as === "string" ? body.as : undefined;
+    const contradiction = validateActorContradiction(
+      requestContext?.clientContext,
+      bodyAs ?? requestContext?.as,
+      body.asUser === true,
+    );
+    if (!contradiction.ok) return contradiction;
     if (body.asUser === true) return { ok: true, value: USER_ACTOR };
     if (typeof body.as === "string") {
       const slug = body.as;
@@ -143,6 +157,8 @@ export function createRouteContext(deps: DomainRouteDeps) {
   }
 
   function contextActor(context: DaemonRequestContext): CoreResult<ReadActorInput, AppError> {
+    const contradiction = validateActorContradiction(context.clientContext, context.as, context.asUser);
+    if (!contradiction.ok) return contradiction;
     if (context.as === undefined && context.asUser !== true) {
       return {
         ok: false,

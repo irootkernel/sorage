@@ -10,6 +10,7 @@ import {
   unarchiveProject,
   unbindProject,
 } from "@sorage/core";
+import { validateActorContradiction } from "../aquarium-headers";
 import { readJsonBody, respond, respondError } from "../http-kit";
 import type { RouteContext } from "./context";
 import { catalogRouteFlags, type HttpMethod } from "../operation-catalog";
@@ -35,7 +36,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
     pattern: "/api/v1/projects",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = await resolveActor(body);
+      const actor = await resolveActor(body, context);
       if (!actor.ok) return void respond(response, context, actor);
       const result = withPorts(createNodeProjectPorts(), (ports) =>
         addProject(ports, {
@@ -65,7 +66,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
     pattern: "/api/v1/projects/{id}",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = await resolveActor(body);
+      const actor = await resolveActor(body, context);
       if (!actor.ok) return void respond(response, context, actor);
       const result = withPorts(createNodeProjectPorts(), (ports) =>
         renameProject(ports, {
@@ -106,7 +107,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
     pattern: "/api/v1/projects/{id}/bindings",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
-      const actor = await resolveActor(body);
+      const actor = await resolveActor(body, context);
       if (!actor.ok) return void respond(response, context, actor);
       const result = withPorts(createNodeProjectPorts(), (ports) =>
         bindProject(ports, {
@@ -126,7 +127,7 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const actor = await resolveActor(body);
+      const actor = await resolveActor(body, context);
       if (!actor.ok) return void respond(response, context, actor);
       const result = withPorts(createNodeProjectPorts(), (ports) =>
         unbindProject(ports, {
@@ -148,6 +149,9 @@ export function createProjectRoutes(context: RouteContext): RouteEntryInternal[]
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       const path = String(body.path ?? url.searchParams.get("path") ?? "");
       const as = typeof body.as === "string" ? body.as : (url.searchParams.get("as") ?? undefined);
+      const asUser = url.searchParams.get("asUser") === "true" || body.asUser === true;
+      const contradiction = validateActorContradiction(context.clientContext, as, asUser);
+      if (!contradiction.ok) return void respondError(response, context, contradiction.error);
       if (path === "" && as === undefined) {
         return void respondError(
           response,

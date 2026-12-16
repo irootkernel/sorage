@@ -3,12 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ERROR_CODES, errorSpec } from "@sorage/core";
 import { describe, expect, it } from "vitest";
 import {
   buildOperationManifest,
   catalogRouteFlags,
   classifyContentType,
   classifyReviseJsonBody,
+  ERROR_CATALOG,
   parseMediaType,
 } from "../../src/operation-catalog";
 import { buildOpenApiV1Json, OPENAPI_V1_DIGEST } from "../../src/openapi-v1";
@@ -139,7 +141,18 @@ describe("catalogRouteFlags and build-openapi --check drift gate", () => {
       );
       expect(passed.status, passed.stderr).toBe(0);
       expect(OPENAPI_V1_DIGEST).toMatch(/^sha256:[0-9a-f]{64}$/);
-      expect(buildOperationManifest().errors).toEqual([]);
+      expect(buildOperationManifest().errors).toHaveLength(ERROR_CODES.length);
+      expect(ERROR_CATALOG).toHaveLength(76);
+      for (const entry of ERROR_CATALOG) {
+        expect(entry.http_status).toBe(errorSpec(entry.code).httpStatus);
+      }
+      expect(catalogRouteFlags("GET", "/api/v1/backup/status")).toMatchObject({
+        operationId: "backup.status",
+        passiveReadAllowed: true,
+        zeroWrite: true,
+      });
+      expect(catalogRouteFlags("GET", "/api/v1/handoffs/{id}/artifact/content").passiveReadAllowed).toBeUndefined();
+      expect(catalogRouteFlags("GET", "/api/v1/diagnostics").passiveReadAllowed).toBeUndefined();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

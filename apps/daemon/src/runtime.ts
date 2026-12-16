@@ -34,7 +34,7 @@ import {
   createNodeTokenEntropy,
   createNodeWebSecretStore,
 } from "@sorage/adapters/src/token-store";
-import { createSessionService } from "./auth";
+import { createSessionService, type SessionService } from "./auth";
 import { createDomainRoutes } from "./domain-routes";
 import { createDaemonServer, type DaemonConfigService, type DaemonServerOptions } from "./server";
 import { createHash } from "node:crypto";
@@ -286,6 +286,9 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
     }
   }
 
+  let auth: SessionService | undefined;
+  const logger = createInstanceLogger(ports.home, config.value.logging, () => auth?.activeSecrets?.() ?? []);
+
   let token: ReturnType<typeof createNodeApiTokenStore>;
   let tcpServer: Server;
   let udsServer: Server;
@@ -296,7 +299,7 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
   try {
     token = createNodeApiTokenStore({ stateDir });
     token.ensure();
-    const auth = createSessionService({
+    auth = createSessionService({
       token,
       webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
       entropy: createNodeTokenEntropy(),
@@ -319,6 +322,9 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
       tokenRotate: () => token.rotate(),
       config: configService,
       domainRoutes,
+      requestLogger: (record) => {
+        logger.info("daemon.http_request", { ...record });
+      },
       onRestartRequest: () => {
         // The controlled restart of RUN-008: answer, then run the same graceful
         // drain SEC-015 mandates for a stop - refuse mutations, let in-flight
@@ -342,8 +348,6 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
     lock.release?.();
     return Promise.reject(toAppError(error, "the daemon server could not be created"));
   }
-
-  const logger = createInstanceLogger(ports.home);
 
   let sweepCursor: string | null = null;
   let sweepRunning = false;
@@ -771,16 +775,26 @@ function scheduleTimer(run: () => Promise<unknown>): () => void {
   return () => clearInterval(timer);
 }
 
-function createInstanceLogger(home: { logsDir: string; home: string }): Pick<ReturnType<typeof createLogger>, "warn"> {
+function createInstanceLogger(
+  home: { logsDir: string; home: string },
+  logging: Configuration["logging"],
+  secrets: () => readonly string[],
+): Pick<ReturnType<typeof createLogger>, "info" | "warn"> {
   try {
     return createLogger({
       file: join(home.logsDir, "sorage.log"),
-      level: "info",
+      level: logging.level,
+      rotation: logging.rotation,
+      includeFullPaths: logging.includeFullPaths,
       homePath: home.home,
+      secrets,
     });
   } catch {
     return silentLogger;
   }
 }
 
-const silentLogger = { warn: (_event: string, _fields?: Record<string, unknown>) => {} };
+const silentLogger = {
+  info: (_event: string, _fields?: Record<string, unknown>) => {},
+  warn: (_event: string, _fields?: Record<string, unknown>) => {},
+};
