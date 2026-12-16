@@ -3,6 +3,8 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import { type AppError, appError, type IdGenerator, newRequestId, successEnvelope } from "@sorage/core";
 import { bearerValue, type AuthenticatedContext, type SessionService } from "./auth";
+import { catalogRouteFlags, classifyContentType, classifyReviseJsonBody } from "./operation-catalog";
+import { serviceProfileRoutes } from "./service-profile-routes";
 import { WEB_APP_JS, WEB_CSS, WEB_INDEX_HTML } from "./web-assets.generated";
 import { compileRoutes, type RouteEntryInternal } from "./route-kit";
 import {
@@ -381,6 +383,20 @@ const LOOPBACK_PUBLIC_PATHS = new Set([
 /** On UDS, bundled Web shell routes stay loopback-only until EPIC-027 (§43.3). */
 const UDS_PUBLIC_PATHS = new Set(["/api/v1/health", "/api/v1/readiness", "/api/v1/version"]);
 
+/** Live catalog-derived metadata for auth control routes handled directly in `server.ts`. */
+export const SERVER_AUTH_ROUTE_METADATA = Object.freeze({
+  session: Object.freeze({
+    method: "POST" as const,
+    pattern: "/api/v1/session" as const,
+    ...catalogRouteFlags("POST", "/api/v1/session"),
+  }),
+  tokenRotate: Object.freeze({
+    method: "POST" as const,
+    pattern: "/api/v1/token/rotate" as const,
+    ...catalogRouteFlags("POST", "/api/v1/token/rotate"),
+  }),
+});
+
 /**
  * Builds the full request pipeline: request identifier, `Host` allowlist before routing
  * and before authentication (SEC-017), bearer or transport-bound authentication (SEC-002,
@@ -401,11 +417,16 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       onRestartRequest: options.onRestartRequest,
       includeWebShell: !isUds,
     }),
+    ...serviceProfileRoutes({
+      endpoints: options.endpoints,
+    }),
   ];
   const domainRoutes = compileRoutes(options.domainRoutes ?? []);
   const inFlightKeys = options.inFlightKeys ?? new Set<string>();
-  const sessionPath = "/api/v1/session";
-  const rotatePath = "/api/v1/token/rotate";
+  const sessionRoute = SERVER_AUTH_ROUTE_METADATA.session;
+  const rotateRoute = SERVER_AUTH_ROUTE_METADATA.tokenRotate;
+  const sessionPath = sessionRoute.pattern;
+  const rotatePath = rotateRoute.pattern;
   const paths = new Set([...routes.map((route) => route.path), sessionPath, rotatePath]);
 
   return async (request, response) => {
@@ -492,7 +513,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           );
           return;
         }
-        if (isUds) {
+        if (sessionRoute.localOnly === true && isUds) {
           sendError(response, requestId, localOnlyClientError());
           return;
         }
@@ -561,11 +582,11 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           );
           return;
         }
-        if (authContext.kind === "client") {
+        if (rotateRoute.localOnly === true && authContext.kind === "client") {
           sendError(response, requestId, localOnlyClientError());
           return;
         }
-        if (authContext.kind !== "api-token") {
+        if (rotateRoute.cliTokenOnly === true && authContext.kind !== "api-token") {
           sendError(
             response,
             requestId,
@@ -597,23 +618,42 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
           sendError(response, requestId, pathImportCliOnlyError());
           return;
         }
-        // On UDS `client`, refuse local_only shapes of POST /api/v1/handoffs/{id}/revise
-        // (ReviseUpload multipart and ReviseByPath JSON carrying path/allowExternalSource)
-        // BEFORE checking or reserving inFlightKeys so a refused client call never collides
-        // with or reserves an Idempotency-Key held by an authorized loopback caller.
+        // Synchronous Content-Type check before body ingestion or key reservation (SVC-006).
+        // On UDS `client`, also refuse local_only shapes (`ReviseUpload`, `ReviseByPath`)
+        // and invalid JSON revise shapes BEFORE checking or reserving `inFlightKeys` so a
+        // refused client call never collides with or reserves an authorized caller's key.
+        // Loopback keyed requests reserve `inFlightKeys` BEFORE awaiting body ingestion so
+        // overlapping slow/partial keyed requests serialize cleanly with 409 IDEMPOTENCY_CONFLICT.
         let parsedJsonBody: Record<string, unknown> | undefined;
-        if (matched.route.idempotencyScope === "revise" && authContext.kind === "client") {
-          const contentType = String(request.headers["content-type"] ?? "")
-            .trim()
-            .toLowerCase();
-          if (contentType.startsWith("multipart/form-data")) {
-            sendError(response, requestId, localOnlyClientError());
+        if (matched.route.idempotencyScope === "revise") {
+          const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
+          if (contentType.kind === "unsupported") {
+            sendError(
+              response,
+              requestId,
+              appError(
+                "CONFIG_INVALID",
+                "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json or multipart/form-data",
+                { contentType: contentType.raw },
+              ),
+            );
             return;
           }
-          parsedJsonBody = await readJsonBody(request);
-          if (Object.hasOwn(parsedJsonBody, "path") || Object.hasOwn(parsedJsonBody, "allowExternalSource")) {
-            sendError(response, requestId, localOnlyClientError());
-            return;
+          if (authContext.kind === "client") {
+            if (contentType.kind === "multipart") {
+              sendError(response, requestId, localOnlyClientError());
+              return;
+            }
+            parsedJsonBody = await readJsonBody(request);
+            if (Object.hasOwn(parsedJsonBody, "path") || Object.hasOwn(parsedJsonBody, "allowExternalSource")) {
+              sendError(response, requestId, localOnlyClientError());
+              return;
+            }
+            const classified = classifyReviseJsonBody(parsedJsonBody);
+            if (!classified.ok) {
+              sendError(response, requestId, classified.error);
+              return;
+            }
           }
         }
         let idempotencyKey: string | undefined;

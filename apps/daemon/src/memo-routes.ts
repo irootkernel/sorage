@@ -23,6 +23,7 @@ import {
   type AcceptedMemoBody,
   type Result,
 } from "@sorage/core";
+import { catalogRouteFlags, classifyContentType } from "./operation-catalog";
 import type { RouteEntryInternal } from "./route-kit";
 import { rawHeaderValues, SECURITY_HEADERS, type DaemonRequestContext } from "./http-kit";
 import { consumeMemoMultipart } from "./memo-multipart";
@@ -101,15 +102,32 @@ export function createMemoRoutes(options: NodeMemoPortsOptions = {}): RouteEntry
     ["POST", "/api/v1/memos/{id}/reopen", "reopen"],
   ] as const;
   return definitions.map(([method, pattern, operation]) => ({
+    ...catalogRouteFlags(method, pattern),
     method,
     pattern,
     handler: async (request, response, context) => {
       const mutation = method !== "GET";
-      const multipart =
-        mutation &&
-        String(request.headers["content-type"] ?? "")
-          .toLowerCase()
-          .startsWith("multipart/form-data");
+      const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
+      const multipart = mutation && contentType.kind === "multipart";
+      // Multi-shape Memo routes (POST /api/v1/memos, PATCH /api/v1/memos/{id})
+      // refuse explicit empty, malformed, duplicate, or unsupported Content-Type
+      // values with 422 CONFIG_INVALID before any effect (SVC-006), while preserving
+      // native MEMO_INVALID_INPUT / MEMO_TOO_LARGE handling for application/json
+      // (or omitted) and multipart/form-data.
+      if ((operation === "add" || operation === "update") && contentType.kind === "unsupported") {
+        respond(
+          response,
+          context,
+          err(
+            appError(
+              "CONFIG_INVALID",
+              "Memo create and update routes require Content-Type application/json or multipart/form-data",
+              { contentType: contentType.raw },
+            ),
+          ),
+        );
+        return;
+      }
       // The state-action routes stay JSON; only the create and update routes
       // add the multipart ingestion of interface section 38.2.
       if (multipart && operation !== "add" && operation !== "update") {

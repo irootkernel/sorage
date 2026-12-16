@@ -11,6 +11,7 @@ import {
 } from "@sorage/core";
 import { respond, respondError, SECURITY_HEADERS } from "../http-kit";
 import type { RouteContext } from "./context";
+import { catalogRouteFlags, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
 import type { ServerResponse } from "node:http";
 
@@ -25,7 +26,8 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
     contextActor,
   } = context;
   const routes: RouteEntryInternal[] = [];
-  const add = (entry: RouteEntryInternal) => routes.push(entry);
+  const add = (entry: Omit<RouteEntryInternal, "method"> & { method: HttpMethod }) =>
+    routes.push({ ...catalogRouteFlags(entry.method, entry.pattern), ...entry });
 
   // ---- Handoff reads -------------------------------------------------------
   add({
@@ -244,7 +246,6 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/{id}/artifact/reveal",
-    localOnly: true,
     handler: async (_request, response, context) => {
       const actor = contextActor(context);
       if (!actor.ok) return void respondError(response, context, actor.error);

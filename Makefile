@@ -35,6 +35,7 @@ test-prepare:
 	$(BUN) run check:version
 	$(BUN) run format
 	$(BUN) run build:web -- --check
+	$(BUN) run build:openapi -- --check
 	$(BUN) run check:lint
 	$(BUN) run check:typecheck
 	$(BUN) run check:import-boundaries

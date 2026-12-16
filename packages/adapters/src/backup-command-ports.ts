@@ -177,6 +177,8 @@ const ARTIFACT_MODE = 0o444;
 export interface NodeBackupCommandPortsOptions {
   env?: HomeEnvironment | undefined;
   userHome?: string | undefined;
+  /** Optional borrowed SQLite connection (e.g. a read-only covered-read handle for passive backup status). */
+  database?: SorageSqlite | undefined;
   /** The literal `--from <path>` of a restore, expanded for reading. */
   sourcePath?: string | undefined;
   clock?: { now(): Date } | undefined;
@@ -229,6 +231,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
     env: options.env,
     userHome: options.userHome,
     clock: options.clock,
+    database: options.database,
   });
   const { env, userHome, clock, home, configStore: store } = context;
   const gitClient = options.gitClient ?? createNodeGitClient();

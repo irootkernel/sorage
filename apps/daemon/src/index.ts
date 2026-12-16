@@ -38,6 +38,7 @@ export {
   isHostAllowed,
   isLoopbackBindAddress,
   isUdsHostAllowed,
+  SERVER_AUTH_ROUTE_METADATA,
 } from "./server";
 export {
   CONTENT_SECURITY_POLICY,
@@ -45,3 +46,23 @@ export {
   SECURITY_HEADERS,
   type DaemonRequestContext,
 } from "./http-kit";
+export {
+  API_V1_BASE,
+  buildOperationManifest,
+  CATALOG_HTTP_ROUTES,
+  catalogRouteFlags,
+  classifyContentType,
+  classifyReviseJsonBody,
+  OPERATION_CATALOG,
+  parseMediaType,
+  type CatalogHttpRoute,
+  type CatalogOperationDefinition,
+  type DescribeDocument,
+  type ManifestErrorEntry,
+  type ManifestOperationEntry,
+  type OperationManifestDocument,
+  type ParsedContentType,
+  type ReviseJsonVariant,
+} from "./operation-catalog";
+export { buildDescribeDocument, buildOpenApiV1Document, buildOpenApiV1Json, OPENAPI_V1_DIGEST } from "./openapi-v1";
+export { serviceProfileRoutes, type ServiceProfileRouteEntry } from "./service-profile-routes";

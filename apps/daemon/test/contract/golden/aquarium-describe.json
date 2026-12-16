@@ -1,0 +1,30 @@
+{
+  "schema": "aquarium.describe/v1",
+  "tool": "sorage",
+  "tool_version": "0.1.7-contract",
+  "instance_id": "1a2b3c4d-0000-4000-8000-000000000179",
+  "peer_check": "path-permissions",
+  "api": [
+    {
+      "base": "/api/v1",
+      "contract": "openapi-3.1",
+      "digest": "sha256:1b469fb0fff707400d56b8c439c053ef294d02ec5dca60b6daaa9a79b420069c",
+      "envelope": "sorage.envelope/v1"
+    }
+  ],
+  "manifest": "/aquarium/v1/operations",
+  "events": [
+    {
+      "mode": "poll",
+      "scope": "tool",
+      "operation": "handoff.list",
+      "marker": "updatedSince"
+    }
+  ],
+  "required_headers": [],
+  "capabilities": [
+    "handoffs",
+    "memos"
+  ],
+  "content_origins": []
+}

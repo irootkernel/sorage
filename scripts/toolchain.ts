@@ -100,6 +100,7 @@ if (command === "sync") {
     "check:dependency-boundaries": "check-dependency-boundaries.ts",
     "check:sot": "sot-check.ts",
     "build:web": "build-web-assets.ts",
+    "build:openapi": "build-openapi.ts",
     "build:cli": "build-cli.ts",
     package: "package.ts",
   };

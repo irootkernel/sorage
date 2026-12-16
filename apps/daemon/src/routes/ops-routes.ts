@@ -2,6 +2,7 @@ import { createNodeBackupCommandPorts } from "@sorage/adapters/src/backup-comman
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import { schemaAdmissionOf } from "@sorage/adapters/src/daemon-command-ports";
 import { createNodeDoctorPorts } from "@sorage/adapters/src/doctor";
+import { openCoveredReadStorage } from "@sorage/adapters/src/read-storage";
 import { createNodeVaultCommandPorts } from "@sorage/adapters/src/vault-command-ports";
 import {
   appError,
@@ -17,11 +18,13 @@ import {
   vaultVerify,
 } from "@sorage/core";
 import { readJsonBody, respond, respondError } from "../http-kit";
+import { catalogRouteFlags, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
 
 export function createOpsRoutes(): RouteEntryInternal[] {
   const routes: RouteEntryInternal[] = [];
-  const add = (entry: RouteEntryInternal) => routes.push(entry);
+  const add = (entry: Omit<RouteEntryInternal, "method"> & { method: HttpMethod }) =>
+    routes.push({ ...catalogRouteFlags(entry.method, entry.pattern), ...entry });
 
   // ---- Vault and configuration validation (section 18.2) --------------------
   add({
@@ -59,7 +62,6 @@ export function createOpsRoutes(): RouteEntryInternal[] {
   add({
     method: "POST",
     pattern: "/api/v1/vault/move",
-    localOnly: true,
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       if (body.asUser !== true) {
@@ -83,19 +85,26 @@ export function createOpsRoutes(): RouteEntryInternal[] {
     method: "GET",
     pattern: "/api/v1/backup/status",
     handler: async (_request, response, context) => {
-      const ports = createNodeBackupCommandPorts();
-      const drained = ports.drainAtStart();
-      if (!drained.ok) return void respondError(response, context, drained.error);
-      const opened = ports.statusPorts();
-      if (!opened.ok) return void respondError(response, context, opened.error);
-      return void respond(response, context, backupStatus(opened.value));
+      // Passive pollable read (SVC-005, §43.9): serve strictly over the
+      // side-effect-free covered read connection with read-only vault-move fence
+      // and Vault marker admission, invoking no drainAtStart, intent activation,
+      // GC, migration, or cache sweep.
+      const storage = openCoveredReadStorage({ vaultAdmission: true });
+      if (!storage.ok) return void respondError(response, context, storage.error);
+      try {
+        const ports = createNodeBackupCommandPorts({ database: storage.value.db });
+        const opened = ports.statusPorts();
+        if (!opened.ok) return void respondError(response, context, opened.error);
+        return void respond(response, context, backupStatus(opened.value));
+      } finally {
+        storage.value.close();
+      }
     },
   });
 
   add({
     method: "POST",
     pattern: "/api/v1/backup/run",
-    idempotencyScope: "backup-run",
     handler: async (_request, response, context) => {
       const ports = createNodeBackupCommandPorts();
       const drained = ports.drainAtStart();
@@ -182,7 +191,6 @@ export function createOpsRoutes(): RouteEntryInternal[] {
   add({
     method: "GET",
     pattern: "/api/v1/diagnostics",
-    localOnly: true,
     handler: async (_request, response, context) => {
       try {
         const ports = createNodeDoctorPorts();

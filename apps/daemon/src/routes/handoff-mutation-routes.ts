@@ -26,6 +26,7 @@ import {
 import {
   localOnlyClientError,
   pathImportCliOnlyError,
+  rawHeaderValues,
   readJsonBody,
   respond,
   respondError,
@@ -33,6 +34,7 @@ import {
   type DaemonRequestContext,
 } from "../http-kit";
 import { type RouteContext, numericExpectations } from "./context";
+import { catalogRouteFlags, classifyContentType, classifyReviseJsonBody, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
 import { consumeMultipartUpload } from "../upload";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -52,14 +54,13 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     contextActor,
   } = context;
   const routes: RouteEntryInternal[] = [];
-  const add = (entry: RouteEntryInternal) => routes.push(entry);
+  const add = (entry: Omit<RouteEntryInternal, "method"> & { method: HttpMethod }) =>
+    routes.push({ ...catalogRouteFlags(entry.method, entry.pattern), ...entry });
 
   // ---- Browser streaming upload (API-003, NFR-005; local_only per Item 14 Option A) --
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/upload",
-    localOnly: true,
-    idempotencyScope: "send",
     handler: async (request, response, context) => {
       const configPorts = createNodeConfigCommandPorts();
       const current = configPorts.store.read();
@@ -121,9 +122,6 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/import-path",
-    cliTokenOnly: true,
-    localOnly: true,
-    idempotencyScope: "send",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
@@ -269,17 +267,24 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/{id}/revise",
-    idempotencyScope: "revise",
     handler: async (request, response, context) => {
-      // Section 18.5: revise accepts a streaming multipart upload and no-change
-      // JSON resolution for browser sessions as well as a JSON local-path shape
-      // for the CLI context, so the route is not CLI-token-only as a whole, but
-      // the JSON path shape and external-source override are gated to the API
-      // token below (API-004).
-      const contentType = String(request.headers["content-type"] ?? "")
-        .trim()
-        .toLowerCase();
-      if (contentType.startsWith("multipart/form-data")) {
+      // Section 18.5 & §43.3 (SVC-006): revise accepts three mutually exclusive
+      // declared shapes: ReviseUpload (multipart/form-data with file part),
+      // ReviseByPath (application/json with path, CLI token only), and
+      // ReviseNoChange (application/json with noChange: true and reason).
+      const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
+      if (contentType.kind === "unsupported") {
+        return void respondError(
+          response,
+          context,
+          appError(
+            "CONFIG_INVALID",
+            "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json or multipart/form-data",
+            { contentType: contentType.raw },
+          ),
+        );
+      }
+      if (contentType.kind === "multipart") {
         if (context.auth?.kind === "client") {
           return void respondError(response, context, localOnlyClientError());
         }
@@ -294,15 +299,38 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
         });
         if (!upload.ok) return void respondError(response, context, upload.error);
         try {
+          const fields = upload.value.fields;
+          const forbidden = ["path", "allowExternalSource", "noChange", "reason"].filter(
+            (name) => (fields[name]?.length ?? 0) > 0,
+          );
+          if (forbidden.length > 0) {
+            return void respondError(
+              response,
+              context,
+              appError(
+                "CONFIG_INVALID",
+                "the ReviseUpload multipart request must not mix ReviseByPath or ReviseNoChange fields",
+                { forbiddenFields: forbidden },
+              ),
+            );
+          }
           const file = upload.value.file;
-          if (file === null) {
+          if (upload.value.body !== null || file === null) {
             return void respondError(
               response,
               context,
               appError("CONFIG_INVALID", "the revise upload carried no file part"),
             );
           }
-          const fields = upload.value.fields;
+          if (file.field !== "file") {
+            return void respondError(
+              response,
+              context,
+              appError("CONFIG_INVALID", "the ReviseUpload multipart request requires a file part named 'file'", {
+                field: file.field,
+              }),
+            );
+          }
           const query = new URL(request.url ?? "/", "http://127.0.0.1").searchParams;
           const asField = fields.as?.[0];
           const asUserField = fields.asUser?.[0] === "true";
@@ -324,8 +352,6 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
               originalName: file.filename,
               fileSourceKind: "authenticated-spool",
               allowExternalSource: true, // the browser upload is already the authenticated source
-              ...(fields.noChange?.[0] === "true" ? { noChange: true } : {}),
-              ...(typeof fields.reason?.[0] === "string" ? { reason: fields.reason[0] } : {}),
               ...(context.idempotencyKey !== undefined ? { idempotencyKey: context.idempotencyKey } : {}),
               ...(rowVersionField !== undefined ? { expectedRowVersion: Number(rowVersionField) } : {}),
             }),
@@ -344,20 +370,27 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
           context.auth?.kind === "client" ? localOnlyClientError() : pathImportCliOnlyError(),
         );
       }
+      const classified = classifyReviseJsonBody(body);
+      if (!classified.ok) return void respondError(response, context, classified.error);
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
       const actor = actorInputOf(new URL(request.url ?? "/", "http://127.0.0.1").searchParams, body);
       if (!actor.ok) return void respondError(response, context, actor.error);
+      const shape = classified.value;
       const result = withPorts(createNodeRevisionPorts(), (ports) =>
         reviseHandoff(ports, {
           ...actor.value,
           handoffId: (context.params?.id ?? "") as string,
-          ...(isApiToken && typeof body.path === "string"
-            ? { file: body.path, originalName: basename(body.path) }
-            : {}),
-          ...(body.noChange === true ? { noChange: true } : {}),
-          ...(typeof body.reason === "string" ? { reason: body.reason } : {}),
+          ...(shape.variant === "ReviseByPath"
+            ? {
+                file: shape.path,
+                originalName: basename(shape.path),
+                ...(shape.allowExternalSource ? { allowExternalSource: true } : {}),
+              }
+            : {
+                noChange: true,
+                reason: shape.reason,
+              }),
           idempotencyKey,
-          ...(isApiToken && body.allowExternalSource === true ? { allowExternalSource: true } : {}),
           ...(body.expectedRowVersion !== undefined ? { expectedRowVersion: body.expectedRowVersion as number } : {}),
         }),
       );
@@ -433,7 +466,6 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
   add({
     method: "POST",
     pattern: "/api/v1/handoffs/{id}/deletion-approve",
-    idempotencyScope: "deletion-approve",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
