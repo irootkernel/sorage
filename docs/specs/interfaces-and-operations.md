@@ -916,7 +916,7 @@ Everything in this section is milestone M2, because it exists only once the daem
 
 ### 17.1 Authentication
 
-- Every request carries `Authorization: Bearer <token>`, and the token is either the Installation API token read from `~/.sorage/state/api-token` by the CLI or a browser session token (SEC-002, SEC-003).
+- Every loopback TCP request carries `Authorization: Bearer <token>`, and the token is either the Installation API token read from `~/.sorage/state/api-token` by the CLI or a browser session token (SEC-002, SEC-003). From milestone M12 ([ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12)), connections arriving on the owner-only local Unix domain socket (`<SORAGE_HOME>/run/daemon.sock`) form a third authenticated context, `client`, determined solely by transport with no bearer token and refused on every `local_only` operation ([section 43.2](#432-selected-uds-transport-and-recorded-loopback-credential-fallback-branch)).
 - The API token is at least 32 random bytes encoded base64url, stored `0600`, and compared in constant time; a request that presents no `Authorization` header at all is rejected with `UNAUTHENTICATED`, and a request that presents a token which is unknown, rotated, or expired is rejected with `TOKEN_INVALID` (SEC-020).
 - Sorage uses no cookies anywhere, so there is no ambient credential to forge and no CSRF token mechanism (SEC-019).
 - `sorage web` opens `http://127.0.0.1:<port>/#s=<one-time-secret>`; the SPA reads the fragment, immediately exchanges it at `POST /api/v1/session` for a session token held in `sessionStorage`, and clears the fragment from the address bar.
@@ -928,8 +928,8 @@ Everything in this section is milestone M2, because it exists only once the daem
 
 ### 17.2 Request handling order
 
-1. Validate the `Host` header against the allowlist `{127.0.0.1:<port>, localhost:<port>, [::1]:<port>}` and reject anything else with `HOST_NOT_ALLOWED`, before authentication and before routing (SEC-017).
-2. Authenticate the bearer token: no header at all is `UNAUTHENTICATED`, a presented but unusable token is `TOKEN_INVALID`.
+1. Validate the `Host` header before authentication and before routing (SEC-017): on the loopback TCP listener allow `{127.0.0.1:<port>, localhost:<port>, [::1]:<port>}`; from milestone M12 on the portless Unix domain socket listener allow only the exact portless literal `localhost` (case-insensitive). Reject any other value with `HOST_NOT_ALLOWED`.
+2. Establish the authenticated context: on loopback TCP authenticate the bearer token (`UNAUTHENTICATED` when absent, `TOKEN_INVALID` when unknown, rotated, or expired); from milestone M12 on the UDS listener assign the `client` context by transport without requiring a bearer token, then refuse any `local_only` operation before effect (`403 FORBIDDEN_ACTOR`) and validate any advisory I2 `Aquarium-*` client-context headers ([section 43.8](#438-advisory-i2-client-context-header-intake-and-refusal-policy)).
 3. Evaluate `Idempotency-Key` replay, before any Row Version or `If-Match` check (API-012).
 4. Apply the Row Version or `If-Match` precondition.
 5. Execute the application use case.
@@ -961,7 +961,7 @@ Memo mutations retain the [shared Memo application receipt contract](project-mem
 
 ### 17.4 Daemon discovery
 
-The daemon writes `~/.sorage/run/daemon.json` atomically at bind time with `{pid, host, port, startedAt, version, installationId}` and holds `daemon.lock` for its lifetime (RUN-013).
+The daemon writes `~/.sorage/run/daemon.json` atomically at bind time with `{pid, host, port, startedAt, version, installationId}` and holds `daemon.lock` for its lifetime (RUN-013); from milestone M12 (`TASK-178`, `SVC-002`), the record additionally publishes `socketPath` naming the absolute resolved Unix domain socket path `<SORAGE_HOME>/run/daemon.sock`.
 
 The CLI discovers a running daemon by reading that file and confirming `installationId` through `GET /api/v1/health`; a file whose pid is dead or whose `installationId` does not match is treated as stale and ignored.
 
@@ -969,7 +969,7 @@ Path-based imports are accepted only from the authenticated local CLI context, n
 
 ## 18. HTTP endpoint catalog
 
-Every endpoint is milestone M2 unless it is marked M3, and every path is prefixed by the version segment `/api/v1` (API-001).
+Every `/api/v1` domain endpoint is milestone M2 unless marked otherwise, and every domain route path is prefixed by the version segment `/api/v1` (API-001). From milestone M12 (`TASK-179`, `SVC-004`, `SVC-005`), the daemon additionally serves the two Aquarium service-profile discovery endpoints `GET /aquarium/v1/describe` and `GET /aquarium/v1/operations` outside the `/api/v1` prefix.
 
 ### 18.1 Runtime and session
 
@@ -979,13 +979,16 @@ GET  /api/v1/readiness
 GET  /api/v1/version
 GET  /api/v1/runtime/status
 GET  /api/v1/diagnostics
+GET  /api/v1/changes              # M12 (TASK-182)
 POST /api/v1/runtime/reload
 POST /api/v1/runtime/restart
 POST /api/v1/session
 POST /api/v1/token/rotate
+GET  /aquarium/v1/describe        # M12 (TASK-179)
+GET  /aquarium/v1/operations      # M12 (TASK-179, errors[] in TASK-180)
 ```
 
-`GET /api/v1/health` returns `installationId`, so a CLI that found a stale `daemon.json` can detect that the listener belongs to a different Installation; it also returns the daemon build `version`. `GET /api/v1/version` returns `{daemon, version}` and `GET /api/v1/readiness` returns `{ready}`, with `503` instead of `200` while the daemon reports not ready. Every success and failure body is the versioned protocol envelope, and a request whose path is absent from this catalog or whose method the endpoint does not accept is answered with `NOT_FOUND` at `404` or `METHOD_NOT_ALLOWED` at `405` with an `Allow` header, before any later milestone's authentication middleware could matter.
+`GET /api/v1/health` returns `installationId`, so a CLI that found a stale `daemon.json` can detect that the listener belongs to a different Installation; it also returns the daemon build `version`. `GET /api/v1/version` returns `{daemon, version}` and `GET /api/v1/readiness` returns `{ready}`, with `503` instead of `200` while the daemon reports not ready. Every `/api/v1` JSON success and failure response is wrapped in the versioned `sorage.envelope/v1` protocol envelope (preserving raw streamed `200`/`206` bodies and empty `416` responses on `GET /api/v1/handoffs/{id}/artifact/content`), whereas `GET /aquarium/v1/describe` and `GET /aquarium/v1/operations` return raw Aquarium discovery/manifest JSON documents on `200` (Interface Set v1 §§3.2, 5.1; [section 43.4](#434-describe-operation-manifest-openapi-31-and-digest-byte-rules-r1-19)) and standard `sorage.envelope/v1` error envelopes on failures; a request whose path is absent from this catalog or whose method the endpoint does not accept is answered with `NOT_FOUND` at `404` or `METHOD_NOT_ALLOWED` at `405` with an `Allow` header, before any later milestone's authentication middleware could matter.
 
 `GET /api/v1/diagnostics` returns the `doctor` check catalog of section 35 in the same JSON shape the CLI emits, which is what the Web Diagnostics screen renders; it is the API surface named by API-007.
 
@@ -1046,7 +1049,7 @@ POST /api/v1/handoffs/{handoffId}/artifact/reveal
 
 `POST /api/v1/handoffs/upload` streams multipart with a bounded buffer and enforces `artifact.maxBytes` mid-stream (API-003, NFR-005). From milestone M5 the same endpoint treats a file part and a `body` field as mutually exclusive by field presence (API-013). A request that carries both, neither, more than one `body` field, or a `body` whose UTF-8 text is empty after trimming fails with `CONFIG_INVALID` and creates no Handoff. A present `body` is streamed to disk under the same `artifact.maxBytes` mid-stream abort and spool-cleanup rules as a file part, then materialized through the HND-023 Markdown Artifact rule, while the actor remains the User with `allowUnregistered` false (WEB-019, NFR-005). A file-only upload MUST omit the `body` field entirely; an empty `body=""` next to a file is both, not a file-only send. On `POST /api/v1/handoffs/import-path`, when the resolved sender is a registered Project whose UUID equals any recipient Project UUID, the request fails all-or-nothing with `HANDOFF_INVALID_INPUT` (HTTP 422) and site-specific recovery guidance before staging or persistence (HND-027, `TASK-149`).
 
-`GET /api/v1/handoffs/{handoffId}/artifact/content` returns `Content-Length`, an `ETag` equal to the recorded SHA-256, `Accept-Ranges: bytes` with `Range` support for resumable download, the `Content-Type` decided by section 11.2, and `Content-Disposition: attachment; filename="<originalName>"` for everything that is not previewable text.
+`GET /api/v1/handoffs/{handoffId}/artifact/content` returns `Content-Length`, an `ETag` equal to the recorded SHA-256, `Accept-Ranges: bytes` with `Range` support for resumable download, the `Content-Type` decided by section 11.2, and `Content-Disposition: attachment; filename="<originalName>"` for everything that is not previewable text. From milestone M12 (`TASK-182`, `SVC-012`), passing `?disposition=attachment` forces `Content-Disposition: attachment; filename="<safeName>"` for every type including `.md` and `.txt` without changing defaults, `Content-Type`, `ETag`, `Range`, security headers, or first-fetch/reading settlement; any other `disposition` query value fails with `CONFIG_INVALID` (HTTP 422) before opening bytes ([section 43.9](#439-read-only-channel-http-routes-attachment-download-override-and-change-marker)).
 
 `GET /api/v1/handoffs/{handoffId}/review-note` returns the active Review Note (the active-request projection of the M9 recipient comment under section 40) with its target Revision and author kind, or `null` when none exists, participant-gated exactly like the detail itself so a non-participant learns nothing (HND-020, WEB-004). From milestone M4 the CLI command `sorage review show` calls the same use case (CLI-022).
 
@@ -1068,7 +1071,7 @@ POST   /api/v1/handoffs/{handoffId}/withdraw
 
 `DELETE /api/v1/handoffs/{handoffId}/review-note` is the administrative removal and requires User context (REV-015); `POST /api/v1/handoffs/{handoffId}/review-note/withdraw` is the recipient withdrawing the current Note, whichever actor authored it (REV-016).
 
-`POST /api/v1/handoffs/{handoffId}/revise` accepts three request shapes: a streaming multipart upload, a JSON body naming a local `path` (with optional `allowExternalSource`), and the JSON body `{"noChange": true, "reason": "<text>"}` for the bounded no-change resolution (CLI-012, REV-017). Browser sessions and the Installation API token may both call the streaming multipart upload and JSON no-change shapes. The JSON `path` request shape and its caller-supplied `allowExternalSource` override are path-based imports under `API-004` and are accepted only from callers presenting the Installation API token; any other authenticated caller (including a browser session token) is refused with `FORBIDDEN_ACTOR` (HTTP 403, the same refusal as `POST /api/v1/handoffs/import-path`) before any source file is read or any Handoff state changes.
+`POST /api/v1/handoffs/{handoffId}/revise` accepts three request shapes: a streaming multipart upload, a JSON body naming a local `path` (with optional `allowExternalSource`), and the JSON body `{"noChange": true, "reason": "<text>"}` for the bounded no-change resolution (CLI-012, REV-017). Browser sessions and the Installation API token may both call the streaming multipart upload and JSON no-change shapes. The JSON `path` request shape and its caller-supplied `allowExternalSource` override are path-based imports under `API-004` and are accepted only from callers presenting the Installation API token; any other authenticated caller (including a browser session token or an M12 `client` UDS connection) is refused with `FORBIDDEN_ACTOR` (HTTP 403, the same refusal as `POST /api/v1/handoffs/import-path`) before any source file is read or any Handoff state changes. From milestone M12 (`TASK-179`, `SVC-006`), the three shapes carry mutually exclusive schemas (`ReviseUpload`, `ReviseByPath`, and `ReviseNoChange`) and any request matching zero or more than one declared shape (such as an empty JSON object or a JSON body carrying both `path` and `noChange`) is refused with `CONFIG_INVALID` (HTTP 422) before any effect ([section 43.3](#433-complete-operation-and-request-shape-classification)).
 
 `POST /api/v1/handoffs/{handoffId}/revise` accepts `Idempotency-Key` for semantic Core receipt replay (section 17.3). Multipart revise uploads enforce the configured `artifact.maxBytes` during ingestion and clean up temporary upload files on success, failure, or abort (NFR-005).
 
@@ -1117,6 +1120,18 @@ POST  /api/v1/memos/{id}/reopen
 ```
 
 The [Memo HTTP contract](project-memos.md#9-http-and-error-contract) defines closed inputs, User provenance, optional scope assertions, bounded fatal UTF-8 JSON decoding, and execution mode. All successes use status 200 and fresh envelopes. These authenticated routes use the shared application's durable receipt and omit the Handoff and Backup in-flight guard. Query fields are unique and apply only to reads; mutations carry their scope and expectations in JSON.
+
+### 18.9 Channels, milestone M12
+
+Under amended `CHN-010` and [ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12) (`TASK-181`, `SVC-011`), the daemon exposes read-only zero-write Channel HTTP routes over the existing covered-read use cases (`RDR-001` to `RDR-004`), with no Channel write, wait, or acknowledgement routes:
+
+```text
+GET  /api/v1/channels
+GET  /api/v1/channels/{channel}
+GET  /api/v1/channels/{channel}/messages
+```
+
+Exact query parameters, response envelopes, sensitivity bounds, and unlisted-method/path refusals live in [section 43.9](#439-read-only-channel-http-routes-attachment-download-override-and-change-marker).
 
 ## 19. Pagination
 
@@ -2664,3 +2679,410 @@ Under [governance section 18.1](../governance/README.md#181-proportionate-verifi
     - **[Metric 4: Exchange `planRead` paged retrieval I/O over 10 MiB material](../implementation-tips/m11-qualification.md#24-metric-4-exchange-planread-paged-retrieval-io-over-10-mib-material-task-154-target):** inputs are the Exchange working store and `planRead` paths; reusable only if untouched.
     - **[Metric 5: Cold spawn latency of compiled `sorage exchange renew`](../implementation-tips/m11-qualification.md#25-metric-5-cold-spawn-latency-of-compiled-sorage-exchange-renew-task-159-target):** inputs include `apps/cli/src/main.ts`, `apps/cli/src/program.ts`, all statically reachable CLI bundle modules under `apps/cli/src/**` (including `web.ts`, `daemon-commands.ts`, `commands/runtime.ts`, `commands/setup.ts`, `cli-output.ts`), and the `exchange renew` path. Because `TASK-174` modifies reachable CLI bundle modules, `TASK-175` MUST freshly re-measure Metric 5 (10 cold spawns after 1 warm-up at or below 1,000 ms median plus zero daemon initialization) on the combined compiled candidate.
   - Any other drill or metric whose inputs change during implementation MUST likewise be freshly re-run rather than reused; every reused item MUST record the original `1723cfe` evidence, the diff audit proving unchanged domain inputs, and the explicit reuse limitation.
+
+## 43. Aquarium service profile and Gul client contract, milestone M12
+
+This section owns the normative M12 interface contract adopted by `TASK-177` under [accepted ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12) and [required-specification section 25](required-specification.md#25-aquarium-service-profile-and-gul-client-contract-milestone-m12) (`SVC-001` through `SVC-014`). Sorage implements Interfaces I1, I2, and I3 of the external contract hosted in the Gul repository (`irootkernel/gul`), `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1" (Rev 1.5.1, commit `4ee0450`, baseline `a53dd0f35e14e687559f7a7f0cc8e32e719ea712`) without making Gul or any ecosystem tool a source, build, test, or runtime dependency (`GEN-009`, `GEN-010`, `SVC-001`). Existing CLI, Installation API-token, browser-session, bundled Web UI, and MCP behavior remains unchanged throughout `EPIC-026`.
+
+### 43.1 Transport feasibility probes and selection record
+
+On 2026-12-16 `TASK-177` executed Probes A, B, and C strictly inside an exclusively created unique short temporary directory (`mkdtempSync("/private/tmp/sr177-")`) on the host macOS machine using the repository's pinned Bun toolchain (`/bin/sh scripts/toolchain.sh bun`), leaving `~/.sorage` and any host-installed `sorage` untouched and deleting only that unique temporary directory in `finally`.
+
+- **Environment:** macOS `27.0.1` (`BuildVersion: 26A434`, `arm64`), pinned Bun `1.4.2`, single unprivileged host user.
+- **Reproducible probe command:**
+
+```sh
+sw_vers && uname -m && /bin/sh scripts/toolchain.sh bun --version && /bin/sh scripts/toolchain.sh bun -e '
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { join } from "node:path";
+
+const base = mkdtempSync("/private/tmp/sr177-");
+const runDir = join(base, "run");
+const sock = join(runDir, "daemon.sock");
+const regFile = join(runDir, "not-a-socket");
+
+try {
+  mkdirSync(runDir, { mode: 0o700 });
+  chmodSync(runDir, 0o700);
+  const myUid = process.getuid!();
+
+  const probeC: Record<string, unknown> = {};
+  const server = http.createServer((req, res) => {
+    const s = req.socket as unknown as Record<string, unknown>;
+    probeC.incomingHost = req.headers.host;
+    probeC.socketKeys = Object.keys(s).filter((k) => /cred|peer|uid|gid|pid/i.test(k));
+    probeC.hasGetPeerCredentials = typeof s.getPeerCredentials === "function";
+    probeC.hasRemoteUid = "remoteUid" in s;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true, host: req.headers.host }));
+  });
+
+  await new Promise<void>((resolve) => server.listen(sock, resolve));
+  chmodSync(sock, 0o600);
+
+  const dirStat = lstatSync(runDir);
+  const sockStat = lstatSync(sock);
+  const dirMode = dirStat.mode & 0o777;
+  const sockMode = sockStat.mode & 0o777;
+
+  const probeA = await new Promise<Record<string, unknown>>((resolve, reject) => {
+    const req = http.request({ socketPath: sock, path: "/aquarium/v1/describe", headers: { Host: "localhost" } }, (res) => {
+      let body = "";
+      res.on("data", (c) => (body += c));
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+
+  chmodSync(runDir, 0o755);
+  const unsafeDirMode = lstatSync(runDir).mode & 0o777;
+  chmodSync(runDir, 0o700);
+
+  chmodSync(sock, 0o644);
+  const unsafeSockMode = lstatSync(sock).mode & 0o777;
+  chmodSync(sock, 0o600);
+
+  writeFileSync(regFile, "x", { mode: 0o600 });
+  const regularFileStat = lstatSync(regFile);
+  unlinkSync(regFile);
+
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (existsSync(sock)) unlinkSync(sock);
+
+  const probeB = {
+    dirModeOctal: dirMode.toString(8).padStart(4, "0"),
+    sockModeOctal: sockMode.toString(8).padStart(4, "0"),
+    dirOwnerMatches: dirStat.uid === myUid,
+    sockOwnerMatches: sockStat.uid === myUid,
+    sockIsSocket: sockStat.isSocket(),
+    unsafeDirModeOctal: unsafeDirMode.toString(8).padStart(4, "0"),
+    unsafeDirRefused: (unsafeDirMode & 0o077) !== 0,
+    unsafeSockModeOctal: unsafeSockMode.toString(8).padStart(4, "0"),
+    unsafeSockRefused: (unsafeSockMode & 0o077) !== 0,
+    nonSocketRefused: !regularFileStat.isSocket(),
+    crossUidConnectTested: false,
+  };
+
+  console.log(JSON.stringify({ bun: Bun.version, sockPathLen: Buffer.byteLength(sock), probeA, probeB, probeC, unlinked: !existsSync(sock) }, null, 2));
+} finally {
+  rmSync(base, { recursive: true, force: true });
+}
+console.log(JSON.stringify({ tempDirRemoved: !existsSync(base) }));
+'
+```
+
+- **Observed JSON output:**
+
+```json
+{
+  "bun": "1.4.2",
+  "sockPathLen": 41,
+  "probeA": {
+    "status": 200,
+    "body": { "ok": true, "host": "localhost" }
+  },
+  "probeB": {
+    "dirModeOctal": "0700",
+    "sockModeOctal": "0600",
+    "dirOwnerMatches": true,
+    "sockOwnerMatches": true,
+    "sockIsSocket": true,
+    "unsafeDirModeOctal": "0755",
+    "unsafeDirRefused": true,
+    "unsafeSockModeOctal": "0644",
+    "unsafeSockRefused": true,
+    "nonSocketRefused": true,
+    "crossUidConnectTested": false
+  },
+  "probeC": {
+    "incomingHost": "localhost",
+    "socketKeys": ["_peername"],
+    "hasGetPeerCredentials": false,
+    "hasRemoteUid": false
+  },
+  "unlinked": true
+}
+{"tempDirRemoved":true}
+```
+
+- **Observed results summary:**
+
+| Probe | Result | Implication |
+|---|---|---|
+| Probe A (`node:http` UDS listen + HTTP/1.1) | Pass: listened on `<mkdtemp>/run/daemon.sock` (`sockPathLen: 41` <= 103-byte macOS `sun_path` limit), `GET /aquarium/v1/describe` with `Host: localhost` returned HTTP `200` and `{"ok":true,"host":"localhost"}`, `server.close()` (with guarded `unlinkSync`) removed the socket (`unlinked: true`, `tempDirRemoved: true`) | Primary `uds` transport is feasible on pinned Bun `1.4.2` and macOS |
+| Probe B (permissions & foreign-perm startup check) | Pass for local permissions and startup predicates: `dirModeOctal: "0700"`, `sockModeOctal: "0600"`, `dirOwnerMatches: true`, `sockOwnerMatches: true`, `sockIsSocket: true`, `unsafeDirModeOctal: "0755"` (`unsafeDirRefused: true`), `unsafeSockModeOctal: "0644"` (`unsafeSockRefused: true`), and regular file (`nonSocketRefused: true`). **Limit:** Direct cross-UID connect denial was **not runtime-tested** (`crossUidConnectTested: false`) because this host test environment has a single unprivileged OS account with no second account or privilege escalation | Same-UID confinement relies on macOS POSIX `0700`/`0600` kernel enforcement plus daemon startup ownership/mode/socket-type refusal; cross-UID runtime refusal is explicitly recorded as environment-limited rather than claimed as runtime proof |
+| Probe C (peer credentials in Bun `1.4.2`) | Absent: `IncomingMessage.socket` exposes only `socketKeys: ["_peername"]`, `hasGetPeerCredentials: false`, and `hasRemoteUid: false` (zero native `LOCAL_PEERCRED` / `getpeereid` / peer-UID APIs without native C addons or FFI) | `describe.peer_check` MUST be `"path-permissions"` (Interface Set v1 §3.1), never `"uid"` |
+
+- **Selected transport:** **`uds`** at `<SORAGE_HOME>/run/daemon.sock` with `peer_check: "path-permissions"`. No new configuration key is added to `config.yaml` or `config.schema.json` because `<SORAGE_HOME>/run/daemon.sock` honors `SORAGE_HOME` automatically and stays compact under the 103-byte macOS `sun_path` ceiling.
+
+### 43.2 Selected UDS transport and recorded `loopback-credential` fallback branch
+
+Under review items `R3-13`, `R1-10`, and `R2-12`, both transport branches carry explicit acceptance contracts. `EPIC-026` implements and qualifies the selected **`uds`** branch; the **`loopback-credential`** branch is recorded normatively in case a future runtime cannot support UDS.
+
+#### Selected branch (`uds` — implemented by `TASK-178`, qualified by `TASK-183`)
+
+- **Socket path and bounds:** `<SORAGE_HOME>/run/daemon.sock`. Startup resolves `runDir` (`<SORAGE_HOME>/run`) and checks `Buffer.byteLength(socketPath, "utf8") <= 103` before acquiring `run/daemon.lock` or binding either listener; a path exceeding 103 UTF-8 bytes fails closed at startup with `CONFIG_INVALID` and recovery naming a shorter `SORAGE_HOME`.
+- **Owner-only `run/` validation BEFORE `daemon.lock`, stale-socket cleanup AFTER `daemon.lock`, and existing-home compatibility:** Because pre-M12 `sorage init` (`packages/adapters/src/init-ports.ts`) and `acquireLock` (`packages/adapters/src/lockfile.ts`) create `run/` with default `0755` under umask `022`, `TASK-178` MUST update `sorage init` / `ensureRunDir` to create `run/` with `0700`, and daemon startup MUST create `run/` with `0700` when absent and validate `lstatSync(runDir)` (real directory, `uid === process.getuid()`, `(mode & 0o077) === 0`) **BEFORE** calling `acquireLock` for `run/daemon.lock` (failing closed with `CONFIG_INVALID` before writing any lockfile if `run/` is unsafe or foreign-owned). **AFTER** acquiring `daemon.lock` (which proves no live daemon holds the home) and opening storage, startup inspects any pre-existing `daemon.sock` via `lstatSync`: it refuses to start with `CONFIG_INVALID` if the entry is not a socket (`!stat.isSocket()`), if `uid !== process.getuid()`, or if `(mode & 0o077) !== 0`; only a verified owner-only stale socket is unlinked before `server.listen(socketPath)`. Immediately upon bind, the daemon sets `chmodSync(socketPath, 0o600)` and verifies `lstatSync(socketPath)` confirms `isSocket()`, `uid === process.getuid()`, and `(mode & 0o077) === 0`. **Operational compatibility and recovery:** pre-existing installations created before M12 with `0755` `run/` (or a `SORAGE_HOME` whose `run/daemon.sock` exceeds 103 UTF-8 bytes) fail closed at daemon startup with `CONFIG_INVALID` and explicit recovery (`chmod 0700 <SORAGE_HOME>/run`, or a shorter `SORAGE_HOME`) rather than silently weakening permissions; `TASK-178` and `AJ-38` test both fresh homes and pre-existing `0755` / overlong-home refusal and recovery.
+- **Discovery and shutdown:** Once both the loopback TCP listener and the UDS listener are bound, the daemon writes `run/daemon.json` atomically carrying `{pid, host, port, socketPath, startedAt, version, installationId}`. During graceful drain (`SEC-015`), new non-`GET`/`HEAD` requests on BOTH listeners return `423 SERVICE_PAUSED`, in-flight requests across BOTH listeners finish within the drain budget, both listeners close, `daemon.sock` is unlinked cleanly, `run/daemon.json` is removed, and `daemon.lock` is released.
+- **`client` authenticated context and portless `Host` gate:** Every connection arriving on the UDS listener is tagged at listener level as `AuthenticatedContext { kind: "client" }` (never derived from any HTTP header). Before routing, UDS requests MUST carry `Host: localhost` (case-insensitive, portless); any missing, empty, port-qualified (`localhost:46321`), IP-literal, or foreign `Host` value fails before routing with `421 HOST_NOT_ALLOWED`. UDS requests require no `Authorization` header (a stray `Authorization` header never upgrades a UDS connection to `api-token` or `session`). Every `local_only` operation (including `POST /api/v1/handoffs/import-path`, `POST /api/v1/handoffs/upload`, `POST /api/v1/handoffs/{id}/revise` `ReviseByPath` and `ReviseUpload` shapes, `POST /api/v1/handoffs/{id}/artifact/reveal`, `POST /api/v1/vault/move`, `POST /api/v1/token/rotate`, `POST /api/v1/session`, `POST /api/v1/projects`, `POST /api/v1/projects/{id}/bindings`, `DELETE /api/v1/projects/{id}/bindings/{bindingId}`, `POST /api/v1/projects/resolve`, and `GET /api/v1/diagnostics`) MUST be refused on the `client` context before any effect with `403 FORBIDDEN_ACTOR`. Every non-`local_only` route keeps its existing explicit actor (`as`/`asUser`), precondition, idempotency, and security-header (`SEC-018`) rules. Loopback TCP connections never receive the `client` context and retain the exact port-bound `Host` allowlist (`SEC-017`), `api-token`, and `session` behavior unchanged.
+
+#### Recorded fallback branch (`loopback-credential` — inactive under Probe A/C)
+
+If a future runtime or platform requires `loopback-credential` instead of `uds`:
+
+- **Dedicated revocable credential:** The daemon issues and stores a dedicated client token (≥32 CSPRNG random bytes encoded base64url, compared in constant time via `timingSafeEqual`) at `<SORAGE_HOME>/state/client-token` with `0600` permissions (outside `config.yaml`, never logged, never exposed to browsers).
+- **Client acquisition and independent revocation:** The local same-UID client acquires the credential by reading `<SORAGE_HOME>/state/client-token` directly on the Mac. Revoking or rotating the client token invalidates only `client` bearer sessions while leaving `<SORAGE_HOME>/state/api-token` working for CLI callers; rotating `state/api-token` via `sorage token rotate --as-user` invalidates browser sessions without silently breaking or sharing material with `state/client-token`.
+- **Loopback enforcement and boundary:** Requests presenting `Authorization: Bearer <client-token>` on loopback pass the ordinary port-bound loopback `Host` allowlist (`SEC-017`), receive `AuthenticatedContext { kind: "client" }`, and MUST be refused before effect (`403 FORBIDDEN_ACTOR`) on **both** every `local_only` operation AND every `admin_config` (administrative, configuration, and path) operation, verified by explicit negative acceptance checks (separate from selected UDS D33 Mac-local `admin_config`). Presenting `state/api-token` as a client credential is rejected by Gul's registration policy and never shares the client token's revocation lifecycle, while CLI calls using `state/api-token` keep full loopback CLI access.
+
+### 43.3 Complete operation and request-shape classification
+
+Every existing `/api/v1` route in `apps/daemon/src/`, every M12 route, and no-route `backup.restore` is classified below. This table is the sole authority for `TASK-179`'s manifest generation and remote-scope contract gate: an entry is `remote: true` if and only if it belongs to Master's approved D16 remote set, with `diagnostics.get` narrowed to `local_only` (`R3-11`) and `handoff.upload` / `handoff.revise.upload` classified `local_only` under Master's 2026-12-16 Item 14 Option A decision (`R2-10`, `R3-03`). No manifest may widen `remote: true` beyond these rows.
+
+#### Item 14 (`R2-10`, `R3-03`) Option A disposition
+
+Under Master's 2026-12-16 decision (recorded in Interface Set v1 §12 item 14), Handoff compose and file upload (`WEB-007`, `WEB-008`, `WEB-019`) do NOT move to Gul and stay outside D16 (`handoff.upload` and `handoff.revise.upload` are `local_only`, `remote: false`). Both retire alongside the bundled Web UI in `EPIC-027` (`TASK-184` records the final parity and retirement disposition) under the explicit CLI/MCP/agent authoring surface (`sorage send` / MCP `handoff_send` and `sorage revise` / MCP `handoff_revise`). Throughout `EPIC-026`, the bundled Web UI and its loopback `session` upload/compose routes remain completely intact and tested.
+
+#### Complete route and shape table
+
+| `id` | `operation` | `shape` | Method & Path | `class` | `remote` | `actor` | `idempotency` | `preconditions` | `effects` | `body` / `response` | Headers (`req` / `res`) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `runtime.identity` | — | — | `GET /api/v1/health` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `runtime.readiness` | — | — | `GET /api/v1/readiness` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `runtime.version` | — | — | `GET /api/v1/version` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `runtime.status` | — | — | `GET /api/v1/runtime/status` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `runtime.changes` | — | — | `GET /api/v1/changes` (M12 `TASK-182`) | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `runtime.reload` | — | — | `POST /api/v1/runtime/reload` | `admin_config` | `false` | `user` | `natural` | — | — | `none` / `json` | — / — |
+| `runtime.restart` | — | — | `POST /api/v1/runtime/restart` | `admin_config` | `false` | `user` | `none` | — | — | `none` / `json` | — / — |
+| `diagnostics.get` | — | — | `GET /api/v1/diagnostics` (`R3-11` narrowed) | `local_only` | `false` | — | — | — | `["active-probe"]` | `none` / `json` | — / — |
+| `session.exchange` | — | — | `POST /api/v1/session` | `local_only` | `false` | — | — | — | — | `json` / `json` | — / — |
+| `token.rotate` | — | — | `POST /api/v1/token/rotate` | `local_only` | `false` | — | — | — | — | `none` / `json` | — / — |
+| `config.get` | — | — | `GET /api/v1/config` | `read` | `true` | — | — | — | — | `none` / `json` | — / `["ETag"]` |
+| `config.update` | — | — | `PUT /api/v1/config` | `admin_config` | `false` | `user` | `none` | `[{in:"header",name:"If-Match"},{in:"body",name:"expectedRevision"} (optional)]` | — | `json` / `json` | `["If-Match"]` / `["ETag"]` |
+| `config.validate` | — | — | `POST /api/v1/config/validate` | `read` | `false` | — | — | — | — | `none` / `json` | — / — |
+| `vault.status` | — | — | `GET /api/v1/vault/status` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `vault.verify` | — | — | `POST /api/v1/vault/verify` | `read_with_effect` | `false` | — | `natural` | — | `["active-probe"]` | `none` / `json` | — / — |
+| `vault.move` | — | — | `POST /api/v1/vault/move` | `local_only` | `false` | — | — | — | — | `json` / `json` | — / — |
+| `backup.status` | — | — | `GET /api/v1/backup/status` (side-effect-free read path required before passive polling) | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `backup.run` | — | — | `POST /api/v1/backup/run` | `admin_config` | `false` | `user` | `key-optional` | — | `["network"]` | `none` / `json` | `["Idempotency-Key"]` / — |
+| `backup.verify` | — | — | `POST /api/v1/backup/verify` | `read_with_effect` | `false` | — | `natural` | — | `["active-probe"]` | `none` / `json` | — / — |
+| `backup.enable` | — | — | `POST /api/v1/backup/enable` | `admin_config` | `false` | `user` | `natural` | — | — | `json` / `json` | — / — |
+| `backup.disable` | — | — | `POST /api/v1/backup/disable` | `admin_config` | `false` | `user` | `natural` | — | — | `json` / `json` | — / — |
+| `backup.enable_push` | — | — | `POST /api/v1/backup/enable-push` | `admin_config` | `false` | `user` | `natural` | — | — | `json` / `json` | — / — |
+| `backup.disable_push` | — | — | `POST /api/v1/backup/disable-push` | `admin_config` | `false` | `user` | `natural` | — | — | `json` / `json` | — / — |
+| `backup.restore` | — | — | None (CLI-only `sorage backup restore`) | `local_only` | `false` | — | — | — | — | — | — / — |
+| `project.list` | — | — | `GET /api/v1/projects` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `project.get` | — | — | `GET /api/v1/projects/{id}` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `project.create` | — | — | `POST /api/v1/projects` | `local_only` | `false` | — | — | — | — | `json` / `json` | — / — |
+| `project.rename` | — | — | `PATCH /api/v1/projects/{id}` | `admin_config` | `false` | `either` | `natural` | — | — | `json` / `json` | — / — |
+| `project.archive` | — | — | `POST /api/v1/projects/{id}/archive` | `admin_config` | `false` | `user` | `natural` | — | — | `none` / `json` | — / — |
+| `project.unarchive` | — | — | `POST /api/v1/projects/{id}/unarchive` | `admin_config` | `false` | `user` | `natural` | — | — | `none` / `json` | — / — |
+| `project.bind` | — | — | `POST /api/v1/projects/{id}/bindings` | `local_only` | `false` | — | — | — | — | `json` / `json` | — / — |
+| `project.unbind` | — | — | `DELETE /api/v1/projects/{id}/bindings/{bindingId}` | `local_only` | `false` | — | — | — | — | `json` / `json` | — / — |
+| `project.resolve` | — | — | `POST /api/v1/projects/resolve` | `local_only` | `false` | — | — | — | — | `json` / `json` | — / — |
+| `handoff.list` | — | — | `GET /api/v1/handoffs` | `read` | `true` | `either` | — | — | — | `none` / `json` | — / — |
+| `handoff.get` | — | — | `GET /api/v1/handoffs/{id}` | `read` | `true` | `either` | — | — | — | `none` / `json` | — / — |
+| `handoff.artifact` | — | — | `GET /api/v1/handoffs/{id}/artifact` | `read` | `true` | `either` | — | — | — | `none` / `json` | — / — |
+| `handoff.content` | — | — | `GET /api/v1/handoffs/{id}/artifact/content` | `read_with_effect` | `true` | `either` | `none` | — | `["first-fetch","read-receipt"]` | `none` / `stream` | `["Range","If-Range"]` / `["ETag","Content-Range","Accept-Ranges","Content-Disposition"]` |
+| `handoff.comment.get` | — | — | `GET /api/v1/handoffs/{id}/comment` | `read` | `true` | `either` | — | — | — | `none` / `json` | — / — |
+| `handoff.review_note.get` | — | — | `GET /api/v1/handoffs/{id}/review-note` | `read` | `true` | `either` | — | — | — | `none` / `json` | — / — |
+| `handoff.events` | — | — | `GET /api/v1/handoffs/{id}/events` | `read` | `true` | `either` | — | — | — | `none` / `json` | — / — |
+| `handoff.import_path` | — | — | `POST /api/v1/handoffs/import-path` | `local_only` | `false` | `either` | `key-optional` | — | — | `json` / `json` | `["Idempotency-Key"]` / — |
+| `handoff.upload` | — | — | `POST /api/v1/handoffs/upload` (Item 14 Option A) | `local_only` | `false` | `user` | `key-optional` | — | — | `stream` / `json` | `["Idempotency-Key"]` / — |
+| `handoff.artifact.reveal` | — | — | `POST /api/v1/handoffs/{id}/artifact/reveal` | `local_only` | `false` | — | — | — | — | `none` / `json` | — / — |
+| `handoff.comment.set` | — | — | `PUT /api/v1/handoffs/{id}/comment` | `action` | `false` | `either` | `none` | `[{in:"body",name:"expectedRevision"},{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.processing.start` | — | — | `POST /api/v1/handoffs/{id}/processing/start` | `action` | `false` | `either` | `none` | `[{in:"body",name:"expectedRevision"},{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.processing.complete` | — | — | `POST /api/v1/handoffs/{id}/processing/complete` | `action` | `false` | `either` | `none` | `[{in:"body",name:"expectedRevision"},{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.review_note.set` | — | — | `PUT /api/v1/handoffs/{id}/review-note` | `action` | `false` | `either` | `none` | `[{in:"body",name:"targetRevision"},{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.review_note.withdraw` | — | — | `POST /api/v1/handoffs/{id}/review-note/withdraw` | `action` | `false` | `project` | `none` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.review_note.remove` | — | — | `DELETE /api/v1/handoffs/{id}/review-note` | `destructive` | `true` | `user` | `none` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.revise.upload` | `handoff.revise` | `{content_type:"multipart/form-data",variant:"ReviseUpload"}` | `POST /api/v1/handoffs/{id}/revise` | `local_only` | `false` | `either` | `key-optional` | `[{in:"body",name:"expectedRowVersion"} (fresh; replay precedes)]` | — | `stream` / `json` | `["Idempotency-Key"]` / — |
+| `handoff.revise.path` | `handoff.revise` | `{content_type:"application/json",variant:"ReviseByPath"}` | `POST /api/v1/handoffs/{id}/revise` | `local_only` | `false` | `either` | `key-optional` | `[{in:"body",name:"expectedRowVersion"} (fresh; replay precedes)]` | — | `json` / `json` | `["Idempotency-Key"]` / — |
+| `handoff.revise.no_change` | `handoff.revise` | `{content_type:"application/json",variant:"ReviseNoChange"}` | `POST /api/v1/handoffs/{id}/revise` | `action` | `false` | `either` | `key-optional` | `[{in:"body",name:"expectedRowVersion"} (fresh; replay precedes)]` | — | `json` / `json` | `["Idempotency-Key"]` / — |
+| `handoff.accept` | — | — | `POST /api/v1/handoffs/{id}/accept` | `action` | `true` | `either` | `none` | `[{in:"body",name:"expectedRevision"},{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.decline` | — | — | `POST /api/v1/handoffs/{id}/decline` | `action` | `true` | `either` | `none` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | — / — |
+| `handoff.withdraw` | — | — | `POST /api/v1/handoffs/{id}/withdraw` | `action` | `false` | `either` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `handoff.pin` | — | — | `POST /api/v1/handoffs/{id}/pin` | `action` | `true` | `user` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `handoff.unpin` | — | — | `POST /api/v1/handoffs/{id}/unpin` | `action` | `true` | `user` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `handoff.archive` | — | — | `POST /api/v1/handoffs/{id}/archive` | `action` | `true` | `user` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `handoff.unarchive` | — | — | `POST /api/v1/handoffs/{id}/unarchive` | `action` | `true` | `user` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `handoff.deletion_request` | — | — | `POST /api/v1/handoffs/{id}/deletion-request` | `action` | `true` | `either` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `handoff.deletion_approve` | — | — | `POST /api/v1/handoffs/{id}/deletion-approve` | `destructive` | `true` | `user` | `key-optional` | `[{in:"body",name:"expectedRowVersion"} (fresh; replay precedes)]` | — | `json` / `json` | `["Idempotency-Key"]` / — |
+| `handoff.deletion_reject` | — | — | `POST /api/v1/handoffs/{id}/deletion-reject` | `destructive` | `true` | `user` | `none` | `[{in:"body",name:"expectedRowVersion"} (optional)]` | — | `json` / `json` | — / — |
+| `memo.list` | — | — | `GET /api/v1/memos` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `memo.get` | — | — | `GET /api/v1/memos/{id}` | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `memo.add` | `memo.add` | `{content_type:"application/json",variant:"MemoAddJson"}` | `POST /api/v1/memos` | `action` | `true` | `user` | `key-replay-only` | — | — | `json` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `memo.add.multipart` | `memo.add` | `{content_type:"multipart/form-data",variant:"MemoAddMultipart"}` | `POST /api/v1/memos` | `action` | `true` | `user` | `key-replay-only` | — | — | `stream` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `memo.update` | `memo.update` | `{content_type:"application/json",variant:"MemoUpdateJson"}` | `PATCH /api/v1/memos/{id}` | `action` | `true` | `user` | `key-replay-only` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `memo.update.multipart` | `memo.update` | `{content_type:"multipart/form-data",variant:"MemoUpdateMultipart"}` | `PATCH /api/v1/memos/{id}` | `action` | `true` | `user` | `key-replay-only` | `[{in:"body",name:"expectedRowVersion"}]` | — | `stream` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `memo.done` | — | — | `POST /api/v1/memos/{id}/done` | `action` | `true` | `user` | `key-replay-only` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `memo.dismiss` | — | — | `POST /api/v1/memos/{id}/dismiss` | `action` | `true` | `user` | `key-replay-only` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `memo.reopen` | — | — | `POST /api/v1/memos/{id}/reopen` | `action` | `true` | `user` | `key-replay-only` | `[{in:"body",name:"expectedRowVersion"}]` | — | `json` / `json` | `["Idempotency-Key","Idempotency-Mode"]` / — |
+| `channel.list` | — | — | `GET /api/v1/channels` (M12 `TASK-181`) | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `channel.get` | — | — | `GET /api/v1/channels/{channel}` (M12 `TASK-181`) | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+| `channel.messages` | — | — | `GET /api/v1/channels/{channel}/messages` (M12 `TASK-181`) | `read` | `true` | — | — | — | — | `none` / `json` | — / — |
+
+Precondition, idempotency, and multi-shape notes: (1) `handoff.pin`, `handoff.unpin`, `handoff.archive`, and `handoff.unarchive` each append a domain event and increment `rowVersion` on every call (`packages/core/src/handoff/retention-commands.ts`), so their `idempotency` is `"none"` (re-read after ambiguity, never resend unchanged) with optional `expectedRowVersion` enforcement; `handoff.withdraw`, `handoff.deletion_request`, and `handoff.deletion_reject` likewise enforce optional `expectedRowVersion`, while `handoff.review_note.withdraw` accepts strictly the recipient Project (`actor: "project"`, `REV-016`) with required `expectedRowVersion`. (2) `handoff.import_path`, `handoff.upload`, `handoff.revise.upload`, and `handoff.revise.path` retain accurate `key-optional` and `Idempotency-Key` metadata even though their `class` is `local_only`; on `handoff.revise.*` and `handoff.deletion_approve`, matching `Idempotency-Key` receipt replay precedes fresh `expectedRowVersion` validation (`API-012`), while fresh execution requires `expectedRowVersion`. (3) `backup.status` currently calls `drainAtStart()` in `apps/daemon/src/routes/ops-routes.ts`; before exposing `GET /api/v1/backup/status` as a passive pollable `read`, `TASK-179` (or `TASK-178` for `client`) MUST serve it via a side-effect-free read path (no `drainAtStart`, intent activation, GC, or cache sweep), verified by a pending-work integration test. (4) For `POST /api/v1/handoffs/{id}/revise` (`SVC-006`), the two `application/json` variants are mutually exclusive by body fields alone: `ReviseByPath` requires string `path`, allows optional boolean `allowExternalSource`, and forbids `noChange` and `reason`; `ReviseNoChange` requires literal `noChange: true` and string `reason`, and forbids `path` and `allowExternalSource`; `ReviseUpload` requires `multipart/form-data` with a file part. Refusal with `CONFIG_INVALID` (HTTP 422) for shape ambiguity is scoped strictly to `POST /api/v1/handoffs/{id}/revise` (matching 0 or >1 declared shapes) and unsupported `Content-Type` values on multi-shape routes, explicitly preserving Memo routes' mandatory native bounded fatal UTF-8 decoding and `422 MEMO_INVALID_INPUT` / `413 MEMO_TOO_LARGE` validation on malformed UTF-8, invalid JSON, closed-schema violations, or bound overflows. Static Web asset routes (`/`, `/assets/app.css`, `/assets/app.js`) are bundled Web shell routes outside `/api/v1`, not declared in the `/api/v1` manifest, and remain loopback-only until `EPIC-027`.
+
+#### Per-operation list continuation (`R1-41`)
+
+Each list endpoint declares its exact item array path, request continuation parameter, and response continuation field, explicitly separate from Handoff `updatedSince` time filtering and from the `GET /api/v1/changes` polling marker:
+
+| Operation | Item array path | Request paging parameters | Response continuation | Distinct from |
+|---|---|---|---|---|
+| `handoff.list` (`GET /api/v1/handoffs`) | `data.handoffs` (NOTE: NOT `data.items`) | `cursor`, `limit` | `data.nextCursor` (`string \| null`, filter-bound; mismatch fails `422 CURSOR_INVALID`) | Inclusive `updatedSince` / `updatedUntil` date filters and `GET /api/v1/changes` |
+| `memo.list` (`GET /api/v1/memos`) | `data.items` | `cursor`, `limit` (1–200) | `data.nextCursor` (`string \| null`, scope/filter-bound; no total count) | `GET /api/v1/changes` |
+| `channel.list` (`GET /api/v1/channels`, new in M12 `TASK-181`) | `data.items` | `cursor`, `limit` (default `50`, min `1`, max `200`, satisfying Interface Set v1 §3.3 for new lists) | `data.nextCursor` (`string \| null`, filter-bound to `state`; mismatch fails `422 CURSOR_INVALID`) | `GET /api/v1/changes` |
+| `channel.messages` (`GET /api/v1/channels/{channel}/messages`, new in M12 `TASK-181`) | `data.items` | `after` (last observed integer `seq`), `limit` (omitted uses `ui.defaultPageSize`, factory default `50`; explicit `1..200`, matching CLI/MCP `CHN-006` `--after <seq> --limit <n>`) | Natural sequence continuation via last item's `seq` (no opaque cursor; Sorage's normative `CHN-006` continuation contract under `R1-41` and governance section 21) | `GET /api/v1/changes` |
+| `handoff.events` (`GET /api/v1/handoffs/{id}/events`) | `data` (bare JSON array `HandoffEventView[]`, NOT `data.events`) | None (bounded recent timeline capped at 50, `HANDOFF_TIMELINE_LIMIT`) | None | `GET /api/v1/changes` |
+| `project.list` (`GET /api/v1/projects`) | `data` (bare JSON array `ListedProject[]`, NOT `data.projects`) | None (legacy unbounded default documented and deprecated per Interface Set v1 §3.3; kept as-is for existing callers and not described as bounded) | None | `GET /api/v1/changes` |
+
+### 43.4 Describe, operation manifest, OpenAPI 3.1, and digest byte rules (`R1-19`)
+
+- **`GET /aquarium/v1/describe` (`TASK-179`, `SVC-004`):** Served on both the UDS (`client` context, portless `Host: localhost`) and loopback TCP (authenticated with `api-token` or `session`, port-bound `Host`) listeners with `SEC-018` headers and no cookies. Returns the raw Aquarium discovery document (`schema: "aquarium.describe/v1"`, NOT wrapped in `sorage.envelope/v1`, per Interface Set v1 §3.2):
+  - `tool: "sorage"`, `tool_version`: current `SORAGE_VERSION` (e.g. `"v0.1.7"` or semver string), `instance_id`: Installation UUID (`installationId`), `peer_check: "path-permissions"`.
+  - `api`: `[{ "base": "/api/v1", "contract": "openapi-3.1", "digest": "sha256:<64-lowercase-hex>", "envelope": "sorage.envelope/v1" }]`.
+  - `manifest: "/aquarium/v1/operations"`.
+  - `events`: `[{ "mode": "poll", "scope": "tool", "operation": "runtime.changes", "marker": "data.marker" }]` (until `TASK-182` adds `GET /api/v1/changes`, `TASK-179` emits `operation: "handoff.list", marker: "updatedSince"` and `TASK-182` switches it to `runtime.changes`).
+  - `required_headers: []`, `capabilities`: `["handoffs", "memos"]` in `TASK-179` extended to `["handoffs", "memos", "channels.read"]` in `TASK-181`, `content_origins: []`.
+- **`GET /aquarium/v1/operations` (`TASK-179`, `TASK-180`, `SVC-005`) — closed `R1-34` schema:** Returns the raw Aquarium manifest containing **ONLY** the closed Interface Set v1 §5.1/§5.2 keys (`schema: "aquarium.operation-manifest/v1"`, `tool: "sorage"`, `api: "/api/v1"`, `operations: [...]`, `errors: [...]`, and within each operation only `id`, `method`, `path`—with `path` API-base-relative under `api: "/api/v1"` and both `method` and `path` omitted only for route-less `backup.restore`—`operation`, `shape`, `class`, `remote`, `actor`, `idempotency`, `preconditions`, `effects`, `body`, `response`, `request_headers`, `response_headers`), derived from the same single route-metadata source that constructs the daemon router and generates the tracked OpenAPI 3.1 document so routes, manifest, and OpenAPI cannot drift. The manifest JSON MUST NOT include `digest`, `sensitivity`, or any other unrecognized policy key, because unrecognized policy keys fail `R1-34`.
+- **OpenAPI 3.1 generation and drift gate:** `TASK-179` generates one deterministic, repository-tracked single-file OpenAPI 3.1 JSON document for `/api/v1` (e.g. `docs/specs/schemas/openapi-v1.json`) carrying machine-readable per-field sensitivity via OpenAPI 3.1 extensions (e.g. `x-aquarium-sensitivity` on response schema properties matching [section 43.5](#435-field-sensitivity-classification-r3-09-r1-32)) plus a read-only `--check` verification wired into `make test-prepare` / `make test-contract` (following the `build:web -- --check` discipline of `ADR-0041`) that fails when the tracked OpenAPI file, the manifest, or the daemon router disagree.
+- **Digest byte rules (`R1-19`, Interface Set v1 §9.1):**
+  - `describe.api[0].digest` MUST be `sha256:<64-lowercase-hex>` computed directly over the exact raw bytes of the committed single-file OpenAPI 3.1 JSON document (including whitespace, OpenAPI sensitivity extensions, and trailing newline), matching Interface Set v1 §9.1's single-file rule.
+  - Because `GET /aquarium/v1/operations` carries routing classes, `remote` flags, `effects`, `preconditions`, `idempotency`, and `errors[]` under closed `R1-34` keys (with NO embedded `digest` field), Gul pins the manifest **externally** via `sha256:<64-lowercase-hex>` computed over the exact raw response bytes of `GET /aquarium/v1/operations` (Interface Set v1 §9.1) so any policy-only or error-table change alters the raw manifest SHA-256 and cannot pass an unchanged pin; Sorage's contract suite pins both the deterministic OpenAPI bytes and the deterministic manifest response bytes.
+
+### 43.5 Field sensitivity classification (`R3-09`, `R1-32`)
+
+Under `R3-09`, `R1-32`, and Interface Set v1 §11, error filtering does not protect success response bodies. Every field returned by an approved `remote: true` read (including nested objects and array items) is classified into one of three sensitivity levels: `remote_safe` (structured metadata/IDs safe for remote display), `remote_untrusted_text` (user/agent-authored content safe for remote display ONLY when rendered as inert, escaped text with no raw HTML or auto-fetched remote images), or `mac_only` (host paths, raw local config, installation internals, or native error strings that MUST stay on the Mac and MUST NOT cross the remote boundary). `TASK-179` publishes this classification for all existing remote reads in the tracked OpenAPI 3.1 extensions (`x-aquarium-sensitivity`), `TASK-181` extends it for Channel reads, and `TASK-182` extends it for `runtime.changes`.
+
+| Operation | `mac_only` fields (MUST NOT cross remote boundary) | `remote_untrusted_text` fields (escaped/inert only) | `remote_safe` fields |
+|---|---|---|---|
+| `runtime.identity`, `runtime.readiness`, `runtime.version`, `runtime.status`, `runtime.changes` | `runtime.status`: `host`, `port` (keep host bind address/port on Mac if desired; non-path operational scalars `startedAt`, `restartRequired` are `remote_safe`) | None | `installationId`, `version`, `ready`, `daemon`, `startedAt`, `restartRequired`, `epoch`, `marker`, `domains.{handoffs,memos,channels}` |
+| `project.list` (`data` is bare `ListedProject[]`) | None | `[].project.{displayName,description}` | `[].project.{id,slug,status,createdAt,updatedAt}`, `[].{bindingCount,unbound}` |
+| `project.get` | `bindings[].directory` (host path), `bindings[].installationId` | `project.{displayName,description}` | `project.{id,slug,status,createdAt,updatedAt}`, `bindings[].{id,projectId,bindingKind,createdAt,updatedAt}` |
+| `handoff.list`, `handoff.get` | `senderPathSnapshot` (host path snapshot), `senderWorkspaceKey` (machine/path-derived workspace key), `currentArtifact.storageKey` (Vault-relative storage path) | `title`, `currentArtifact.originalName` | `id`, `dispatchGroupId`, `supersedesHandoffId`, `senderKind`, `senderProjectId`, `senderProjectSlug`, `recipientProjectId`, `recipientProjectSlug`, `revision`, `rowVersion`, `reviewState`, `nextActors`, `read`, `processing`, `comment` (`RecipientCommentMetadata \| null`: `handoffId`, `purpose`, `active`, `authorKind`, `authorProjectId`, `targetRevision`, `createdAt`, `updatedAt`), `firstFetchedAt`, `reviewEngagedAt`, `pinned`, `archivedAt`, `deletedAt`, `currentArtifact.{id,mimeType,sizeBytes,sha256,materialized}`, `createdAt`, `updatedAt`, `pendingDeletionRequest`, `hasReviewNote`, `consecutiveNoChangeResolutions`, `nextCursor` |
+| `handoff.artifact` | `artifact.storageKey` | `artifact.originalName` | `artifact.{id,mimeType,sizeBytes,sha256,materialized}` |
+| `handoff.content` | None (streamed bytes only; never served inline as active HTML/SVG on Gul's origin) | Streamed body bytes (inert/escaped text for `.md`/`.txt`, attachment download for all other types and for `?disposition=attachment`) | Representation headers (`ETag`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `Content-Type`, `Content-Disposition`) |
+| `handoff.comment.get` (`RecipientComment \| null`) | None | `body` | `handoffId`, `purpose`, `active`, `authorKind`, `authorProjectId`, `targetRevision`, `createdAt`, `updatedAt` |
+| `handoff.review_note.get` (`ReviewNoteView \| null`) | None | `body` | `handoffId`, `authorKind`, `authorProjectId`, `targetRevision`, `createdAt`, `updatedAt` (omits `purpose` and `active`) |
+| `handoff.events` (`data` is bare `HandoffEventView[]`) | None | None | `[].{id,eventType,actorKind,actorId,rowVersion,createdAt}` |
+| `memo.list` | None | `items[].{title,projectDisplayName,bodyPreview}` | `items[].{id,projectId,state,rowVersion,createdAt,updatedAt,closedAt,projectSlug,projectStatus,bodyPreviewTruncated}`, `nextCursor` |
+| `memo.get` | None | `title`, `body` | `id`, `projectId`, `state`, `rowVersion`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`, `closedAt`, `closedBy` |
+| `channel.list` (`TASK-181`) | None | `items[].{name,title,main}` | `items[].{id,state,createdAt,closedAt}`, `nextCursor` |
+| `channel.get` (`TASK-181`) | None | `channel.{name,title,main}`, `channel.participants[].handle` | `channel.{id,state,participantCount,messageCount,unhandledCount,createdAt,closedAt}`, `channel.participants[].{role,addedAt,removedAt}` |
+| `channel.messages` (`TASK-181`) | `items[].bodyPath` (absolute Vault file path for materialized file-backed bodies) | `items[].{from,to,ref,body,handleNote}` | `items[].{seq,kind,bodyPending,handled,handledAt,createdAt}` |
+| `config.get` | `configFile` (host path), `yaml` (raw local file containing host paths), `config.vault.path`, `config.server.{host,port}`, `config.gitBackup.push.remote` (may carry local path or private remote URL) | `config.gitBackup.commit.messageTemplate` | `configRevision`, `etag`, `config.{schemaVersion,configRevision,installationId,artifact,handoff,gitBackup.{enabled,schedule,snapshot,largeArtifactWarningBytes,push.{enabled,branch}},ui,logging,gc}` |
+| `vault.status` | `path` (host Vault path), `layoutProblems[]` (may contain local paths) | None | `marker.{type,schemaVersion,installationId,createdAt}`, `counts.{artifacts,stagedFiles,pendingIntents}`, `sizes.{artifactsBytes,stagingBytes}` |
+| `backup.status` | `lastAttempt.failureMessage`, `lastSuccess.failureMessage`, `lastCommit.failureMessage`, `lastPush.failureMessage`, `lastFailure.failureMessage` (raw Git/local failure text across all five `BackupRunRow` slots that may contain host paths or URLs) | None | `schedule`, `nextDueAt`, `repositorySizeBytes`, and structured fields `{id,triggeredBy,startedAt,finishedAt,outcome,snapshotOutcome,commitOutcome,pushOutcome,commitSha,failureCode}` of `lastAttempt`, `lastSuccess`, `lastCommit`, `lastPush`, `lastFailure` |
+| Any error envelope (`ok: false`) | `error.message`, `error.details`, `error.recovery`, `meta.requestId` (Interface Set v1 §2.4 D8 & §11: remote errors carry ONLY `{code, class, retryable}`; `meta.requestId` stays Mac-side audit only) | None | `error.code` (mapped against manifest `errors[]` to remote `{code, class, retryable}`) |
+
+Note that `diagnostics.get`, `vault.verify`, `backup.verify`, and `config.validate` are all `remote: false` (with `diagnostics.get` `local_only`), so their host paths and raw findings never enter a remote response.
+
+### 43.6 Static per-code error table (`TASK-180`, `SVC-008`)
+
+`GET /aquarium/v1/operations` publishes `errors[]` covering all 76 symbolic error codes of `ERROR_CODES` (`API-011`, [section 15](#15-symbolic-error-codes)) with exact `code`, `http_status`, `action_class` (from Interface Set v1 §2.4's closed vocabulary), and `retryable`. Exactly four safe transient codes carry `action_class: "retry"` and `retryable: true`; `CONTENT_MATERIALIZING` is `action_class: "reconcile"` with `retryable: false` because `memo-commands.ts` can emit it after a committed Memo create where blind identical re-execution would violate `MEM-014` replay-only recovery; every conflict, validation, auth, missing-target, reconcile, incompatible, or operator-repair code carries `retryable: false`.
+
+| `action_class` | `retryable` | Codes (`http_status`) |
+|---|---|---|
+| `retry` | `true` | `ARTIFACT_MATERIALIZING` (409), `SERVICE_PAUSED` (423), `BACKUP_IN_PROGRESS` (409), `STORAGE_INSPECTION_UNAVAILABLE` (503) |
+| `refresh` | `false` | `CONFIG_CONFLICT` (409), `PROJECT_ARCHIVED` (409), `PROJECT_UNBOUND` (409), `PROJECT_SLUG_CONFLICT` (409), `BINDING_DUPLICATE` (409), `PROCESSING_STATE_CONFLICT` (409), `ROW_VERSION_CONFLICT` (409), `REVISION_CONFLICT` (409), `REVIEW_NOTE_PRESENT` (409), `NO_REVIEW_NOTE` (409), `HANDOFF_TERMINAL` (409), `HANDOFF_NOT_TERMINAL` (409), `HANDOFF_ALREADY_FETCHED` (409), `HANDOFF_ARCHIVE_INVALID` (409), `HANDOFF_NOT_ARCHIVED` (409), `DELETION_ALREADY_REQUESTED` (409), `CURSOR_INVALID` (422), `MEMO_NOT_OPEN` (409), `CHN_CLOSED` (409), `EXCHANGE_CLAIM_CONFLICT` (409) |
+| `reconcile` | `false` | `CONTENT_MATERIALIZING` (409), `MEMO_REPLAY_UNAVAILABLE` (409), `HANDOFF_REPLAY_UNAVAILABLE` (409), `EXCHANGE_REPLAY_UNAVAILABLE` (409) |
+| `fix_request` | `false` | `CONFIG_INVALID` (422), `UNREGISTERED_RECIPIENT` (422), `AMBIGUOUS_PROJECT` (409), `SENDER_IDENTITY_DOWNGRADE` (409), `VAULT_CONTAINMENT` (422), `HANDOFF_INVALID_INPUT` (422), `CONFIRMATION_REQUIRED` (422), `METHOD_NOT_ALLOWED` (405), `NO_CONTENT_CHANGE` (422), `NO_CHANGE_LIMIT` (409), `PINNED_DELETE_CONFIRMATION` (422), `IDEMPOTENCY_CONFLICT` (409), `ARTIFACT_TOO_LARGE` (413), `MEMO_INVALID_INPUT` (422), `MEMO_TOO_LARGE` (413), `CHN_INVALID_INPUT` (422), `CHN_TOO_LARGE` (413), `EXCHANGE_INVALID_INPUT` (422) |
+| `denied` | `false` | `FORBIDDEN_ACTOR` (403), `USER_CONTEXT_REQUIRED` (403), `HOST_NOT_ALLOWED` (421), `UNAUTHENTICATED` (401), `TOKEN_INVALID` (401), `SOURCE_OUTSIDE_WORKSPACE` (403) |
+| `target_missing` | `false` | `PROJECT_NOT_FOUND` (404), `HANDOFF_NOT_FOUND` (404), `NOT_FOUND` (404), `HANDOFF_DELETED` (409), `MEMO_NOT_FOUND` (404), `CHN_NOT_FOUND` (404), `CHN_MESSAGE_NOT_FOUND` (404), `CHN_PARTICIPANT_NOT_FOUND` (404) |
+| `unavailable` | `false` | `NOT_INITIALIZED` (503), `DAEMON_UNAVAILABLE` (503), `EXCHANGE_MATERIAL_UNAVAILABLE` (409) |
+| `incompatible` | `false` | `VAULT_SCHEMA_UNSUPPORTED` (409), `STORAGE_SCHEMA_UNSUPPORTED` (422) |
+| `operator_repair` | `false` | `ARTIFACT_CORRUPTED` (409), `CONTENT_CORRUPTED` (409), `VAULT_INTEGRITY_ERROR` (409), `PORT_IN_USE` (409), `GIT_BACKUP_CONFLICT` (409), `GIT_AUTH_REQUIRED` (409), `RESTORE_TARGET_NOT_EMPTY` (409), `MEMO_FILE_READ_FAILED` (500), `STORAGE_INTEGRITY_ERROR` (409), `STORAGE_MIGRATION_REQUIRED` (422), `INTERNAL_ERROR` (500) |
+
+### 43.7 Idempotency wire recipe and Memo client recovery obligations (`R1-14`, `R2-20`)
+
+- **Shared idempotency modes:**
+  - `none`: No key; guarded by preconditions only (`expectedRevision`, `expectedRowVersion`, `If-Match`). After a lost or ambiguous response, the client MUST re-read state and MUST NEVER resend automatically.
+  - `natural`: Natural request identity; resending the identical request is safe.
+  - `key-optional`: Accepts optional `Idempotency-Key: <uuid>` (lowercase canonical UUID recommended). Clients always attach one and may resend with the same key and identical semantic inputs.
+  - `key-replay-only` (all five Memo mutation operations: `memo.add`, `memo.add.multipart`, `memo.update`, `memo.update.multipart`, `memo.done`, `memo.dismiss`, `memo.reopen`):
+    - **Normal execution:** Send `Idempotency-Key: <uuid>` without `Idempotency-Mode` (or with `Idempotency-Mode: execute`). Omitting `Idempotency-Mode` executes.
+    - **Unknown-outcome recovery wire recipe:** Repeat the exact original request with the exact original `Idempotency-Key: <uuid>`, identical normalized business inputs (and `expectedRowVersion` where applicable), and header **`Idempotency-Mode: replay-only`**. If an eligible unexpired receipt exists, Sorage returns the original committed outcome with `data.replayed: true` in a fresh envelope. If the receipt is absent or expired (including after backup restore), Sorage returns `409 MEMO_REPLAY_UNAVAILABLE` without executing, mutating, or writing a receipt; the attempt remains **unresolved** (a miss does not prove non-execution or cancel a late in-flight write).
+- **Published Memo and Handoff client obligations (published in M12 ahead of `EPIC-027`):** Any interactive client writing Memos or rendering Sorage content MUST enforce the obligations currently owned by `MEM-014` and `HPR-014`:
+  1. Persist the Memo retry material (`operation`, `idempotencyKey`, normalized payload, observed `expectedRowVersion`, and target scope) locally before dispatching the first Memo write.
+  2. Enforce a single-active-unresolved-attempt gate: while one Memo mutation has an unknown outcome, block all further Memo writes in that client scope across reloads/navigation until settled by a matching `replay-only` receipt, conclusive original non-execution, or explicit user-confirmed abandonment (which records a bounded passive unknown-outcome notice locally before unlocking without executing, cancelling, or submitting a replacement).
+  3. Issue all unknown-outcome Memo recovery dispatches exclusively with `Idempotency-Mode: replay-only`; never drop the header, never substitute a fresh key, and never treat `MEMO_REPLAY_UNAVAILABLE` or storage errors as non-execution.
+  4. Preserve user-entered proposed text on `ROW_VERSION_CONFLICT`, `REVISION_CONFLICT`, or `PROCESSING_STATE_CONFLICT` without silent refresh-and-overwrite.
+  5. Render all received Handoff, Memo, Comment, Review Note, and Channel text as untrusted escaped/sanitized content with no raw HTML execution and no automatic remote image fetching.
+
+### 43.8 Advisory I2 client-context header intake and refusal policy
+
+Owned by `TASK-180` (`SVC-009`, `SVC-010`). The daemon recognizes all 11 advisory `Aquarium-*` headers of Interface Set v1 §4.2 (plus `Idempotency-Key`, which keeps its existing per-route rules in [section 17.3](#173-idempotency)). Each header MUST appear at most once and contain visible ASCII only (`0x20`–`0x7E`, trimmed):
+
+| Header | Exact accepted grammar / bound |
+|---|---|
+| `Aquarium-Client` | `^[a-z][a-z0-9-]{0,31}/[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$` |
+| `Aquarium-Actor` | Exact literal `user` |
+| `Aquarium-Actor-Via` | `^[a-z][a-z0-9-]{0,31}$` |
+| `Aquarium-Principal-Ref` | `^[a-z][a-z0-9-]{0,31}:[A-Za-z0-9_-]{16,128}$` |
+| `Aquarium-Request-Id` | `^[A-Za-z0-9_-]{16,64}$` |
+| `Aquarium-Origin` | `remote` or `local` |
+| `Aquarium-Shell-Origin` | `^https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$` (no path) |
+| `Aquarium-Auth-Strength` | `session` or `step-up` |
+| `Aquarium-Step-Up-At` | `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` (valid UTC instant; permitted ONLY when `Aquarium-Auth-Strength: step-up` is also present) |
+| `Aquarium-Passive-Read` | Exact literal `1` (permitted ONLY on `GET`/`HEAD` of class `read`) |
+| `Aquarium-Context` | At most 4,096 raw UTF-8 bytes; 1 to 16 comma-separated I5 refs matching `^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$` (each ≤256 bytes, optional single space after comma) |
+
+- **Advisory semantics, audit logging, and zero-write read precedence:** Absent headers mean an ordinary local caller (CLI, browser Web UI, or direct local caller) and proceed unchanged. On ordinary logged daemon requests, valid present headers are recorded ONLY in the daemon's structured request log (`logs/sorage.log`) under a bounded `clientContext` object beside Sorage's own `requestId`. **Zero-write read precedence:** on zero-write covered HTTP routes (`GET /api/v1/channels`, `GET /api/v1/channels/{channel}`, `GET /api/v1/channels/{channel}/messages`, `GET /api/v1/changes`), `RDR-001` / `SVC-011` / `SVC-013` take precedence over per-request logging: the daemon MUST still validate and refuse contradictory or malformed I2 headers (`422 CONFIG_INVALID` before lookup), and on both healthy zero-write reads (even with valid I2 headers) and their refusals MUST write NOTHING to SQLite, WAL, Vault, or `logs/sorage.log`. I2 headers NEVER grant authorization, NEVER substitute for `as=<project-slug>` or `asUser=true`, NEVER alter idempotency hashes or domain behavior, and NEVER appear in domain events, HTTP responses, or persisted domain records (M14 `EPIC-028` separately governs persistent `context_refs` storage).
+- **Deterministic refusal before effect (`CONFIG_INVALID`, HTTP 422):** The daemon refuses the request before any domain read effect or mutation whenever:
+  1. `Aquarium-Passive-Read: 1` is sent on a `read_with_effect` operation (such as `GET /api/v1/handoffs/{id}/artifact/content`) or on any non-`GET`/`HEAD` method (D9 contradiction 1).
+  2. `Aquarium-Actor: user` contradicts the request's explicit actor parameter—specifically, when `as=<project-slug>` is supplied without `asUser=true` on an actor-scoped route (D9 contradiction 2).
+  3. Any of the 11 `Aquarium-*` headers appears more than once, is empty, contains non-visible-ASCII or control characters, exceeds its byte/regex bound, fails `Aquarium-Step-Up-At` pairing with `Aquarium-Auth-Strength: step-up`, or carries an invalid `Aquarium-Context` ref/count.
+
+### 43.9 Read-only Channel HTTP routes, attachment download override, and change marker
+
+- **Side-effect-free `GET /api/v1/backup/status` (`TASK-179` / `TASK-178`, `SVC-005`):** Because `apps/daemon/src/routes/ops-routes.ts` currently calls `drainAtStart()` (which runs `runStartupMaintenance`) on `GET /api/v1/backup/status`, exposing `backup.status` as a passive pollable `read` requires serving it through a side-effect-free read path that invokes no `drainAtStart`, intent activation, GC, or cache sweep, verified by a pending-work integration test.
+- **Read-only Channel HTTP routes (`TASK-181`, `SVC-011`, amended `CHN-010`):**
+  - `GET /api/v1/channels`: Optional query `state=open|closed|all` (default `all`), `limit=<integer 1..200>` (default `50`), and opaque filter-bound `cursor` (satisfying Interface Set v1 §3.3 for new lists; cursor/filter mismatch or malformed cursor fails `422 CURSOR_INVALID`; unknown, out-of-range, or duplicate query keys fail `422 CHN_INVALID_INPUT`). Uses the covered zero-write read path (`RDR-001` to `RDR-004`, no working-directory Project resolution under `CHN-013`, and suppresses `logs/sorage.log` writes even with valid I2 headers while still refusing invalid/contradictory I2 headers with `422 CONFIG_INVALID` before lookup). Returns `200` `sorage.envelope/v1` with `data: { items: ChannelSummary[], nextCursor: string | null }` preserving CLI/MCP `state` filter parity.
+  - `GET /api/v1/channels/{channel}`: `{channel}` is URL-decoded Channel name or UUID (`CHN-002`). Unknown query keys fail `422 CHN_INVALID_INPUT`. Uses the covered zero-write read path (suppressing `logs/sorage.log` writes even with valid I2 headers). Returns `200` `sorage.envelope/v1` with `data: { channel: ChannelView }` matching `sorage channel show --json`, or `404 CHN_NOT_FOUND`.
+  - `GET /api/v1/channels/{channel}/messages`: Optional query parameters `all=true|false` (default `false`), `after=<non-negative safe integer seq>`, `from=<handle>` (validated against Channel roster; unknown handle fails `404 CHN_PARTICIPANT_NOT_FOUND`), `kind=report|question|relay_request`, `limit=<integer 1..200>` (when omitted, defaults to configured `ui.defaultPageSize`, factory default `50`; matching CLI/MCP `CHN-006` `--after <seq> --limit <n>` as Sorage's normative bounded sequence-continuation contract under `R1-41` and governance section 21). Unknown, malformed, out-of-range, or duplicate query keys fail `422 CHN_INVALID_INPUT`. Uses the covered zero-write read path (suppressing `logs/sorage.log` writes even with valid I2 headers). Returns `200` `sorage.envelope/v1` with `data: { items: MessageView[] }` matching `sorage channel messages --json` (complete untrusted bodies, `bodyPending: true` for unactivated file-backed bodies, no wait, no ack, zero writes).
+  - Unlisted methods on these three paths return `405 METHOD_NOT_ALLOWED` with `Allow: GET`; unlisted `/api/v1/channels/*` write/ack/participant/close paths return `404 NOT_FOUND`.
+- **Artifact attachment download override (`TASK-182`, `SVC-012`):**
+  - `GET /api/v1/handoffs/{id}/artifact/content` accepts optional query parameter `disposition=attachment`.
+  - When `disposition` is omitted, existing behavior is unchanged (`.md` and `.txt` serve `Content-Type: text/plain; charset=utf-8` inline without `Content-Disposition`; all other types serve `application/octet-stream` with `Content-Disposition: attachment; filename="<safeName>"`).
+  - When `disposition=attachment` is supplied, the response ALWAYS sets `Content-Disposition: attachment; filename="<safeName>"` for every type including `.md` and `.txt`, while preserving `Content-Type`, `ETag`, `Accept-Ranges`, `Range` (`206` / `416`), `SEC-018` headers, `admitFirstFetch()`, and `settleFirstFetch()` unchanged.
+  - Any other `disposition` query value (including `disposition=`, `disposition=inline`, or repeated `disposition` keys) fails before opening the Artifact or admitting first fetch with `422 CONFIG_INVALID`.
+- **Zero-write per-domain change marker (`TASK-182`, `SVC-013`):**
+  - `GET /api/v1/changes` executes exclusively over the covered zero-write read path (`RDR-001` to `RDR-004`, enforcing `Host`, authentication, and I2 validation while writing nothing to SQLite, WAL, Vault, or `logs/sorage.log` even when valid I2 headers are supplied) and returns `200` `sorage.envelope/v1`:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "epoch": "<installationId>",
+    "marker": "<sha256-lowercase-hex>",
+    "domains": {
+      "handoffs": "<sha256-lowercase-hex>",
+      "memos": "<sha256-lowercase-hex>",
+      "channels": "<sha256-lowercase-hex>"
+    }
+  },
+  "meta": {
+    "requestId": "<uuid>"
+  }
+}
+```
+
+  - `epoch` is `installationId` (so switching or restoring a different Installation signals resync). Rather than lossy `MAX(timestamp)` aggregates (which can miss tied-timestamp updates or background content materialization), each domain digest is SHA-256 over canonical ordered metadata rows without reading body text or host paths:
+    - `domains.handoffs`: canonical ordered rows from `handoffs` `LEFT JOIN`ed to current `artifacts` and `content_records` (`id`, `row_version`, `updated_at`, `first_fetched_at`, `read_status`, `read_revision`, `revision_read_at`, `processing_status`, `content_records.materialized` ordered by `handoffs.id`, so tombstoned Handoffs with null `current_artifact_id` and their permitted pin/archive updates stay included), ordered `review_notes` rows (`handoff_id`, `purpose`, `active`, `target_revision`, `updated_at` ordered by `handoff_id`), and ordered `deletion_requests` rows (`id`, `handoff_id`, `status`, `requested_at`, `resolved_at` ordered by `id`).
+    - `domains.memos`: canonical ordered rows from `project_memos` joined to `content_records` (`id`, `row_version`, `state`, `updated_at`, `content_records.materialized` ordered by `project_memos.id`).
+    - `domains.channels`: canonical ordered rows from `channels` (`id`, `state`, `closed_at` ordered by `id`), ordered `channel_participants` rows (`channel_id`, `handle`, `role`, `added_at`, `removed_at` ordered by `channel_id, handle`), and ordered `channel_messages` state tuples joined to `content_records` (`channel_id`, `seq`, `handled`, `handled_at`, `content_records.materialized` ordered by `channel_id, seq`).
+  - `marker` is SHA-256 over the canonical concatenation of `(epoch, domains.handoffs, domains.memos, domains.channels)`. Thus every Handoff mutation (including tied-millisecond first-fetch or reading settlement and Artifact activation `materialized: 0 -> 1`), every Memo mutation and materialization, and every Channel mutation (including tied-millisecond acks and `bodyPending: true -> false` materialization) advances its domain digest and top-level `marker`, while repeated reads with no intervening state change return identical `data` (`epoch`, `marker`, and `domains`) independently of each response's fresh `meta.requestId`, with zero writes.
+
+### 43.10 Per-Task contract compatibility and migration classification (`EPIC-026`)
+
+| Task | Contract class | Compatibility classification | Migration impact |
+|---|---|---|---|
+| `TASK-177` | Contract (design-only) | Additive documentation adoption of `ADR-0042`, `SVC-001`–`SVC-014`, six additive requirement amendments (`GEN-005`, `SEC-001`, `SEC-002`, `SEC-017`, `SEC-020`, `CHN-010`), section 43, Gate M12, and `AJ-38`; `intentional no-note` for `CHANGELOG.md` | None (design-only; no runtime, schema, config, Vault, or backup change) |
+| `TASK-178` | Contract | Additive wire/discovery surface (owner-only UDS listener at `<SORAGE_HOME>/run/daemon.sock`, `socketPath` in `run/daemon.json`, transport-bound `client` context with portless `Host: localhost` and `local_only` refusal; loopback listener, API token, and browser sessions unchanged); operational daemon-startup tightening requiring `0700` `run/` before `daemon.lock` (pre-existing `0755` `run/` or >103-byte `SORAGE_HOME` fail closed with `CONFIG_INVALID` and explicit `chmod 0700` / shorter-path recovery; `sorage init` / `ensureRunDir` create `run/` with `0700`) | None (no config key, schema, Vault, or backup change; operators with pre-M12 `0755` `run/` run `chmod 0700 <SORAGE_HOME>/run`) |
+| `TASK-179` | Contract | Additive for `GET /aquarium/v1/describe`, closed-schema `GET /aquarium/v1/operations`, tracked OpenAPI 3.1 contract (with sensitivity extensions), and side-effect-free `GET /api/v1/backup/status` read path; non-breaking input hardening on `POST /api/v1/handoffs/{id}/revise` refusing ambiguous/empty JSON bodies matching 0 or >1 shapes with `422 CONFIG_INVALID` while preserving Memo `422 MEMO_INVALID_INPUT` | None |
+| `TASK-180` | Contract | Additive: static 76-code `errors[]` table in `GET /aquarium/v1/operations` and advisory I2 `Aquarium-*` header logging + `422 CONFIG_INVALID` refusal for D9 contradictions and malformed/duplicate I2 headers; absent-header local callers unchanged | None |
+| `TASK-181` | Contract | Additive: three read-only zero-write Channel HTTP routes (`GET /api/v1/channels` cursor-paged, `GET /api/v1/channels/{channel}`, `GET /api/v1/channels/{channel}/messages`) and `channels.read` capability | None |
+| `TASK-182` | Contract | Additive: optional `?disposition=attachment` query parameter on `GET /api/v1/handoffs/{id}/artifact/content` and zero-write `GET /api/v1/changes` deterministic state-digest marker route (`events[]` updated to `runtime.changes`) | None |
+| `TASK-183` | Standard | Qualification, operations guide, and `v0.1.7` release-note preparation; no contract change | None |

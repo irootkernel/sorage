@@ -41,10 +41,11 @@ Milestone values come from the specification and name the release gate at whose 
 | HPR-001 to HPR-016 | M9 | `TASK-128` to `TASK-134`, `TASK-137`, `TASK-138` | Required AJ-31 to AJ-33; design adoption in TASK-128, storage/backup in TASK-129, core/CLI and legacy writers in TASK-130, HTTP/MCP in TASK-131, Web in TASK-132, independent skill observations in TASK-133 and exact-candidate integrated qualification in TASK-134. TASK-137 preserves reading, processing and recipient-comment behavior during connection reuse; TASK-138 qualifies the integrated candidate against those existing contracts. See the M10 shared-contract amendments and AJ-34 to AJ-37. |
 | GEN-016 to GEN-020 | M8 | `TASK-103` to `TASK-104`, `TASK-136`, `TASK-160` | Required AJ-26; independent frozen-skill decisions and clean installed-resource access. TASK-136 preserves shipped skill-resource links, examples and public tool contracts while relaxing presentation-only assertions. See the M10 shared-contract amendments and AJ-34 to AJ-37. M11 `TASK-160` extends `sot-check` to `skills/` and preserves shipped skill scope. |
 | EXC-001 to EXC-022 | M10 | `TASK-139` to `TASK-146`, `TASK-152`, `TASK-154`, `TASK-158`, `TASK-159`, `TASK-165` | AJ-34 through AJ-37; pre-adoption qualification, focused contract checks and the final integrated gate. M11 adds v17 Exchange FK indexes and `"exchange"` `SchemaSurface` floor `16` (`TASK-152`), eliminates Exchange `planRead` $O(S^2/\text{page})$ re-hashing (`TASK-154`), decouples Exchange claim revocation and decomposes `exchange-command-ports.ts` (`TASK-158`), reduces cold `exchange renew` spawn latency via lazy CLI bootstrap (`TASK-159`), and flattens V5 snapshot export (`TASK-165`). |
+| SVC-001 to SVC-014 | M12 | `TASK-177` to `TASK-183` | `AJ-38` and [Gate M12](testing-and-acceptance.md#913-gate-m12-aquarium-service-profile-and-gul-client-contract-end-of-epic-026); design-only adoption and transport probes in `TASK-177`, UDS `client` listener in `TASK-178`, describe/manifest/OpenAPI 3.1 parity in `TASK-179`, 76-code error table and I2 header intake in `TASK-180`, zero-write Channel read routes in `TASK-181`, `disposition=attachment` and zero-write `/api/v1/changes` marker in `TASK-182`, and Gul-shaped client fixture qualification plus `make test` in `TASK-183`. |
 
 `WEB-016` is the only `Deferred` requirement and therefore the only identifier with no implementing Task; within the MVP, Vault relocation is `sorage vault move --to <path>`, delivered by `TASK-026`.
 
-Acceptance journeys are numbered per milestone: AJ-01 to AJ-10 close the M1 CLI gate, AJ-11 to AJ-13 close the M2 daemon and Web gate, AJ-14 to AJ-16 close the M3 MVP gate, AJ-17 closes the M4 CLI detail-read gate, AJ-18 closes the M5 Web body-compose gate, AJ-19 closes the M6 Project lifecycle gate, AJ-20 to AJ-23 close the M7 Project Memo gate, required AJ-24 to AJ-26 close the shared M8 gate only after both new Epics, and required AJ-27 to AJ-33 close the M9 gate after EPIC-016, EPIC-017, EPIC-018, EPIC-019 and EPIC-020; AJ-34 to AJ-37 close the M10 gate after EPIC-021, as recorded in section 6 of [../roadmap/README.md](../roadmap/README.md).
+Acceptance journeys are numbered per milestone: AJ-01 to AJ-10 close the M1 CLI gate, AJ-11 to AJ-13 close the M2 daemon and Web gate, AJ-14 to AJ-16 close the M3 MVP gate, AJ-17 closes the M4 CLI detail-read gate, AJ-18 closes the M5 Web body-compose gate, AJ-19 closes the M6 Project lifecycle gate, AJ-20 to AJ-23 close the M7 Project Memo gate, required AJ-24 to AJ-26 close the shared M8 gate only after both new Epics, and required AJ-27 to AJ-33 close the M9 gate after EPIC-016, EPIC-017, EPIC-018, EPIC-019 and EPIC-020; AJ-34 to AJ-37 close the M10 gate after EPIC-021, and AJ-38 closes the M12 gate after EPIC-026, as recorded in section 6 of [../roadmap/README.md](../roadmap/README.md).
 
 TASK-096 additionally cites NFR-015 for the M8 checker extension. M8 entries above are requirement-to-test obligations, not executed evidence. The checker recognizes milestones through M14 with dynamic requirement parsing and reports an unsupported milestone value in a requirement or reverse-index row instead of skipping it. TASK-105 adopted the M9 SHR and CHN requirements under [the governance adoption boundary](../governance/README.md#14-m9-registration-and-adoption-boundary) and populated every EPIC-016 Requirements cell and reverse-index row; this adoption is normative design, not delivery evidence, and no AJ-27 or later product task is claimed to have run. TASK-111 adopted SHR-015 and CHN-012 and the CHN-006, CHN-007, CHN-010, and CLI-020 amendments under [the EPIC-017 boundary](../governance/README.md#15-m9-adoption-hardening-registration-boundary) on 2026-10-21 and populated every TASK-111 to TASK-116 citation and the matching reverse index above; this too is design adoption, not delivery evidence, and the EPIC-017 implementation Tasks own their own verification. TASK-121 executed the EPIC-018 adoption on 2026-10-24 under [the registration boundary](../governance/README.md#16-m9-mcp-and-channel-rebuild-registration-boundary): it accepted ADR-0034 after recording both feasibility probes, added the dated ADR-0007, ADR-0030 and ADR-0033 amendments, adopted RDR-001 to RDR-005, MCP-001 to MCP-006 and the rewritten CHN-001 to CHN-014 with the amended RUN-002, RUN-009, NFR-009, CLI-012, SHR-005, SHR-009, SHR-012 and SHR-015 rows, and populated every TASK-121 to TASK-126 citation and the matching reverse index; this too is design adoption, not delivery evidence, and the EPIC-018 implementation Tasks own their own verification.
 
@@ -64,9 +65,9 @@ TASK-139 binds the initial EXC and affected shared rows to EPIC-021 and the M10 
 
 [EPIC-022](../roadmap/README.md#epic-022-m11-non-breaking-defect-fixes-hot-path-performance-and-v17-indexes), [EPIC-023](../roadmap/README.md#epic-023-m11-golden-preserving-internal-architecture-cleanup), [EPIC-024](../roadmap/README.md#epic-024-m11-targeted-contract-modernizations-and-qualification), and [EPIC-025](../roadmap/README.md#epic-025-m11-release-hardening-and-regression-coverage) execute `TASK-147` through `TASK-175` in milestone `M11` under [accepted ADR-0038](../architecture-decision-records/README.md#adr-0038-m11-non-breaking-hardening-v17-index-migration-and-internal-architecture-cleanup), [accepted ADR-0039](../architecture-decision-records/README.md#adr-0039-daemon-http-idempotency-unification-onto-core-sqlite-receipts), [accepted ADR-0040](../architecture-decision-records/README.md#adr-0040-separated-web-ui-assets-with-minimal-build-time-embedding), [accepted ADR-0041](../architecture-decision-records/README.md#adr-0041-m11-release-hardening-and-regression-coverage), and [governance section 20](../governance/README.md#20-m11-architecture-hardening-and-modernization-registration-boundary). `TASK-147` adopted `ADR-0038`, `HND-027`, schema `17 / m11-secondary-indexes-v1`, Gate M11, and pre-work baselines in [M11 qualification](../implementation-tips/m11-qualification.md), and populated every `EPIC-022` and `EPIC-023` (`TASK-147`–`TASK-160`) Requirements cell and reverse-index row below; the [2026-11-24 EPIC-023 execution refinement](../governance/README.md#epic-023-execution-refinement-2026-11-24) redistributed those citations across `TASK-155`–`TASK-160` and the appended `TASK-165`–`TASK-167`; this adoption is design authority rather than implementation evidence, and `TASK-161` adopts `ADR-0039` and adds its own requirement citations. `TASK-162` adopts `ADR-0040` and records requirement citations for `TASK-162` through `TASK-164`. `TASK-168` adopts `ADR-0041` for `EPIC-025` (`TASK-168`–`TASK-175`). The roadmap owns implementation status.
 
-### Aquarium cockpit registration
+### Aquarium cockpit registration and M12 adoption
 
-[TASK-176](../roadmap/README.md#task-176-api-token-gate-for-path-based-revise-imports) cites the existing requirement `API-004`, and its reverse-index row below lists it. [EPIC-026](../roadmap/README.md#epic-026-aquarium-service-profile-and-gul-client-contract), [EPIC-027](../roadmap/README.md#epic-027-web-ui-retirement) and [EPIC-028](../roadmap/README.md#epic-028-aquarium-correlation-references) register `TASK-177` through `TASK-193` in milestones `M12`, `M13` and `M14` under [proposed ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12), [proposed ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13), [proposed ADR-0044](../architecture-decision-records/README.md#adr-0044-aquarium-correlation-references-in-m14) and [governance section 21](../governance/README.md#21-aquarium-cockpit-registration-boundary). Registration adds no normative requirement and no acceptance journey, and it supersedes nothing: every Web requirement keeps its current Tasks until `TASK-184` adopts the retirement. Member Tasks cite `None` until `TASK-177`, `TASK-184` and `TASK-189` adopt their decisions and populate citations and reverse-index rows in their owning design candidates.
+[TASK-176](../roadmap/README.md#task-176-api-token-gate-for-path-based-revise-imports) cites the existing requirement `API-004`, and its reverse-index row below lists it. [EPIC-026](../roadmap/README.md#epic-026-aquarium-service-profile-and-gul-client-contract) (`TASK-177` through `TASK-183`) executes in milestone `M12` under [accepted ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12) and [governance section 21](../governance/README.md#21-aquarium-cockpit-registration-boundary): `TASK-177` recorded Probes A–C, adopted `SVC-001` through `SVC-014`, the six M12 amendments (`GEN-005`, `SEC-001`, `SEC-002`, `SEC-017`, `SEC-020`, `CHN-010`), Gate M12, and `AJ-38`, and populated every `EPIC-026` Requirements cell and reverse-index row below; this adoption is normative design authority rather than implementation evidence. [EPIC-027](../roadmap/README.md#epic-027-web-ui-retirement) and [EPIC-028](../roadmap/README.md#epic-028-aquarium-correlation-references) remain registered in milestones `M13` and `M14` under [proposed ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) and [proposed ADR-0044](../architecture-decision-records/README.md#adr-0044-aquarium-correlation-references-in-m14) with `None` citations until `TASK-184` and `TASK-189` adopt their decisions; every Web requirement stays in force until `TASK-184`.
 
 ## 3. Reverse index
 
@@ -82,7 +83,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `GEN-002` | M1 | `TASK-041`, `TASK-064`, `TASK-077`, `TASK-078` |
 | `GEN-003` | M1 | `TASK-001` |
 | `GEN-004` | M1 | `TASK-041` |
-| `GEN-005` | M2 | `TASK-042` |
+| `GEN-005` | M2 | `TASK-042`, `TASK-177`, `TASK-178` |
 | `GEN-006` | M2 | `TASK-042`, `TASK-051` |
 | `GEN-007` | M1 | `TASK-041` |
 | `GEN-008` | M1 | `TASK-041` |
@@ -147,7 +148,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `RUN-010` | M1 | `TASK-007` |
 | `RUN-011` | M3 | `TASK-059`, `TASK-074`, `TASK-156` |
 | `RUN-012` | M2 | `TASK-043`, `TASK-160`, `TASK-174` |
-| `RUN-013` | M2 | `TASK-044`, `TASK-068`, `TASK-149` |
+| `RUN-013` | M2 | `TASK-044`, `TASK-068`, `TASK-149`, `TASK-178` |
 | `RUN-014` | M1 | `TASK-026`, `TASK-052` |
 | `PRJ-001` | M1 | `TASK-015` |
 | `PRJ-002` | M1 | `TASK-015` |
@@ -208,7 +209,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `HND-009` | M1 | `TASK-029` |
 | `HND-010` | M1 | `TASK-030` |
 | `HND-011` | M1 | `TASK-030` |
-| `HND-012` | M1 | `TASK-030`, `TASK-128`, `TASK-130`, `TASK-149` |
+| `HND-012` | M1 | `TASK-030`, `TASK-128`, `TASK-130`, `TASK-149`, `TASK-182` |
 | `HND-013` | M1 | `TASK-028`, `TASK-158` |
 | `HND-014` | M1 | `TASK-028`, `TASK-033`, `TASK-095`, `TASK-128`, `TASK-130` |
 | `HND-015` | M1 | `TASK-032`, `TASK-095`, `TASK-161` |
@@ -294,7 +295,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `API-008` | M2 | `TASK-046`, `TASK-067`, `TASK-147`, `TASK-148`, `TASK-161` |
 | `API-009` | M2 | `TASK-046`, `TASK-060` |
 | `API-010` | M2 | `TASK-048`, `TASK-060` |
-| `API-011` | M2 | `TASK-046`, `TASK-131` |
+| `API-011` | M2 | `TASK-046`, `TASK-131`, `TASK-180` |
 | `API-012` | M2 | `TASK-046`, `TASK-131`, `TASK-161`, `TASK-163`, `TASK-164` |
 | `API-013` | M5 | `TASK-084`, `TASK-161`, `TASK-170` |
 | `WEB-001` | M2 | `TASK-048`, `TASK-136`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-172` |
@@ -342,8 +343,8 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `BKP-024` | M3 | `TASK-052`, `TASK-054`, `TASK-156`, `TASK-165` |
 | `BKP-025` | M3 | `TASK-057`, `TASK-153`, `TASK-156` |
 | `BKP-026` | M3 | `TASK-056`, `TASK-155` |
-| `SEC-001` | M2 | `TASK-042` |
-| `SEC-002` | M2 | `TASK-043`, `TASK-068` |
+| `SEC-001` | M2 | `TASK-042`, `TASK-177`, `TASK-178` |
+| `SEC-002` | M2 | `TASK-043`, `TASK-068`, `TASK-177`, `TASK-178` |
 | `SEC-003` | M2 | `TASK-043` |
 | `SEC-004` | M1 | `TASK-013`, `TASK-018`, `TASK-057`, `TASK-060`, `TASK-071`, `TASK-156` |
 | `SEC-005` | M1 | `TASK-013`, `TASK-018`, `TASK-057`, `TASK-060`, `TASK-071` |
@@ -351,21 +352,21 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `SEC-007` | M1 | `TASK-023`, `TASK-060` |
 | `SEC-008` | M1 | `TASK-006`, `TASK-028`, `TASK-061`, `TASK-137`, `TASK-156`, `TASK-157` |
 | `SEC-009` | M1 | `TASK-024`, `TASK-035`, `TASK-061`, `TASK-137`, `TASK-157` |
-| `SEC-010` | M1 | `TASK-007`, `TASK-060` |
+| `SEC-010` | M1 | `TASK-007`, `TASK-060`, `TASK-180` |
 | `SEC-011` | M1 | `TASK-007`, `TASK-052`, `TASK-060` |
 | `SEC-012` | M1 | `TASK-027`, `TASK-028`, `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-110`, `TASK-123`, `TASK-137` |
 | `SEC-013` | M1 | `TASK-028`, `TASK-041`, `TASK-060` |
 | `SEC-014` | M1 | `TASK-025`, `TASK-052`, `TASK-153` |
-| `SEC-015` | M2 | `TASK-044`, `TASK-061` |
+| `SEC-015` | M2 | `TASK-044`, `TASK-061`, `TASK-178` |
 | `SEC-016` | M1 | `TASK-006`, `TASK-011`, `TASK-061`, `TASK-063` |
-| `SEC-017` | M2 | `TASK-042`, `TASK-060`, `TASK-071` |
+| `SEC-017` | M2 | `TASK-042`, `TASK-060`, `TASK-071`, `TASK-177`, `TASK-178` |
 | `SEC-018` | M2 | `TASK-042`, `TASK-060`, `TASK-162` |
 | `SEC-019` | M2 | `TASK-043`, `TASK-060`, `TASK-153`, `TASK-162` |
-| `SEC-020` | M2 | `TASK-043`, `TASK-060`, `TASK-070`, `TASK-153` |
+| `SEC-020` | M2 | `TASK-043`, `TASK-060`, `TASK-070`, `TASK-153`, `TASK-177`, `TASK-178` |
 | `SEC-021` | M1 | `TASK-028`, `TASK-040`, `TASK-060` |
 | `NFR-001` | M1 | `TASK-001`, `TASK-136`, `TASK-138`, `TASK-155`, `TASK-162` |
 | `NFR-002` | M1 | `TASK-002`, `TASK-136`, `TASK-155`, `TASK-156`, `TASK-157`, `TASK-158`, `TASK-166` |
-| `NFR-003` | M1 | `TASK-004`, `TASK-005`, `TASK-051`, `TASK-065`, `TASK-073`, `TASK-075`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-148`, `TASK-168`, `TASK-174` |
+| `NFR-003` | M1 | `TASK-004`, `TASK-005`, `TASK-051`, `TASK-065`, `TASK-073`, `TASK-075`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-148`, `TASK-168`, `TASK-174`, `TASK-179` |
 | `NFR-004` | M3 | `TASK-062`, `TASK-147`, `TASK-152`, `TASK-154`, `TASK-163` |
 | `NFR-005` | M1 | `TASK-022`, `TASK-047`, `TASK-084`, `TASK-148`, `TASK-153`, `TASK-154`, `TASK-161`, `TASK-163`, `TASK-170` |
 | `NFR-006` | M1 | `TASK-004`, `TASK-030`, `TASK-062`, `TASK-155` |
@@ -377,8 +378,8 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `NFR-012` | M1 | `TASK-001`, `TASK-041`, `TASK-064`, `TASK-073`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-172`, `TASK-175` |
 | `NFR-013` | M1 | `TASK-001`, `TASK-041`, `TASK-064`, `TASK-077`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-162`, `TASK-172` |
 | `NFR-014` | M1 | `TASK-002`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-155`, `TASK-156`, `TASK-158`, `TASK-166`, `TASK-167`, `TASK-162` |
-| `NFR-015` | M1 | `TASK-008`, `TASK-065`, `TASK-076`, `TASK-080`, `TASK-083`, `TASK-085`, `TASK-096`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-147`, `TASK-160`, `TASK-166`, `TASK-161`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-168`, `TASK-175` |
-| `NFR-016` | M1 | `TASK-001`, `TASK-002`, `TASK-003`, `TASK-074`, `TASK-076`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-155`, `TASK-167`, `TASK-162`, `TASK-163`, `TASK-168`, `TASK-172`, `TASK-175` |
+| `NFR-015` | M1 | `TASK-008`, `TASK-065`, `TASK-076`, `TASK-080`, `TASK-083`, `TASK-085`, `TASK-096`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-147`, `TASK-160`, `TASK-166`, `TASK-161`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-168`, `TASK-175`, `TASK-177`, `TASK-183` |
+| `NFR-016` | M1 | `TASK-001`, `TASK-002`, `TASK-003`, `TASK-074`, `TASK-076`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-155`, `TASK-167`, `TASK-162`, `TASK-163`, `TASK-168`, `TASK-172`, `TASK-175`, `TASK-183` |
 | `NFR-017` | M1 | `TASK-001`, `TASK-064`, `TASK-135`, `TASK-138`, `TASK-162` |
 | `MEM-001` | M7 | `TASK-087`, `TASK-094` |
 | `MEM-002` | M7 | `TASK-089`, `TASK-090`, `TASK-094` |
@@ -442,13 +443,13 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `CHN-007` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-111`, `TASK-113`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-008` | M9 | `TASK-105`, `TASK-109`, `TASK-117`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-009` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126` |
-| `CHN-010` | M9 | `TASK-105`, `TASK-109`, `TASK-111`, `TASK-115`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126` |
-| `CHN-011` | M9 | `TASK-105`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126` |
+| `CHN-010` | M9 | `TASK-105`, `TASK-109`, `TASK-111`, `TASK-115`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-177`, `TASK-181` |
+| `CHN-011` | M9 | `TASK-105`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-181` |
 | `CHN-012` | M9 | `TASK-111`, `TASK-113`, `TASK-114`, `TASK-115`, `TASK-116`, `TASK-117`, `TASK-118`, `TASK-121`, `TASK-123`, `TASK-126` |
-| `CHN-013` | M9 | `TASK-121`, `TASK-123`, `TASK-126` |
+| `CHN-013` | M9 | `TASK-121`, `TASK-123`, `TASK-126`, `TASK-181` |
 | `CHN-014` | M9 | `TASK-121`, `TASK-123`, `TASK-126` |
-| `RDR-001` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-128`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138`, `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-151`, `TASK-159` |
-| `RDR-002` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-134`, `TASK-137`, `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-151` |
+| `RDR-001` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-128`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138`, `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-151`, `TASK-159`, `TASK-181`, `TASK-182` |
+| `RDR-002` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-134`, `TASK-137`, `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-151`, `TASK-181`, `TASK-182` |
 | `RDR-003` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-134` |
 | `RDR-004` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-134` |
 | `RDR-005` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-128`, `TASK-134`, `TASK-137`, `TASK-138` |
@@ -459,7 +460,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `MCP-005` | M9 | `TASK-121`, `TASK-124`, `TASK-125`, `TASK-126`, `TASK-131`, `TASK-133`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-160` |
 | `MCP-006` | M9 | `TASK-121`, `TASK-124`, `TASK-126`, `TASK-131`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-160` |
 | `HPR-001` | M9 | `TASK-128`, `TASK-129`, `TASK-130`, `TASK-132`, `TASK-134` |
-| `HPR-002` | M9 | `TASK-128`, `TASK-130`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138` |
+| `HPR-002` | M9 | `TASK-128`, `TASK-130`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138`, `TASK-182` |
 | `HPR-003` | M9 | `TASK-128`, `TASK-129`, `TASK-130`, `TASK-132`, `TASK-134` |
 | `HPR-004` | M9 | `TASK-128`, `TASK-130`, `TASK-132`, `TASK-134` |
 | `HPR-005` | M9 | `TASK-128`, `TASK-130`, `TASK-131`, `TASK-132`, `TASK-134` |
@@ -496,6 +497,20 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `EXC-020` | M10 | `TASK-139`, `TASK-143`, `TASK-146` |
 | `EXC-021` | M10 | `TASK-139`, `TASK-144`, `TASK-146` |
 | `EXC-022` | M10 | `TASK-139`, `TASK-145`, `TASK-146` |
+| `SVC-001` | M12 | `TASK-177`, `TASK-179`, `TASK-183` |
+| `SVC-002` | M12 | `TASK-177`, `TASK-178`, `TASK-183` |
+| `SVC-003` | M12 | `TASK-177`, `TASK-178`, `TASK-183` |
+| `SVC-004` | M12 | `TASK-177`, `TASK-179`, `TASK-183` |
+| `SVC-005` | M12 | `TASK-177`, `TASK-179`, `TASK-183` |
+| `SVC-006` | M12 | `TASK-177`, `TASK-179`, `TASK-183` |
+| `SVC-007` | M12 | `TASK-177`, `TASK-179`, `TASK-183` |
+| `SVC-008` | M12 | `TASK-177`, `TASK-180`, `TASK-183` |
+| `SVC-009` | M12 | `TASK-177`, `TASK-180`, `TASK-183` |
+| `SVC-010` | M12 | `TASK-177`, `TASK-180`, `TASK-183` |
+| `SVC-011` | M12 | `TASK-177`, `TASK-181`, `TASK-183` |
+| `SVC-012` | M12 | `TASK-177`, `TASK-182`, `TASK-183` |
+| `SVC-013` | M12 | `TASK-177`, `TASK-182`, `TASK-183` |
+| `SVC-014` | M12 | `TASK-177`, `TASK-183` |
 
 ## 4. Task review requirement
 
