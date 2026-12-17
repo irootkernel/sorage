@@ -4,6 +4,24 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ## v0.1.7 - Unreleased
 
+This additive Milestone M12 release introduces the Aquarium service profile and Gul client contract (`ADR-0042`) with no database schema, Vault, configuration, or backup migration; existing CLI, loopback API-token, browser-session, bundled Web UI, and MCP workflows remain unchanged.
+
+### Added
+
+- Add an owner-only Unix domain socket listener at `<SORAGE_HOME>/run/daemon.sock` (`0700` `run/`, `0600` socket, macOS 103-byte `sun_path` enforcement, stale-socket recovery, dual-listener graceful drain, and `socketPath` published in `run/daemon.json`) serving the bearer-free, transport-bound `client` context under a strict portless `Host: localhost` gate (`421 HOST_NOT_ALLOWED`) while refusing all `local_only` operations with `403 FORBIDDEN_ACTOR` before effect (`SVC-002`, `SVC-003`).
+- Add `GET /aquarium/v1/describe` (`aquarium.describe/v1`, `peer_check: "path-permissions"`, `capabilities: ["handoffs", "memos", "channels.read"]`, `events` polling via `runtime.changes` / `data.marker`) and closed-schema `GET /aquarium/v1/operations` (`aquarium.operation-manifest/v1` with 39 approved `remote: true` entries, distinct multi-shape operation entries, and the static 76-code `errors[]` table marking only `ARTIFACT_MATERIALIZING`, `SERVICE_PAUSED`, `BACKUP_IN_PROGRESS`, and `STORAGE_INSPECTION_UNAVAILABLE` `retryable: true` while `CONTENT_MATERIALIZING` is `action_class: "reconcile"`, `retryable: false`), backed by the generated, repository-tracked OpenAPI 3.1 contract (`docs/specs/schemas/openapi-v1.json`) with `x-aquarium-sensitivity` classifications, SHA-256 digest pinning, and read-only drift verification (`SVC-001`, `SVC-004`–`SVC-008`).
+- Add bounded validation and structured `clientContext` audit logging beside `requestId` in `logs/sorage.log` for all 11 advisory I2 `Aquarium-*` headers (with `SEC-010` secret scrubbing, zero leakage into responses, events, or domain records, zero-write log suppression on covered read routes, and `422 CONFIG_INVALID` refusal before effect for D9 contradictions and malformed or duplicate headers) (`SVC-009`, `SVC-010`).
+- Add three zero-write read-only Channel HTTP routes (`GET /api/v1/channels` with filter-bound cursor paging, `GET /api/v1/channels/{channel}`, and `GET /api/v1/channels/{channel}/messages` with CLI/MCP filter and `ui.defaultPageSize` parity, returning `405 METHOD_NOT_ALLOWED` for unlisted methods and `404 NOT_FOUND` for unlisted Channel write/ack paths) (`SVC-011`, amended `CHN-010`).
+- Add optional `?disposition=attachment` on `GET /api/v1/handoffs/{id}/artifact/content` to deliver attachment download headers for all MIME types including `.md` and `.txt` while preserving `Content-Type`, `ETag`, `Range`/`If-Range`, and `first-fetch`/`read-receipt` settlement, and add the zero-write per-domain change marker `GET /api/v1/changes` (`epoch`, `marker`, `domains.{handoffs,memos,channels}`) (`SVC-012`, `SVC-013`).
+- Add [M12 operations guidance](docs/ops/README.md#m12-aquarium-service-profile-and-unix-socket-client) for the Unix socket, discovery pinning, `client` boundary, I2 headers, Channel reads, attachment downloads, and change marker, and qualify the compiled binary through the `AJ-38` Gul-shaped UDS E2E suite (`SVC-014`).
+
+### Changed
+
+- Serve `GET /api/v1/backup/status` through a side-effect-free read path (omitting `drainAtStart` and cache sweeps) so passive polling writes nothing.
+- Create `<SORAGE_HOME>/run` with mode `0700` during `sorage init` and validate `0700` ownership before acquiring `run/daemon.lock` at daemon startup; pre-M12 homes with `0755` `run/` directories fail closed with `CONFIG_INVALID` and explicit `chmod 0700 <SORAGE_HOME>/run` recovery guidance.
+- Record Item 14 Option A disposition: Handoff compose and file upload (`WEB-007`, `WEB-008`, `WEB-019`) remain available in the bundled Web UI on loopback browser sessions throughout `EPIC-026`, retire alongside the bundled Web UI in `EPIC-027` without being ported to Gul (`handoff.upload` and `handoff.revise.upload`, alongside `diagnostics.get`, remain `local_only` / `remote: false`), and remain available for CLI, MCP, and agent authoring through `sorage send` / `sorage revise` and MCP `handoff_send` / `handoff_revise`.
+- Refuse empty or ambiguous `application/json` bodies matching zero or multiple declared request shapes on `POST /api/v1/handoffs/{id}/revise` with `422 CONFIG_INVALID` before effect while preserving Memo `422 MEMO_INVALID_INPUT` validation (`SVC-006`).
+
 ### Fixed
 
 - Gate the JSON `path` request shape and `allowExternalSource` override of `POST /api/v1/handoffs/{handoffId}/revise` to the Installation API token, returning `403 FORBIDDEN_ACTOR` before reading any source file for non-CLI callers while keeping multipart and no-change revisions available to browser sessions (`API-004`).
