@@ -23,7 +23,7 @@ Delivery is sequential with exactly one review overlap, and the rules below are 
 
 This section is the only place in the repository where delivery status pointers live; a second location is a governance defect rather than redundancy.
 
-- **Active Epic:** `EPIC-026`
+- **Active Epic:** None
 - **Active Task:** None
 - **In Review Task:** None
 - **Next eligible Task:** None
@@ -125,7 +125,7 @@ The journeys are defined in [../specs/testing-and-acceptance.md](../specs/testin
 | `EPIC-023` | M11 golden-preserving internal architecture cleanup | M11 | Completed | `TASK-155` to `TASK-160`, `TASK-165` to `TASK-167` |
 | `EPIC-024` | M11 targeted contract modernizations and qualification | M11 | Completed | `TASK-161` to `TASK-164` |
 | `EPIC-025` | M11 release hardening and regression coverage | M11 | Completed | `TASK-168` to `TASK-175` |
-| `EPIC-026` | Aquarium service profile and Gul client contract | M12 | In Progress | `TASK-177` to `TASK-183` |
+| `EPIC-026` | Aquarium service profile and Gul client contract | M12 | Completed | `TASK-177` to `TASK-183` |
 | `EPIC-027` | Web UI retirement | M13 | Planned | `TASK-184` to `TASK-188` |
 | `EPIC-028` | Aquarium correlation references | M14 | Planned | `TASK-189` to `TASK-193` |
 
@@ -754,9 +754,10 @@ The reviewed `error-renderings.json` diff changes only the common `INTERNAL_ERRO
 
 ## EPIC-026: Aquarium service profile and Gul client contract
 
-- **Status:** In Progress
+- **Status:** Completed
 - **Milestone:** M12
 - **Objective:** Let Gul reach the daemon as a declared local client: a Unix-socket transport with a `client` context, a describe document and operation manifest, a generated OpenAPI contract for `/api/v1`, a per-code error table, advisory client-context intake, Channel read routes, attachment downloads and a change marker. Every addition leaves the CLI, the API token, browser sessions and the bundled Web UI working as they do today.
+- **Validation record (assembled EPIC-026 validation, 2026-12-17):** all seven member Tasks (`TASK-177` through `TASK-183`) landed linearly on local `main` (`f6a7af4..0b618df`, seven commits) and passed independent three-way Assembled Validation (`ee`, `val-1`, `val-2`) with zero blocking defects. Full `make test` (Gaori run `20261217T004218`, 3,412 tests: 1,260 unit, 1,737 integration, 162 contract, 252 E2E including `AJ-38`, 1 release smoke; 0 failures), `bun run check:sot`, `bun run build:openapi -- --check`, and clean-HEAD isolated `make package` at `0b618df8` (`sorage-v0.1.6-darwin-arm64`, signed SHA-256 `1ee60019e3ecc781985eec30134c861ffb74d916eeed920fba0f1888dc86c2e1`, `shasum -c` and `codesign --verify --strict` passed) all succeeded. Published contract pins: `uds` (`<SORAGE_HOME>/run/daemon.sock`, `peer_check: "path-permissions"`), `docs/specs/schemas/openapi-v1.json` (`sha256:3e2aa9ae68f786d6859cb24ce8ea0a64914e5029e5bb82b0696ce6f8f7ff5c3e`), and raw `GET /aquarium/v1/operations` (`sha256:81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922`; 74 operations, 39 `remote: true`, 76 `errors[]`). Recorded host limit: `crossUidConnectTested: false` on a single-account macOS machine. `v0.1.7` remains `Unreleased` with `SORAGE_VERSION` unchanged (`0.1.6`); nothing was pushed, tagged, installed, or published.
 - **Detailed SOT:** [Aquarium cockpit dossier](../todo/aquarium-cockpit-dossier.md).
 - **Design basis:** Master's 2026-11-29 Aquarium cockpit decisions, Master's 2026-12-16 Item 14 Option A disposition, and [accepted ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12) (adopted by `TASK-177` after Probes A–C on macOS and pinned Bun `1.4.2`).
 - **Prerequisite:** `EPIC-025` is Completed. Registration starts no Task and consumes no active slot.
