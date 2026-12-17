@@ -2,15 +2,18 @@ import { createNodeBackupCommandPorts } from "@sorage/adapters/src/backup-comman
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import { schemaAdmissionOf } from "@sorage/adapters/src/daemon-command-ports";
 import { createNodeDoctorPorts } from "@sorage/adapters/src/doctor";
-import { openCoveredReadStorage } from "@sorage/adapters/src/read-storage";
+import { openCoveredReadStorage, readCoveredDomainChanges } from "@sorage/adapters/src/read-storage";
 import { createNodeVaultCommandPorts } from "@sorage/adapters/src/vault-command-ports";
 import {
+  type AppError,
   appError,
   backupStatus,
   backupVerify,
   configureBackup,
+  err,
   moveVault,
   ok,
+  type Result,
   runBackupCommandAsync,
   runDoctor,
   validateConfigurationFile,
@@ -22,10 +25,59 @@ import { readJsonBody, respond, respondError } from "../http-kit";
 import { catalogRouteFlags, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
 
+function rawQueryStringOf(input: string | URL): string {
+  const raw = typeof input === "string" ? input : input.search;
+  const queryIndex = raw.indexOf("?");
+  if (queryIndex === -1) return "";
+  const hashIndex = raw.indexOf("#", queryIndex + 1);
+  return hashIndex === -1 ? raw.slice(queryIndex + 1) : raw.slice(queryIndex + 1, hashIndex);
+}
+
+/**
+ * Strict query validator for `GET /api/v1/changes` (SVC-013, §43.9):
+ * accepts no query parameters and refuses any supplied query parameter or
+ * malformed percent-encoding / invalid UTF-8 with `422 CONFIG_INVALID` before
+ * opening storage.
+ */
+export function parseChangesQuery(input: string | URL): Result<void, AppError> {
+  const rawQuery = rawQueryStringOf(input);
+  if (rawQuery === "") return ok(undefined);
+  for (const pair of rawQuery.split("&")) {
+    if (pair === "") continue;
+    const eq = pair.indexOf("=");
+    const rawKey = eq === -1 ? pair : pair.slice(0, eq);
+    try {
+      const name = decodeURIComponent(rawKey.replaceAll("+", " "));
+      return err(
+        appError("CONFIG_INVALID", "GET /api/v1/changes accepts no query parameters", {
+          parameter: name,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof URIError) {
+        return err(appError("CONFIG_INVALID", "Query string contains malformed percent-encoding or invalid UTF-8"));
+      }
+      throw error;
+    }
+  }
+  return ok(undefined);
+}
+
 export function createOpsRoutes(): RouteEntryInternal[] {
   const routes: RouteEntryInternal[] = [];
   const add = (entry: Omit<RouteEntryInternal, "method"> & { method: HttpMethod }) =>
     routes.push({ ...catalogRouteFlags(entry.method, entry.pattern), ...entry });
+
+  // ---- Per-domain change marker (SVC-013, §43.9; zero-write) ----------------
+  add({
+    method: "GET",
+    pattern: "/api/v1/changes",
+    handler: (request, response, context) => {
+      const query = parseChangesQuery(request.url ?? "/");
+      if (!query.ok) return void respondError(response, context, query.error);
+      return void respond(response, context, readCoveredDomainChanges());
+    },
+  });
 
   // ---- Vault and configuration validation (section 18.2) --------------------
   add({

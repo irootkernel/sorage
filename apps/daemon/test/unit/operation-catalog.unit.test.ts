@@ -152,6 +152,7 @@ describe("catalogRouteFlags and build-openapi --check drift gate", () => {
         zeroWrite: true,
       });
       for (const [path, operationId] of [
+        ["/api/v1/changes", "runtime.changes"],
         ["/api/v1/channels", "channel.list"],
         ["/api/v1/channels/{channel}", "channel.get"],
         ["/api/v1/channels/{channel}/messages", "channel.messages"],

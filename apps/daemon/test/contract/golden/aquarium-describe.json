@@ -8,7 +8,7 @@
     {
       "base": "/api/v1",
       "contract": "openapi-3.1",
-      "digest": "sha256:e704d49c5dee3defa3c996f2d9539dfbe7b6714278fb3d7531bdd5c4d4a44a97",
+      "digest": "sha256:3e2aa9ae68f786d6859cb24ce8ea0a64914e5029e5bb82b0696ce6f8f7ff5c3e",
       "envelope": "sorage.envelope/v1"
     }
   ],
@@ -17,8 +17,8 @@
     {
       "mode": "poll",
       "scope": "tool",
-      "operation": "handoff.list",
-      "marker": "updatedSince"
+      "operation": "runtime.changes",
+      "marker": "data.marker"
     }
   ],
   "required_headers": [],

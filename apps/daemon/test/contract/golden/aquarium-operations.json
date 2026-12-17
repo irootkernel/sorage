@@ -40,6 +40,15 @@
       "response": "json"
     },
     {
+      "id": "runtime.changes",
+      "method": "GET",
+      "path": "/changes",
+      "class": "read",
+      "remote": true,
+      "body": "none",
+      "response": "json"
+    },
+    {
       "id": "runtime.reload",
       "method": "POST",
       "path": "/runtime/reload",

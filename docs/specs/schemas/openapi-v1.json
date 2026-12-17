@@ -299,6 +299,55 @@
         }
       }
     },
+    "/changes": {
+      "get": {
+        "operationId": "runtime.changes",
+        "summary": "Read deterministic zero-write per-domain change markers for polling clients.",
+        "tags": [
+          "Runtime"
+        ],
+        "responses": {
+          "200": {
+            "description": "Deterministic zero-write per-domain change markers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "x-aquarium-sensitivity": "remote_safe"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RuntimeChangesData"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/EnvelopeMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Sorage error envelope (`sorage.envelope/v1`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runtime/reload": {
       "post": {
         "operationId": "runtime.reload",
@@ -2274,6 +2323,18 @@
             "description": "Assert the local User actor context (mirrors CLI --as-user).",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "disposition",
+            "in": "query",
+            "required": false,
+            "description": "Optional attachment download override (`attachment` forces Content-Disposition: attachment for every file type including .md and .txt; any other value fails with 422 CONFIG_INVALID).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "attachment"
+              ]
             }
           },
           {
@@ -5566,6 +5627,54 @@
             "type": "array",
             "items": {
               "type": "string"
+            },
+            "x-aquarium-sensitivity": "remote_safe"
+          }
+        }
+      },
+      "RuntimeChangesData": {
+        "type": "object",
+        "required": [
+          "epoch",
+          "marker",
+          "domains"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "format": "uuid",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "marker": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "domains": {
+            "type": "object",
+            "required": [
+              "handoffs",
+              "memos",
+              "channels"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "handoffs": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "x-aquarium-sensitivity": "remote_safe"
+              },
+              "memos": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "x-aquarium-sensitivity": "remote_safe"
+              },
+              "channels": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "x-aquarium-sensitivity": "remote_safe"
+              }
             },
             "x-aquarium-sensitivity": "remote_safe"
           }

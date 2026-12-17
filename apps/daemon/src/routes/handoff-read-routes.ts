@@ -1,15 +1,19 @@
 import { createNodeVaultCommandPorts } from "@sorage/adapters/src/vault-command-ports";
 import {
+  type AppError,
   type ArtifactReadHandle,
   appError,
+  err,
   getHandoff,
   listInbox,
   listOutbox,
+  ok,
   prepareHandoffFetch,
   readHandoffTimeline,
   readReviewNote,
+  type Result,
 } from "@sorage/core";
-import { respond, respondError, SECURITY_HEADERS } from "../http-kit";
+import { rawHeaderValues, respond, respondError, SECURITY_HEADERS } from "../http-kit";
 import type { RouteContext } from "./context";
 import { catalogRouteFlags, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
@@ -112,6 +116,11 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
     method: "GET",
     pattern: "/api/v1/handoffs/{id}/artifact/content",
     handler: async (request, response, context) => {
+      // Validate raw ?disposition query parameter before actor/storage/Vault
+      // lookup, drainAtStart, opening Artifact bytes, or settling reads
+      // (SVC-012, §43.9). Host (421), Auth (401), and I2 (422) already ran in server.ts.
+      const disposition = parseArtifactContentDisposition(request.url ?? "/");
+      if (!disposition.ok) return void respondError(response, context, disposition.error);
       const actor = contextActor(context);
       if (!actor.ok) return void respondError(response, context, actor.error);
       // The daemon runs the RUN-002 drain obligation before serving bytes, so a
@@ -137,25 +146,39 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
         // (VLT-020, section 11.3).
         handle = prepared.value.body;
         const size = handle.sizeBytes;
+        const etag = `"${prepared.value.artifact.sha256}"`;
+        const originalName = prepared.value.artifact.originalName;
+        // Precompute the basename-only printable-ASCII Content-Disposition filename
+        // before admission or any header write so setHeader can never throw
+        // ERR_INVALID_CHAR or leak directory segments (B1, SVC-012, §43.9).
+        const safeFilename = headerSafeFilename(originalName);
         // Both admitted content and 416 retain the representation headers.
         // Delay setting them on other paths so settlement errors remain JSON.
         const setContentHeaders = (): void => {
-          const etag = `"${prepared.value.artifact.sha256}"`;
           for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
           response.setHeader("X-Request-Id", context.requestId);
           response.setHeader("ETag", etag);
           response.setHeader("Accept-Ranges", "bytes");
           // Section 11.2: .md and .txt serve as inline UTF-8 text for preview; every
           // other extension serves as an octet-stream attachment under its original name.
-          const originalName = prepared.value.artifact.originalName;
+          // Section 43.9 (SVC-012): ?disposition=attachment forces attachment download
+          // for every extension while preserving Content-Type and all other headers.
           if (/\.(md|txt)$/i.test(originalName)) {
             response.setHeader("Content-Type", "text/plain; charset=utf-8");
+            if (disposition.value === "attachment") {
+              response.setHeader("Content-Disposition", `attachment; filename="${safeFilename}"`);
+            }
           } else {
             response.setHeader("Content-Type", "application/octet-stream");
-            response.setHeader("Content-Disposition", `attachment; filename="${headerSafeFilename(originalName)}"`);
+            response.setHeader("Content-Disposition", `attachment; filename="${safeFilename}"`);
           }
         };
-        const range = request.headers.range;
+        // Honor RFC 9110 §13.1.5 If-Range: only evaluate Range when If-Range is
+        // absent or matches the current strong ETag; otherwise ignore Range and
+        // serve the complete 200 OK representation (B3, §43.3).
+        const range = ifRangeMatchesEtag(rawHeaderValues(request, "if-range"), etag)
+          ? request.headers.range
+          : undefined;
         const match = range !== undefined ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
         let start = 0;
         let end = size - 1;
@@ -397,7 +420,114 @@ export async function streamArtifactBody(
 
 /** Rejects a missing or non-numeric expectation honestly instead of letting NaN silently fail every comparison. */
 
-/** Keeps an original name safe to quote inside a Content-Disposition filename. */
-function headerSafeFilename(name: string): string {
-  return name.replace(/[\\"\r\n]/g, "_");
+/**
+ * Produces a basename-only, printable-ASCII filename safe to quote inside an
+ * HTTP `Content-Disposition: attachment; filename="..."` header (SVC-012, §43.9):
+ * - Strips any POSIX (`/`) or Windows (`\`) directory prefix so path segments
+ *   never leak into the `remote_safe` header.
+ * - Replaces control bytes (`< 0x20`, `0x7F`), non-ASCII (`> 0x7E`), `"`, and `\`
+ *   with `_` so `response.setHeader(...)` never throws `ERR_INVALID_CHAR`.
+ * - Trims outer spaces and falls back to `"artifact"` when empty or dot-only.
+ */
+export function headerSafeFilename(name: string): string {
+  const lastSeparator = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
+  const base = lastSeparator === -1 ? name : name.slice(lastSeparator + 1);
+  let safe = "";
+  for (const ch of base) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code > 0x7e || ch === '"' || ch === "\\") {
+      safe += "_";
+    } else {
+      safe += ch;
+    }
+  }
+  const trimmed = safe.trim();
+  if (trimmed === "" || trimmed === "." || trimmed === "..") {
+    return "artifact";
+  }
+  return trimmed;
+}
+
+/**
+ * Evaluates RFC 9110 §13.1.5 `If-Range` against the current strong Artifact ETag.
+ * Absent `If-Range` permits `Range` processing; when present, `Range` is honored
+ * only on a single exact strong entity-tag match (weak `W/...`, stale ETags,
+ * HTTP-dates, or duplicate headers fail `If-Range` and fall back to full `200 OK`).
+ */
+export function ifRangeMatchesEtag(rawValues: readonly string[], etag: string): boolean {
+  if (rawValues.length === 0) return true;
+  if (rawValues.length > 1) return false;
+  const value = (rawValues[0] ?? "").trim();
+  if (value.startsWith("W/")) return false;
+  return value === etag;
+}
+
+export type ArtifactContentDisposition = "attachment" | undefined;
+
+function rawQueryStringOf(input: string | URL): string {
+  const raw = typeof input === "string" ? input : input.search;
+  const queryIndex = raw.indexOf("?");
+  if (queryIndex === -1) return "";
+  const hashIndex = raw.indexOf("#", queryIndex + 1);
+  return hashIndex === -1 ? raw.slice(queryIndex + 1) : raw.slice(queryIndex + 1, hashIndex);
+}
+
+function strictDecodeQueryToken(raw: string): Result<string, AppError> {
+  const withSpaces = raw.replaceAll("+", " ");
+  try {
+    return ok(decodeURIComponent(withSpaces));
+  } catch (error) {
+    if (error instanceof URIError) {
+      return err(
+        appError("CONFIG_INVALID", "Query string contains malformed percent-encoding or invalid UTF-8", {
+          parameter: "disposition",
+        }),
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Strictly validates the optional `disposition` query parameter on
+ * `GET /api/v1/handoffs/{id}/artifact/content` (SVC-012, §43.9):
+ * - Omitted `disposition` returns `ok(undefined)` (preserving default behavior).
+ * - Exact lowercase `disposition=attachment` (appearing at most once) returns `ok("attachment")`.
+ * - Any other value (empty, `inline`, uppercase/whitespace, duplicate, missing `=`,
+ *   or malformed percent-encoding / invalid UTF-8) fails with `422 CONFIG_INVALID`.
+ */
+export function parseArtifactContentDisposition(input: string | URL): Result<ArtifactContentDisposition, AppError> {
+  const rawQuery = rawQueryStringOf(input);
+  if (rawQuery === "") return ok(undefined);
+  let seen = false;
+  let disposition: ArtifactContentDisposition;
+  for (const pair of rawQuery.split("&")) {
+    if (pair === "") continue;
+    const eq = pair.indexOf("=");
+    const hasEquals = eq !== -1;
+    const rawKey = hasEquals ? pair.slice(0, eq) : pair;
+    const rawValue = hasEquals ? pair.slice(eq + 1) : "";
+    const decodedKey = strictDecodeQueryToken(rawKey);
+    if (!decodedKey.ok) return decodedKey;
+    if (decodedKey.value !== "disposition") continue;
+    if (seen) {
+      return err(
+        appError("CONFIG_INVALID", "Duplicate query parameter: disposition", {
+          parameter: "disposition",
+        }),
+      );
+    }
+    seen = true;
+    const decodedValue = strictDecodeQueryToken(rawValue);
+    if (!decodedValue.ok) return decodedValue;
+    if (!hasEquals || decodedValue.value !== "attachment") {
+      return err(
+        appError("CONFIG_INVALID", "The disposition query parameter accepts only 'attachment'", {
+          parameter: "disposition",
+        }),
+      );
+    }
+    disposition = "attachment";
+  }
+  return ok(disposition);
 }

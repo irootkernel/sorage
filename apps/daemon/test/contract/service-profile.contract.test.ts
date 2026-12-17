@@ -40,11 +40,10 @@ const operationsGoldenPath = fileURLToPath(new URL("./golden/aquarium-operations
 
 /**
  * Independent normative oracle copied verbatim from interfaces-and-operations.md §43.3
- * for TASK-181 (38 approved remote operations: TASK-179 35 + 3 read-only Channel routes;
- * TASK-182 `/api/v1/changes` remains omitted until TASK-182 ships).
+ * for TASK-182 (complete 39 approved D16 remote operations: TASK-181 38 + `runtime.changes`).
  * Any extra OR missing `remote: true` entry in the manifest MUST fail this test (D16 ceiling).
  */
-const APPROVED_REMOTE_OPERATIONS_T181 = [
+const APPROVED_REMOTE_OPERATIONS_T182 = [
   "backup.status",
   "channel.get",
   "channel.list",
@@ -78,6 +77,7 @@ const APPROVED_REMOTE_OPERATIONS_T181 = [
   "memo.update.multipart",
   "project.get",
   "project.list",
+  "runtime.changes",
   "runtime.identity",
   "runtime.readiness",
   "runtime.status",
@@ -319,6 +319,14 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     expect(parsed.schema).toBe("aquarium.describe/v1");
     expect("ok" in parsed).toBe(false);
     expect(parsed.capabilities).toEqual(["handoffs", "memos", "channels.read"]);
+    expect(parsed.events).toEqual([
+      {
+        mode: "poll",
+        scope: "tool",
+        operation: "runtime.changes",
+        marker: "data.marker",
+      },
+    ]);
     const trackedDigest = `sha256:${createHash("sha256").update(readFileSync(trackedOpenApiPath)).digest("hex")}`;
     expect(parsed.api[0]?.digest).toBe(trackedDigest);
     expect(parsed.api[0]?.digest).toBe(OPENAPI_V1_DIGEST);
@@ -446,15 +454,15 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
   });
 });
 
-describe("D16 remote-scope ceiling and multi-shape parity (SVC-005, SVC-006, SVC-011)", () => {
-  it("marks remote: true for the EXACT approved TASK-181 D16 set (38 operations) and nothing extra or missing", () => {
+describe("D16 remote-scope ceiling and multi-shape parity (SVC-005, SVC-006, SVC-011, SVC-013)", () => {
+  it("marks remote: true for the EXACT approved TASK-182 D16 set (39 operations) and nothing extra or missing", () => {
     const manifest = buildOperationManifest();
     const actualRemote = manifest.operations
       .filter((op) => op.remote)
       .map((op) => op.id)
       .sort();
-    expect(actualRemote).toHaveLength(38);
-    expect(actualRemote).toEqual([...APPROVED_REMOTE_OPERATIONS_T181].sort());
+    expect(actualRemote).toHaveLength(39);
+    expect(actualRemote).toEqual([...APPROVED_REMOTE_OPERATIONS_T182].sort());
 
     // Explicit regressions for R3-11 and Item 14 Option A.
     for (const localOnlyId of [
@@ -727,6 +735,22 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
       minLength: 1,
       maxLength: 64,
     });
+
+    // TASK-182: ?disposition=attachment query parameter on handoff.content & RuntimeChangesData sensitivity pins (§43.5, §43.9).
+    const contentParams = openapi.paths["/handoffs/{id}/artifact/content"]?.get?.parameters ?? [];
+    expect(contentParams.find((param) => param.in === "query" && param.name === "disposition")?.schema).toEqual({
+      type: "string",
+      enum: ["attachment"],
+    });
+    expect(schemas.RuntimeChangesData?.properties?.epoch?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    expect(schemas.RuntimeChangesData?.properties?.marker?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    expect(schemas.RuntimeChangesData?.properties?.domains?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    const changeDomains = schemas.RuntimeChangesData?.properties?.domains as {
+      properties?: Record<string, Record<string, unknown>>;
+    };
+    for (const domain of ["handoffs", "memos", "channels"] as const) {
+      expect(changeDomains?.properties?.[domain]?.["x-aquarium-sensitivity"], `domains.${domain}`).toBe("remote_safe");
+    }
 
     // R3-09 / R1-32 mac_only sensitivity pin on critical host-path/internal/error fields (§43.5).
     expect(schemas.RuntimeStatusData?.properties?.host?.["x-aquarium-sensitivity"]).toBe("mac_only");

@@ -141,10 +141,9 @@ const IDEMPOTENCY_KEY_HEADER: readonly string[] = ["Idempotency-Key"];
 const MEMO_IDEMPOTENCY_HEADERS: readonly string[] = ["Idempotency-Key", "Idempotency-Mode"];
 
 /**
- * Normative route and request-shape catalog for EPIC-026 (all currently implemented
- * `/api/v1` routes, including TASK-181 read-only zero-write Channel routes, plus
- * route-less CLI-only `backup.restore`). Unimplemented TASK-182 `GET /api/v1/changes`
- * is deliberately absent until its owning Task ships.
+ * Normative route and request-shape catalog for EPIC-026 (all `/api/v1` routes,
+ * including TASK-181 read-only zero-write Channel routes and TASK-182 zero-write
+ * `GET /api/v1/changes`, plus route-less CLI-only `backup.restore`).
  */
 export const OPERATION_CATALOG: readonly CatalogOperationDefinition[] = [
   // ---- Runtime & skeleton ---------------------------------------------------
@@ -195,6 +194,19 @@ export const OPERATION_CATALOG: readonly CatalogOperationDefinition[] = [
     routeGroup: "config",
     tag: "Runtime",
     summary: "Return running daemon start time, bind address, and pending restart fields.",
+  },
+  {
+    id: "runtime.changes",
+    method: "GET",
+    path: "/changes",
+    class: "read",
+    remote: true,
+    body: "none",
+    response: "json",
+    routeGroup: "ops",
+    tag: "Runtime",
+    summary: "Read deterministic zero-write per-domain change markers for polling clients.",
+    zeroWrite: true,
   },
   {
     id: "runtime.reload",

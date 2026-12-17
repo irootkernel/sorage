@@ -21,7 +21,7 @@ import {
  */
 
 /** The invoking command family whose wording the refusal carries. */
-export type ContentionSurface = "channel" | "handoff" | "project" | "memo" | "exchange";
+export type ContentionSurface = "channel" | "handoff" | "project" | "memo" | "exchange" | "runtime";
 
 /** A composition-thrown error that already carries its typed public error. */
 export class AppCommandError extends Error {
@@ -133,9 +133,14 @@ const CONDITION: Record<ContentionKind, string> = {
 function refusalMessage(surface: ContentionSurface, kind: ContentionKind): string {
   const head = surface === "channel" ? "Channel command" : "command";
   const state = kind === "readonly" ? "is write-protected" : "is contended";
-  const family = { channel: "Channel", handoff: "Handoff", project: "Project", memo: "Memo", exchange: "Exchange" }[
-    surface
-  ];
+  const family = {
+    channel: "Channel",
+    handoff: "Handoff",
+    project: "Project",
+    memo: "Memo",
+    exchange: "Exchange",
+    runtime: "Runtime",
+  }[surface];
   return `${family} storage ${state}: ${CONDITION[kind]}, so this ${head} committed none of the changes it was asked to make.`;
 }
 
@@ -177,6 +182,11 @@ const RECOVERY: Record<ContentionSurface, Record<ContentionKind, string>> = {
     open: "Retry the identical Exchange command when storage is available. Inspect any uncertain earlier operation with replay-only.",
     readonly:
       "Use a permitted writable execution context for a fresh Exchange mutation. Inspect any uncertain earlier operation with replay-only.",
+  },
+  runtime: {
+    lock: "Retry the identical read when storage is quieter.",
+    open: "Retry the identical read when storage is quieter.",
+    readonly: "Restore storage readability and retry the identical read.",
   },
 };
 

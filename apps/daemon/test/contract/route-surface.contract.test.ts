@@ -60,9 +60,9 @@ const routes: FlatRoute[] = [
 
 /**
  * Routes that later tasks or milestones own; the catalog row exists, the route does not yet.
- * TASK-182 removes GET /api/v1/changes.
+ * Empty as of TASK-182: all 69/69 section 18 catalog endpoints are implemented.
  */
-const DEFERRED = new Set<string>(["GET /api/v1/changes"]);
+const DEFERRED = new Set<string>([]);
 
 describe("the symbolic error to HTTP status matrix (API-011)", () => {
   it("maps every catalogue code to the status the section 15 table documents", () => {

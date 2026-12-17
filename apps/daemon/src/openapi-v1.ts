@@ -177,6 +177,28 @@ function buildComponentSchemas(): JsonObject {
         restartRequired: prop({ type: "array", items: { type: "string" } }, "remote_safe"),
       },
     },
+    RuntimeChangesData: {
+      type: "object",
+      required: ["epoch", "marker", "domains"],
+      additionalProperties: false,
+      properties: {
+        epoch: prop({ type: "string", format: "uuid" }, "remote_safe"),
+        marker: prop({ type: "string", pattern: "^[0-9a-f]{64}$" }, "remote_safe"),
+        domains: prop(
+          {
+            type: "object",
+            required: ["handoffs", "memos", "channels"],
+            additionalProperties: false,
+            properties: {
+              handoffs: prop({ type: "string", pattern: "^[0-9a-f]{64}$" }, "remote_safe"),
+              memos: prop({ type: "string", pattern: "^[0-9a-f]{64}$" }, "remote_safe"),
+              channels: prop({ type: "string", pattern: "^[0-9a-f]{64}$" }, "remote_safe"),
+            },
+          },
+          "remote_safe",
+        ),
+      },
+    },
     RuntimeReloadData: {
       type: "object",
       required: ["applied", "restartRequired"],
@@ -1432,6 +1454,16 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
           default: defaultError,
         },
       };
+    case "runtime.changes":
+      return {
+        responses: {
+          "200": jsonResponse(
+            "Deterministic zero-write per-domain change markers.",
+            envelopeSchema({ $ref: "#/components/schemas/RuntimeChangesData" }),
+          ),
+          default: defaultError,
+        },
+      };
     case "runtime.reload":
       return {
         responses: {
@@ -1733,6 +1765,11 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
         parameters: [
           idParam,
           ...ACTOR_QUERY_PARAMS,
+          queryParam(
+            "disposition",
+            "Optional attachment download override (`attachment` forces Content-Disposition: attachment for every file type including .md and .txt; any other value fails with 422 CONFIG_INVALID).",
+            { type: "string", enum: ["attachment"] },
+          ),
           headerParam("Range", "Optional RFC 9110 byte range request.", { type: "string" }),
           headerParam("If-Range", "Optional conditional range validator.", { type: "string" }),
         ],
@@ -2283,8 +2320,8 @@ export function buildDescribeDocument(endpoints: { installationId: string; versi
       {
         mode: "poll",
         scope: "tool",
-        operation: "handoff.list",
-        marker: "updatedSince",
+        operation: "runtime.changes",
+        marker: "data.marker",
       },
     ],
     required_headers: [],
