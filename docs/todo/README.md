@@ -5,6 +5,7 @@ This directory stores future epic-sized candidates and temporary dossiers for re
 ## Future candidates
 
 - [Future Work](future-work.md) records non-normative ideas that have not been adopted into the roadmap.
+- [Consultation, size-cap abolition, and skill split dossier](consultation-and-skill-split-dossier.md) records the candidate scope, verified Gemini sandbox spike, `Aquarium First Impact` / `Gul` alignment guardrails, and proposed four-Epic decomposition (`EPIC-029` through `EPIC-032`) for the shipped skill split (`supervise-channel`, `report-channel`, focused `use-sorage`), artificial size-cap abolition with a `16 KiB` inline write-routing threshold, first-argument `--home <path>`, and the Project-scoped `Consultation` domain (`ask-architect`, `advise-project`, `sorage mcp --profile consult`), scheduled for roadmap registration and sequential execution after `Gul INIT-08` completes ([EPIC-028](../roadmap/README.md#epic-028-aquarium-correlation-references) and [EPIC-027](../roadmap/README.md#epic-027-web-ui-retirement)).
 
 When a registered or adopted Epic closes, move lasting information to its role owner. Then remove the dossier and its index entry, and replace the roadmap's `Detailed SOT` link with `Canonical Outcomes` links.
 
