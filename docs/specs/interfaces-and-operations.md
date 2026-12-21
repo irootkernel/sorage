@@ -1917,7 +1917,7 @@ The M9 catalogue below has 35 tools after the EPIC-019 extension of section 40.4
 
 | Tool | Input contract |
 |---|---|
-| `handoff_send` | `to: string[]` (≥1), `title: string`, exclusive group `body: string \| file: string` with exactly one required, `supersedes?: string`, `allowUnregistered?: boolean`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`) |
+| `handoff_send` | `to: string[]` (≥1), `title: string`, exclusive group `body: string \| file: string` with exactly one required, `supersedes?: string`, `allowUnregistered?: boolean`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`), plus optional M14 `context_refs?: string[]` per [section 44.7](#447-cli-mcp-and-daemon-http-explicit-carriers-d13-r1-28-openapi-31-capabilities) |
 | `handoff_inbox` | `state?: string`, `sender?: string`, `recipient?: string`, `updatedSince?: string`, `updatedUntil?: string`, `includeArchived?: boolean`, `includeDeleted?: boolean`, `limit?: integer`, `cursor?: string`, `wait?: boolean = false`, `timeout?: integer = 30` (seconds), `interval?: integer = 2`; `wait: true` cannot combine with `cursor` and is refused exactly as the CLI refuses it |
 | `handoff_outbox` | `currentWorkspace?: boolean`, `state?: string`, `sender?: string`, `recipient?: string`, `updatedSince?: string`, `updatedUntil?: string`, `includeArchived?: boolean`, `includeDeleted?: boolean`, `limit?: integer`, `cursor?: string` |
 | `handoff_get` | `handoffId: string` |
@@ -1936,7 +1936,7 @@ The M9 catalogue below has 35 tools after the EPIC-019 extension of section 40.4
 | `handoff_withdraw` | `handoffId: string`, `expectedRowVersion?: integer` |
 | `memo_list` | `project?: string` and `allProjects?: boolean` mutually exclusive, `state?: "open" \| "done" \| "dismissed" \| "all" = "open"`, `query?: string`, `cursor?: string`, `limit?: integer` |
 | `memo_show` | `memoId: string`, `project?: string` |
-| `memo_add` | `title: string`, exclusive group `body: string \| bodyFile: string` with at most one (an absent body is the valid empty body), `project?: string`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`) |
+| `memo_add` | `title: string`, exclusive group `body: string \| bodyFile: string` with at most one (an absent body is the valid empty body), `project?: string`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`), plus optional M14 `context_refs?: string[]` per [section 44.7](#447-cli-mcp-and-daemon-http-explicit-carriers-d13-r1-28-openapi-31-capabilities) |
 | `memo_update` | `memoId: string`, `expectedRowVersion: integer`, at least one of `title?: string` and the exclusive group `body: string \| bodyFile: string`, `project?: string`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`) |
 | `memo_done` | `memoId: string`, `expectedRowVersion: integer`, `project?: string`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`) |
 | `memo_dismiss` | `memoId: string`, `expectedRowVersion: integer`, `project?: string`, `idempotencyKey?: string`, `replayOnly?: boolean` (requires `idempotencyKey`) |

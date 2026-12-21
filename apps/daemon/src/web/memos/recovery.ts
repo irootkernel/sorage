@@ -278,7 +278,10 @@ export function memoReceipt(
       "updatedBy",
       "closedAt",
       "closedBy",
+      "context_refs",
     ]) ||
+    !Array.isArray(memo.context_refs) ||
+    !memo.context_refs.every((entry) => typeof entry === "string") ||
     !memoUuid(memo.id) ||
     memo.projectId !== pending.projectId ||
     !memoTitle(memo.title) ||

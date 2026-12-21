@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { appError, err, ok, parseMemoReceipt, SystemClock, type ContentReferences } from "@sorage/core";
+import { appError, err, ok, parseStoredMemoReceipt, SystemClock, type ContentReferences } from "@sorage/core";
 import { receiptReferencedContentKeys, sqliteContentReferences } from "../../src/content-references";
 import { createSqliteContentStore, type SqliteContentStore } from "../../src/content-store";
 import { materializeFetchCacheFile, sweepFetchCache } from "../../src/fetch-cache";
@@ -907,7 +907,7 @@ describe("reference-aware cleanup", () => {
       changed: true,
       replayed: false,
     };
-    expect(parseMemoReceipt(receipt).ok).toBe(true);
+    expect(parseStoredMemoReceipt(receipt).ok).toBe(true);
     const raw = JSON.stringify(receipt);
     f.db
       .prepare(

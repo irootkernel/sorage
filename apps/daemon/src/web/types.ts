@@ -132,6 +132,7 @@ export interface Memo {
   updatedAt: string;
   closedAt: string | null;
   closedBy: { kind: "user"; id: null } | null;
+  context_refs: string[];
 }
 
 export interface MemoPage {

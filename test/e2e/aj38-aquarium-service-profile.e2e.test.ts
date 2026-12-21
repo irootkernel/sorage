@@ -813,7 +813,7 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
       peer_check: "path-permissions",
       manifest: "/aquarium/v1/operations",
       required_headers: [],
-      capabilities: ["handoffs", "memos", "channels.read"],
+      capabilities: ["handoffs", "memos", "channels.read", "context_refs"],
       content_origins: [],
     });
     expect(gul.describe.api).toEqual([
