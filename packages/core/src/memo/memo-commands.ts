@@ -552,7 +552,7 @@ export function addMemo(
 ): Result<MemoReceipt> {
   const request = parseMemoCreate(input, ports.maxBytes);
   if (!request.ok) return request;
-  let validatedContextRefs: string[] = [];
+  let validatedContextRefs: string[] = request.value.context_refs ?? [];
   if (contextRefs !== undefined) {
     const checkedRefs = validateExplicitContextRefs(contextRefs, "MEMO_INVALID_INPUT");
     if (!checkedRefs.ok) return checkedRefs;

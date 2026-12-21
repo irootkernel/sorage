@@ -124,9 +124,11 @@ export function parseMaintenance(
 }
 
 function launchOwnedCli(argv: string[], cwd: string, timeoutMs = MAINTENANCE_TIMEOUT_MS) {
+  const env: NodeJS.ProcessEnv = { ...process.env, [OWNER_PARENT]: String(process.pid) };
+  delete env.AQUARIUM_CONTEXT;
   const child = spawn(process.execPath, selfInvocationArgv(argv), {
     cwd,
-    env: { ...process.env, [OWNER_PARENT]: String(process.pid) },
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const stdout: Buffer[] = [];

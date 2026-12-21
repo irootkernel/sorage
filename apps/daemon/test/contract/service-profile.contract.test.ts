@@ -318,7 +318,7 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     const parsed = JSON.parse(uds.rawBody) as DescribeDocument;
     expect(parsed.schema).toBe("aquarium.describe/v1");
     expect("ok" in parsed).toBe(false);
-    expect(parsed.capabilities).toEqual(["handoffs", "memos", "channels.read"]);
+    expect(parsed.capabilities).toEqual(["handoffs", "memos", "channels.read", "context_refs"]);
     expect(parsed.events).toEqual([
       {
         mode: "poll",
@@ -408,6 +408,9 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
       return;
     }
     expect(uds.rawBody).toBe(readFileSync(operationsGoldenPath, "utf8"));
+    expect(createHash("sha256").update(Buffer.from(uds.rawBody, "utf8")).digest("hex")).toBe(
+      "81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922",
+    );
   });
 
   it("publishes exact 76/76 ERROR_CODES with API-011 HTTP statuses, §43.6 action_class, and 4-code retryable set (SVC-008)", () => {
@@ -759,6 +762,25 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
     expect(schemas.ProjectBinding?.properties?.installationId?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.HandoffView?.properties?.senderPathSnapshot?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.HandoffView?.properties?.senderWorkspaceKey?.["x-aquarium-sensitivity"]).toBe("mac_only");
+    expect(schemas.HandoffView?.required).toContain("context_refs");
+    expect(schemas.HandoffView?.properties?.context_refs?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    expect(String(schemas.HandoffView?.properties?.context_refs?.description ?? "")).toContain("R3-09");
+    expect(String(schemas.HandoffView?.properties?.context_refs?.description ?? "")).toContain("publicContextRefs");
+    expect(schemas.MemoDetail?.required).toContain("context_refs");
+    expect(schemas.MemoDetail?.properties?.context_refs?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    expect(schemas.MemoSummary?.required).toContain("context_refs");
+    expect(schemas.MemoSummary?.properties?.context_refs?.["x-aquarium-sensitivity"]).toBe("remote_safe");
+    expect(schemas.MemoAddJson?.required).not.toContain("context_refs");
+    expect(schemas.MemoAddJson?.properties?.context_refs).toMatchObject({ type: "array", maxItems: 16 });
+    const memoAddMultipartMeta = schemas.MemoAddMultipart?.properties?.meta as {
+      required?: string[];
+      properties?: Record<string, Record<string, unknown>>;
+    };
+    expect(memoAddMultipartMeta?.required).not.toContain("context_refs");
+    expect(memoAddMultipartMeta?.properties?.context_refs).toMatchObject({ type: "array", maxItems: 16 });
+    expect(schemas.HandoffImportPathRequest?.required).not.toContain("context_refs");
+    expect(schemas.HandoffImportPathRequest?.properties?.context_refs).toMatchObject({ type: "array", maxItems: 16 });
+    expect(schemas.HandoffUploadRequest?.properties?.context_refs).toMatchObject({ type: "string" });
     expect(schemas.HandoffArtifactSummary?.properties?.storageKey?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.ConfigSnapshotData?.properties?.configFile?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.ConfigSnapshotData?.properties?.yaml?.["x-aquarium-sensitivity"]).toBe("mac_only");

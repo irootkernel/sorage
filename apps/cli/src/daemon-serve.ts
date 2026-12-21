@@ -19,6 +19,8 @@ function isKnownAppError(value: unknown): value is AppError {
  * non-serve CLI commands never evaluate daemon code.
  */
 export function runDaemonServe(argv: string[]): number {
+  // CTX-008 / Gul §7.4: the long-lived daemon never reads or propagates AQUARIUM_CONTEXT.
+  delete process.env.AQUARIUM_CONTEXT;
   const json = argv.includes("--json");
   Promise.resolve()
     .then(() =>

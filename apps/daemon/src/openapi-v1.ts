@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { CONTEXT_REF_PATTERN, MAX_CONTEXT_REF_BYTES, MAX_CONTEXT_REFS } from "@sorage/core";
 import { API_V1_BASE, CATALOG_HTTP_ROUTES, type CatalogHttpRoute, type DescribeDocument } from "./operation-catalog";
 
 /**
@@ -85,6 +86,31 @@ const IDEMPOTENCY_KEY_PARAM = headerParam(
 
 /** Canonical lowercase hyphenated UUID pattern matching `isCanonicalUuid` / `isMemoUuid`. */
 const CANONICAL_UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
+const CONTEXT_REF_STRING_SCHEMA: JsonObject = {
+  type: "string",
+  maxLength: MAX_CONTEXT_REF_BYTES,
+  pattern: CONTEXT_REF_PATTERN.source,
+};
+
+const CONTEXT_REFS_REQUEST_SCHEMA: JsonObject = {
+  type: "array",
+  maxItems: MAX_CONTEXT_REFS,
+  items: CONTEXT_REF_STRING_SCHEMA,
+  description:
+    "Optional explicit Aquarium correlation references (at most 16 pre-dedup, each <=256 UTF-8 bytes matching CTX-001; empty array allowed).",
+};
+
+const CONTEXT_REFS_RESPONSE_SCHEMA: JsonObject = prop(
+  {
+    type: "array",
+    maxItems: MAX_CONTEXT_REFS,
+    items: CONTEXT_REF_STRING_SCHEMA,
+    description:
+      "Persisted Aquarium correlation references returned verbatim (R3-09: Sorage never filters foreign handle prefixes; Gul publicContextRefs is the single browser handle boundary).",
+  },
+  "remote_safe",
+);
 
 const MEMO_IDEMPOTENCY_PARAMS: readonly JsonObject[] = [
   headerParam(
@@ -825,6 +851,7 @@ function buildComponentSchemas(): JsonObject {
         "pendingDeletionRequest",
         "hasReviewNote",
         "consecutiveNoChangeResolutions",
+        "context_refs",
       ],
       additionalProperties: false,
       properties: {
@@ -874,6 +901,7 @@ function buildComponentSchemas(): JsonObject {
         pendingDeletionRequest: prop({ type: "boolean" }, "remote_safe"),
         hasReviewNote: prop({ type: "boolean" }, "remote_safe"),
         consecutiveNoChangeResolutions: prop({ type: "integer", minimum: 0 }, "remote_safe"),
+        context_refs: CONTEXT_REFS_RESPONSE_SCHEMA,
       },
     },
     ListedHandoffsData: {
@@ -992,6 +1020,7 @@ function buildComponentSchemas(): JsonObject {
         idempotencyKey: { type: "string" },
         as: { type: "string" },
         asUser: { type: "boolean" },
+        context_refs: CONTEXT_REFS_REQUEST_SCHEMA,
       },
     },
     HandoffUploadRequest: {
@@ -1001,6 +1030,11 @@ function buildComponentSchemas(): JsonObject {
         body: { type: "string" },
         to: { type: "string" },
         title: { type: "string" },
+        context_refs: {
+          type: "string",
+          description:
+            "Optional JSON-encoded array of at most 16 Aquarium correlation references (each <=256 UTF-8 bytes matching CTX-001; must appear at most once).",
+        },
       },
     },
     HandoffCommentSetRequest: {
@@ -1134,6 +1168,7 @@ function buildComponentSchemas(): JsonObject {
         "projectStatus",
         "bodyPreview",
         "bodyPreviewTruncated",
+        "context_refs",
       ],
       additionalProperties: false,
       properties: {
@@ -1150,6 +1185,7 @@ function buildComponentSchemas(): JsonObject {
         projectStatus: prop({ type: "string", enum: ["active", "archived"] }, "remote_safe"),
         bodyPreview: prop({ type: "string" }, "remote_untrusted_text"),
         bodyPreviewTruncated: prop({ type: "boolean" }, "remote_safe"),
+        context_refs: CONTEXT_REFS_RESPONSE_SCHEMA,
       },
     },
     MemoPageData: {
@@ -1176,6 +1212,7 @@ function buildComponentSchemas(): JsonObject {
         "updatedBy",
         "closedAt",
         "closedBy",
+        "context_refs",
       ],
       additionalProperties: false,
       properties: {
@@ -1191,6 +1228,7 @@ function buildComponentSchemas(): JsonObject {
         updatedBy: prop({ $ref: "#/components/schemas/MemoUser" }, "remote_safe"),
         closedAt: prop({ type: ["string", "null"], format: "date-time" }, "remote_safe"),
         closedBy: prop({ anyOf: [{ $ref: "#/components/schemas/MemoUser" }, { type: "null" }] }, "remote_safe"),
+        context_refs: CONTEXT_REFS_RESPONSE_SCHEMA,
       },
     },
     MemoReceiptData: {
@@ -1212,6 +1250,7 @@ function buildComponentSchemas(): JsonObject {
         projectId: { type: "string", format: "uuid", pattern: CANONICAL_UUID_PATTERN },
         title: { type: "string", minLength: 1 },
         body: { type: "string" },
+        context_refs: CONTEXT_REFS_REQUEST_SCHEMA,
       },
     },
     MemoAddMultipart: {
@@ -1228,6 +1267,7 @@ function buildComponentSchemas(): JsonObject {
           properties: {
             projectId: { type: "string", format: "uuid", pattern: CANONICAL_UUID_PATTERN },
             title: { type: "string", minLength: 1 },
+            context_refs: CONTEXT_REFS_REQUEST_SCHEMA,
           },
         },
         body: { type: "string" },
@@ -2325,7 +2365,7 @@ export function buildDescribeDocument(endpoints: { installationId: string; versi
       },
     ],
     required_headers: [],
-    capabilities: ["handoffs", "memos", "channels.read"],
+    capabilities: ["handoffs", "memos", "channels.read", "context_refs"],
     content_origins: [],
   };
 }

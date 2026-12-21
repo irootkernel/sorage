@@ -101,7 +101,9 @@ export function createDoctorContext(options: NodeDoctorPortsOptions = {}): Docto
       const scriptArgs = process.argv[1]?.endsWith("main.ts")
         ? [process.argv[1] as string, "__port-probe", host, String(port)]
         : ["__port-probe", host, String(port)];
-      const probe = spawnSync(process.execPath, scriptArgs, { timeout: 5000 });
+      const probeEnv: NodeJS.ProcessEnv = { ...process.env };
+      delete probeEnv.AQUARIUM_CONTEXT;
+      const probe = spawnSync(process.execPath, scriptArgs, { timeout: 5000, env: probeEnv });
       return probe.status === 0;
     });
   const userHome = options.userHome ?? homedir();

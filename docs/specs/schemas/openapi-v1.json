@@ -7145,7 +7145,8 @@
           "updatedAt",
           "pendingDeletionRequest",
           "hasReviewNote",
-          "consecutiveNoChangeResolutions"
+          "consecutiveNoChangeResolutions",
+          "context_refs"
         ],
         "additionalProperties": false,
         "properties": {
@@ -7359,6 +7360,17 @@
           "consecutiveNoChangeResolutions": {
             "type": "integer",
             "minimum": 0,
+            "x-aquarium-sensitivity": "remote_safe"
+          },
+          "context_refs": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
+            },
+            "description": "Persisted Aquarium correlation references returned verbatim (R3-09: Sorage never filters foreign handle prefixes; Gul publicContextRefs is the single browser handle boundary).",
             "x-aquarium-sensitivity": "remote_safe"
           }
         }
@@ -7685,6 +7697,16 @@
           },
           "asUser": {
             "type": "boolean"
+          },
+          "context_refs": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
+            },
+            "description": "Optional explicit Aquarium correlation references (at most 16 pre-dedup, each <=256 UTF-8 bytes matching CTX-001; empty array allowed)."
           }
         }
       },
@@ -7703,6 +7725,10 @@
           },
           "title": {
             "type": "string"
+          },
+          "context_refs": {
+            "type": "string",
+            "description": "Optional JSON-encoded array of at most 16 Aquarium correlation references (each <=256 UTF-8 bytes matching CTX-001; must appear at most once)."
           }
         }
       },
@@ -7976,7 +8002,8 @@
           "projectDisplayName",
           "projectStatus",
           "bodyPreview",
-          "bodyPreviewTruncated"
+          "bodyPreviewTruncated",
+          "context_refs"
         ],
         "additionalProperties": false,
         "properties": {
@@ -8049,6 +8076,17 @@
           "bodyPreviewTruncated": {
             "type": "boolean",
             "x-aquarium-sensitivity": "remote_safe"
+          },
+          "context_refs": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
+            },
+            "description": "Persisted Aquarium correlation references returned verbatim (R3-09: Sorage never filters foreign handle prefixes; Gul publicContextRefs is the single browser handle boundary).",
+            "x-aquarium-sensitivity": "remote_safe"
           }
         }
       },
@@ -8089,7 +8127,8 @@
           "createdBy",
           "updatedBy",
           "closedAt",
-          "closedBy"
+          "closedBy",
+          "context_refs"
         ],
         "additionalProperties": false,
         "properties": {
@@ -8161,6 +8200,17 @@
               }
             ],
             "x-aquarium-sensitivity": "remote_safe"
+          },
+          "context_refs": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
+            },
+            "description": "Persisted Aquarium correlation references returned verbatim (R3-09: Sorage never filters foreign handle prefixes; Gul publicContextRefs is the single browser handle boundary).",
+            "x-aquarium-sensitivity": "remote_safe"
           }
         }
       },
@@ -8206,6 +8256,16 @@
           },
           "body": {
             "type": "string"
+          },
+          "context_refs": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
+            },
+            "description": "Optional explicit Aquarium correlation references (at most 16 pre-dedup, each <=256 UTF-8 bytes matching CTX-001; empty array allowed)."
           }
         }
       },
@@ -8233,6 +8293,16 @@
               "title": {
                 "type": "string",
                 "minLength": 1
+              },
+              "context_refs": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "string",
+                  "maxLength": 256,
+                  "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
+                },
+                "description": "Optional explicit Aquarium correlation references (at most 16 pre-dedup, each <=256 UTF-8 bytes matching CTX-001; empty array allowed)."
               }
             }
           },

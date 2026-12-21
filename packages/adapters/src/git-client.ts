@@ -124,6 +124,13 @@ const MAX_ASYNC_GIT_OUTPUT_BYTES = 16 * 1024 * 1024;
  * `backup verify` read non-zero exits as findings; only a missing executable
  * or a timeout is a typed failure.
  */
+/** Builds the batch-mode Git child environment without ambient AQUARIUM_CONTEXT (BKP-025, CTX-008). */
+function gitChildEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_BATCH_ENV };
+  delete env.AQUARIUM_CONTEXT;
+  return env;
+}
+
 export function createNodeGitClient(options: { timeoutMs?: number } = {}): GitClient {
   const timeoutMs = options.timeoutMs ?? GIT_TIMEOUT_MS;
   return {
@@ -135,7 +142,7 @@ export function createNodeGitClient(options: { timeoutMs?: number } = {}): GitCl
           shell: false,
           timeout: timeoutMs,
           encoding: "utf8",
-          env: { ...process.env, ...GIT_BATCH_ENV },
+          env: gitChildEnv(),
         });
       } catch (error) {
         return gitInvocationError(request.args.join(" "), error);
@@ -177,7 +184,7 @@ export function createNodeAsyncGitClient(
             cwd: request.cwd,
             shell: false,
             stdio: ["ignore", "pipe", "pipe"],
-            env: { ...process.env, ...GIT_BATCH_ENV },
+            env: gitChildEnv(),
           });
         } catch (error) {
           resolve(gitInvocationError(context, error));

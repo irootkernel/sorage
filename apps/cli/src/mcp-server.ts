@@ -214,13 +214,25 @@ export interface SpawnedChild {
 
 export type ChildSpawner = (argv: string[], cwd: string) => SpawnedChild;
 
+/**
+ * Clones the server environment for a spawned child process while stripping
+ * `AQUARIUM_CONTEXT` so long-lived MCP processes never leak ambient context
+ * into any spawned CLI tool or Exchange-keeper child (CTX-008, D13, §44.7).
+ */
+export function mcpChildEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  delete env.AQUARIUM_CONTEXT;
+  return env;
+}
+
 function defaultSpawner(argv: string[], cwd: string): SpawnedChild {
   // The child never inherits the server's stdin or stdout: no child byte can
   // corrupt the JSON-RPC stream (MCP-002). The environment passes through so
-  // the harness's per-invocation SORAGE_HOME reaches every child.
+  // the harness's per-invocation SORAGE_HOME reaches every child, with
+  // AQUARIUM_CONTEXT always stripped (CTX-008).
   return spawn(process.execPath, argv, {
     cwd,
-    env: { ...process.env },
+    env: mcpChildEnv(),
     stdio: ["ignore", "pipe", "pipe"],
   }) as unknown as SpawnedChild;
 }
@@ -388,6 +400,8 @@ interface JsonRpcMessage {
  * termination signal kills every remaining child and ends the process.
  */
 export function serveMcp(): void {
+  // CTX-008 / D13: the long-lived MCP server never reads or propagates AQUARIUM_CONTEXT.
+  delete process.env.AQUARIUM_CONTEXT;
   interface ActiveCall {
     child?: SpawnedChild;
     cancelled: boolean;
@@ -420,7 +434,7 @@ export function serveMcp(): void {
   function launchJoin(argv: string[], cwd: string, exchangeId: string, call: ActiveCall): SpawnedChild {
     const child: ChildProcess = spawn(process.execPath, argv, {
       cwd,
-      env: { ...process.env, [EXCHANGE_JOIN_GATE]: "1" },
+      env: mcpChildEnv({ [EXCHANGE_JOIN_GATE]: "1" }),
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
     call.child = child as unknown as SpawnedChild;

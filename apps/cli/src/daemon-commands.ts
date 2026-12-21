@@ -68,10 +68,12 @@ export function createDaemonRuntimePorts(): DaemonRuntimePorts {
     historyAdmissionRefusal: () => daemonStartAdmissionRefusal(),
     udsPreflightRefusal: () => daemonStartUdsPreflightRefusal(),
     spawnDaemon: () => {
+      const childEnv: NodeJS.ProcessEnv = { ...process.env };
+      delete childEnv.AQUARIUM_CONTEXT;
       const child = spawn(process.execPath, selfInvocationArgv(["daemon", "serve"]), {
         detached: true,
         stdio: "ignore",
-        env: process.env,
+        env: childEnv,
       });
       child.unref();
     },
@@ -87,7 +89,9 @@ export function createDaemonRuntimePorts(): DaemonRuntimePorts {
 }
 
 function selfProbe(args: string[]): boolean {
-  const probe = spawnSync(process.execPath, selfInvocationArgv(args), { timeout: 5000 });
+  const probeEnv: NodeJS.ProcessEnv = { ...process.env };
+  delete probeEnv.AQUARIUM_CONTEXT;
+  const probe = spawnSync(process.execPath, selfInvocationArgv(args), { timeout: 5000, env: probeEnv });
   return probe.status === 0;
 }
 

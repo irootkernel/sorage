@@ -127,7 +127,7 @@ function catalogue(files: Map<string, string>) {
 function properties(cell: string | undefined): Map<string, string> {
   const result = new Map<string, string>();
   for (const [, token] of (cell ?? "").matchAll(/`([^`]+)`/g)) {
-    const parsed = /^([a-zA-Z]+): (string\[\]|integer\[\]|string|integer|boolean)$/.exec(token as string);
+    const parsed = /^([a-zA-Z_]+): (string\[\]|integer\[\]|string|integer|boolean)$/.exec(token as string);
     expect(parsed, `invalid property declaration: ${token}`).not.toBeNull();
     const name = parsed?.[1] as string;
     expect(result.has(name), `duplicate property: ${name}`).toBe(false);

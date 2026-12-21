@@ -13,5 +13,10 @@ export default defineConfig({
   test: {
     name: "unit",
     include: ["**/test/unit/**/*.test.ts"],
+    setupFiles: [
+      fileURLToPath(
+        new URL("./test/setup/scrub-aquarium-context.ts", import.meta.url.replace(/vitest.[a-z]+.config.ts$/, "")),
+      ),
+    ],
   },
 });

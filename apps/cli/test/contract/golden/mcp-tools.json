@@ -46,6 +46,13 @@
             "replayOnly": {
               "type": "boolean"
             },
+            "context_refs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16
+            },
             "cwd": {
               "type": "string"
             }
@@ -930,6 +937,13 @@
             },
             "project": {
               "type": "string"
+            },
+            "context_refs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16
             },
             "cwd": {
               "type": "string"

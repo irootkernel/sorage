@@ -199,6 +199,8 @@ function toAppError(error: unknown, fallbackMessage: string): AppError {
 }
 
 export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDaemon> {
+  // CTX-008 / Gul §7.4: the long-lived daemon never reads or propagates AQUARIUM_CONTEXT.
+  delete process.env.AQUARIUM_CONTEXT;
   const config = showConfiguration(createNodeConfigCommandPorts());
   if (!config.ok) return Promise.reject(config.error);
   const { host, port } = config.value.server;

@@ -1,4 +1,11 @@
-import { EXCHANGE_POLL_SECONDS, EXCHANGE_READ_BYTES, EXCHANGE_WAIT_SECONDS, isUtf8ExactText } from "@sorage/core";
+import {
+  EXCHANGE_POLL_SECONDS,
+  EXCHANGE_READ_BYTES,
+  EXCHANGE_WAIT_SECONDS,
+  isUtf8ExactText,
+  MAX_CONTEXT_REFS,
+  validateExplicitContextRefs,
+} from "@sorage/core";
 import {
   ACCEPT_REQUIRES_ROW_VERSION,
   BODY_MUST_NOT_BE_EMPTY,
@@ -271,7 +278,20 @@ function defineMcpTool(spec: McpToolSpec): McpTool {
 
 const NON_NEGATIVE_SAFE_INT = { type: "integer", minimum: 0, maximum: 9007199254740991 };
 const POSITIVE_SAFE_INT = { type: "integer", minimum: 1, maximum: 9007199254740991 };
+const CONTEXT_REFS_OPTION: McpOptionSpec = {
+  property: "context_refs",
+  flag: "--context-ref",
+  form: "repeat",
+  type: "stringArray",
+  schema: { type: "array", items: { type: "string" }, maxItems: MAX_CONTEXT_REFS },
+};
 const HANDOFF_ID_POSITIONAL: McpPositionalSpec = { property: "handoffId", argument: "handoff-id" };
+
+function guardExplicitContextRefs(arguments_: Record<string, unknown>): string | undefined {
+  if (arguments_.context_refs === undefined) return undefined;
+  const checked = validateExplicitContextRefs(arguments_.context_refs, "CONFIG_INVALID");
+  return checked.ok ? undefined : checked.error.message;
+}
 
 const HANDOFF_TOOLS: McpTool[] = [
   defineMcpTool({
@@ -289,6 +309,7 @@ const HANDOFF_TOOLS: McpTool[] = [
       { property: "allowUnregistered", flag: "--allow-unregistered", form: "flag", type: "boolean" },
       { property: "idempotencyKey", flag: "--idempotency-key", form: "pair", type: "string" },
       { property: "replayOnly", flag: "--replay-only", form: "flag", type: "boolean" },
+      CONTEXT_REFS_OPTION,
     ],
     extra: {
       oneOf: [{ required: ["body"] }, { required: ["file"] }],
@@ -296,6 +317,8 @@ const HANDOFF_TOOLS: McpTool[] = [
     },
     guard: (a) => {
       if (a.title === undefined) return requiredOptionSentence("--title <title>");
+      const contextRefsError = guardExplicitContextRefs(a);
+      if (contextRefsError !== undefined) return contextRefsError;
       if ((a.body !== undefined) === (a.file !== undefined)) return SEND_TAKES_ONE_SOURCE;
       if (a.body !== undefined && String(a.body).trim() === "") return BODY_MUST_NOT_BE_EMPTY;
       if (a.replayOnly === true && (typeof a.idempotencyKey !== "string" || a.idempotencyKey.trim() === ""))
@@ -760,9 +783,11 @@ function memoMutationTool(operation: "add" | "update" | "done" | "dismiss" | "re
     { property: "project", flag: "--project", form: "pair", type: "string" },
     { property: "idempotencyKey", flag: "--idempotency-key", form: "pair", type: "string" },
     { property: "replayOnly", flag: "--replay-only", form: "flag", type: "boolean" },
+    ...(operation === "add" ? ([CONTEXT_REFS_OPTION] satisfies McpOptionSpec[]) : []),
   ];
-  // Every cross-field rule of the Memo CLI answers coded (MEMO_INVALID_INPUT),
-  // so no layer-2 guard exists and every refusal flows to the child.
+  // Memo CLI cross-field rules answer coded (MEMO_INVALID_INPUT) and flow to
+  // the child; explicit `context_refs` on `memo_add` is validated fail-closed
+  // pre-spawn under CTX-002 / §44.7.
   return defineMcpTool({
     name: `memo_${operation}`,
     description: descriptions[operation],
@@ -777,6 +802,7 @@ function memoMutationTool(operation: "add" | "update" | "done" | "dismiss" | "re
       ...(hasContent ? ["title", "body", "bodyFile"] : []),
       ...(operation === "add" ? [] : ["memoId", "expectedRowVersion"]),
       "project",
+      ...(operation === "add" ? ["context_refs"] : []),
     ],
     extra: {
       allOf: [
@@ -789,6 +815,7 @@ function memoMutationTool(operation: "add" | "update" | "done" | "dismiss" | "re
         REPLAY_ONLY_WITH_KEY,
       ],
     },
+    ...(operation === "add" ? { guard: guardExplicitContextRefs } : {}),
   });
 }
 

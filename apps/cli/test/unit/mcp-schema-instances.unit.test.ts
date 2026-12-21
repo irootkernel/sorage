@@ -24,6 +24,7 @@ const IMPLEMENTED = new Set([
   "enum",
   "items",
   "minItems",
+  "maxItems",
   "minimum",
   "maximum",
   "default",
@@ -54,6 +55,8 @@ function validate(schema: unknown, value: unknown, path: string): string | undef
   if (Array.isArray(value)) {
     if (record.minItems !== undefined && value.length < (record.minItems as number))
       return `${path}: fewer than ${String(record.minItems)} items`;
+    if (record.maxItems !== undefined && value.length > (record.maxItems as number))
+      return `${path}: more than ${String(record.maxItems)} items`;
     if (record.items !== undefined) {
       for (let index = 0; index < value.length; index++) {
         const failure = validate(record.items, value[index], `${path}[${String(index)}]`);
@@ -159,13 +162,20 @@ describe("the published schemas judged by instances (C3 item 6)", () => {
     expect(visited.size).toBeGreaterThan(31);
   });
 
-  it("handoff_send: the body/file group and replayOnly only when true", () => {
+  it("handoff_send: the body/file group, replayOnly only when true, and bounded context_refs", () => {
+    const sixteen = Array.from({ length: 16 }, (_, i) => `aq:podway:run:r-${String(i)}`);
+    const seventeen = [...sixteen, "aq:podway:run:r-16"];
     valid("handoff_send", { to: ["alpha"], title: "T", body: "b" });
     valid("handoff_send", { to: ["alpha"], title: "T", file: "f.md" });
     valid("handoff_send", { to: ["alpha"], title: "T", body: "b", replayOnly: false });
+    valid("handoff_send", { to: ["alpha"], title: "T", body: "b", context_refs: [] });
+    valid("handoff_send", { to: ["alpha"], title: "T", body: "b", context_refs: sixteen });
     invalid("handoff_send", { to: ["alpha"], title: "T" });
     invalid("handoff_send", { to: ["alpha"], title: "T", body: "b", file: "f.md" });
     invalid("handoff_send", { to: ["alpha"], title: "T", body: "b", replayOnly: true });
+    invalid("handoff_send", { to: ["alpha"], title: "T", body: "b", context_refs: seventeen });
+    invalid("handoff_send", { to: ["alpha"], title: "T", body: "b", context_refs: "aq:podway:run:r-1" });
+    invalid("handoff_send", { to: ["alpha"], title: "T", body: "b", context_refs: [123] });
   });
 
   it("handoff_revise: reason exactly when noChange is true, and false counts as absent", () => {
@@ -213,16 +223,24 @@ describe("the published schemas judged by instances (C3 item 6)", () => {
     invalid("memo_list", { project: "alpha", allProjects: true });
   });
 
-  it("memo mutations: body sources exclusive, at-least-one on update, replayOnly only when true", () => {
+  it("memo mutations: body sources exclusive, at-least-one on update, replayOnly only when true, and bounded context_refs", () => {
+    const sixteen = Array.from({ length: 16 }, (_, i) => `aq:podway:run:r-${String(i)}`);
+    const seventeen = [...sixteen, "aq:podway:run:r-16"];
     valid("memo_add", { title: "t" });
     valid("memo_add", { title: "t", body: "b" });
     valid("memo_add", { title: "t", bodyFile: "f.md" });
+    valid("memo_add", { title: "t", context_refs: [] });
+    valid("memo_add", { title: "t", context_refs: sixteen });
+    invalid("memo_add", { title: "t", context_refs: seventeen });
+    invalid("memo_add", { title: "t", context_refs: "aq:podway:run:r-1" });
+    invalid("memo_add", { title: "t", context_refs: [42] });
     invalid("memo_add", { title: "t", body: "b", bodyFile: "f.md" });
     invalid("memo_add", { body: "b" });
     valid("memo_add", { title: "t", replayOnly: false });
     invalid("memo_add", { title: "t", replayOnly: true });
     valid("memo_update", { memoId: "m", expectedRowVersion: 2, title: "t" });
     valid("memo_update", { memoId: "m", expectedRowVersion: 2, body: "b" });
+    invalid("memo_update", { memoId: "m", expectedRowVersion: 2, title: "t", context_refs: [] });
     invalid("memo_update", { memoId: "m", expectedRowVersion: 2 });
     invalid("memo_update", { memoId: "m", expectedRowVersion: 2, title: "t", body: "b", bodyFile: "f.md" });
     valid("memo_done", { memoId: "m", expectedRowVersion: 2, replayOnly: false });

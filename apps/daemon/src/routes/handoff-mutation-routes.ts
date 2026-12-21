@@ -2,12 +2,16 @@ import { basename, dirname, join } from "node:path";
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import {
   acceptHandoff,
+  type AppError,
   appError,
   approveDeletion,
   archiveHandoff,
   declineHandoff,
+  err,
+  ok,
   pinHandoff,
   readRecipientComment,
+  type Result,
   setRecipientComment,
   startProcessing,
   completeProcessing,
@@ -20,6 +24,7 @@ import {
   setReviewNote,
   unarchiveHandoff,
   unpinHandoff,
+  validateExplicitContextRefs,
   withdrawHandoff,
   withdrawReviewNote,
 } from "@sorage/core";
@@ -87,6 +92,10 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
             appError("CONFIG_INVALID", "the upload must carry a file part or a body field"),
           );
         }
+        const contextRefsResult = parseMultipartContextRefs(upload.value.fields.context_refs);
+        if (!contextRefsResult.ok) {
+          return void respondError(response, context, contextRefsResult.error);
+        }
         const to = upload.value.fields.to ?? [];
         const title = (upload.value.fields.title ?? (file !== null ? [file.filename] : []))[0] ?? file?.filename ?? "";
         const result = withPorts(createNodeSendPorts(), (ports) =>
@@ -103,6 +112,7 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
                   fileSourceKind: "authenticated-spool" as const,
                 }
               : { bodyFile: bodyPart?.path }),
+            ...(contextRefsResult.value !== undefined ? { contextRefs: contextRefsResult.value } : {}),
             allowExternalSource: true, // the browser upload is already the authenticated source
             allowUnregistered: false,
             ...(context.idempotencyKey !== undefined ? { idempotencyKey: context.idempotencyKey } : {}),
@@ -124,6 +134,12 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     pattern: "/api/v1/handoffs/import-path",
     handler: async (request, response, context) => {
       const body = await readJsonBody(request);
+      let contextRefs: string[] | undefined;
+      if (Object.hasOwn(body, "context_refs")) {
+        const checkedRefs = validateExplicitContextRefs(body.context_refs, "HANDOFF_INVALID_INPUT");
+        if (!checkedRefs.ok) return void respondError(response, context, checkedRefs.error);
+        contextRefs = checkedRefs.value;
+      }
       const idempotencyKey = readIdempotencyKey(body, context.idempotencyKey);
       const actor = actorInputOf(
         new URL(request.url ?? "/", "http://127.0.0.1").searchParams,
@@ -146,6 +162,7 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
             : {}),
           ...(typeof body.body === "string" ? { body: body.body } : {}),
           ...(typeof body.supersedes === "string" ? { supersedes: body.supersedes } : {}),
+          ...(contextRefs !== undefined ? { contextRefs } : {}),
           allowExternalSource: body.allowExternalSource === true,
           allowUnregistered: body.allowUnregistered === true,
           idempotencyKey,
@@ -614,4 +631,24 @@ function readIdempotencyKey(body: Record<string, unknown>, headerKey: string | u
     throw appError("CONFIG_INVALID", "Idempotency-Key header and body must match");
   }
   return headerKey ?? bodyKey;
+}
+
+/**
+ * Parses the optional multipart `context_refs` text form field on
+ * `POST /api/v1/handoffs/upload` (CTX-002, CTX-009, §44.7): duplicate parts,
+ * malformed JSON, non-arrays, or invalid/oversized/>16 elements fail closed
+ * with `422 HANDOFF_INVALID_INPUT`.
+ */
+function parseMultipartContextRefs(values: readonly string[] | undefined): Result<string[] | undefined, AppError> {
+  if (values === undefined) return ok(undefined);
+  if (values.length > 1) {
+    return err(appError("HANDOFF_INVALID_INPUT", "context_refs multipart field must appear at most once"));
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(values[0] ?? "") as unknown;
+  } catch {
+    return err(appError("HANDOFF_INVALID_INPUT", "context_refs multipart field must be a JSON-encoded string array"));
+  }
+  return validateExplicitContextRefs(parsed, "HANDOFF_INVALID_INPUT");
 }

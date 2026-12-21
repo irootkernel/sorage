@@ -63,7 +63,9 @@ export const runtimeDoctorChecks: Record<
     const scriptArgs = process.argv[1]?.endsWith("main.ts")
       ? [process.argv[1], "__health-probe", daemon.host, String(daemon.port), config.installationId]
       : ["__health-probe", daemon.host, String(daemon.port), config.installationId];
-    const probe = spawnSync(process.execPath, scriptArgs, { timeout: 5000, encoding: "utf8" });
+    const probeEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete probeEnv.AQUARIUM_CONTEXT;
+    const probe = spawnSync(process.execPath, scriptArgs, { timeout: 5000, encoding: "utf8", env: probeEnv });
     if (probe.status === 0) {
       return ok("The daemon answers /api/v1/health with the expected installationId.");
     }
@@ -130,9 +132,12 @@ export const runtimeDoctorChecks: Record<
     if (!candidates.some((candidate) => plistPointsAtBinary(plist, candidate))) {
       return warning("The installed LaunchAgent plist points at a different sorage binary.");
     }
+    const printEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete printEnv.AQUARIUM_CONTEXT;
     const print = spawnSync("launchctl", ["print", `gui/${launchAgentUid()}/xyz.rootkernel.sorage`], {
       timeout: 5000,
       encoding: "utf8",
+      env: printEnv,
     });
     if (print.status !== 0) {
       return warning("The LaunchAgent plist exists but the agent is not bootstrapped in gui/$UID.");

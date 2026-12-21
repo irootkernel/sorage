@@ -182,7 +182,9 @@ export interface NodeLaunchAgentPortsOptions {
 
 function runLaunchctl(bin: string, args: string[], env: NodeJS.ProcessEnv) {
   try {
-    return spawnSync(bin, args, { timeout: LAUNCHCTL_TIMEOUT_MS, env, encoding: "utf8" });
+    const childEnv: NodeJS.ProcessEnv = { ...env };
+    delete childEnv.AQUARIUM_CONTEXT;
+    return spawnSync(bin, args, { timeout: LAUNCHCTL_TIMEOUT_MS, env: childEnv, encoding: "utf8" });
   } catch {
     return null;
   }

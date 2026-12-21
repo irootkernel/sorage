@@ -40,10 +40,19 @@ const WEB_START_INITIAL_POLL_MS = 200;
 const WEB_START_POLL_MAX_INTERVAL_MS = 1_000;
 
 export function createWebRuntimePorts(stateDir: string): WebRuntimePorts {
+  const daemonChildEnv = (): NodeJS.ProcessEnv => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env.AQUARIUM_CONTEXT;
+    return env;
+  };
   return {
     probeDaemon: (host, port) => {
       const invocation = selfInvocation(["__health-probe", host, String(port)]);
-      const probe = spawnSync(invocation.interpreter, invocation.args, { timeout: 5000, encoding: "utf8" });
+      const probe = spawnSync(invocation.interpreter, invocation.args, {
+        timeout: 5000,
+        encoding: "utf8",
+        env: daemonChildEnv(),
+      });
       return probe.status === 0;
     },
     spawnDaemon: () => {
@@ -51,7 +60,7 @@ export function createWebRuntimePorts(stateDir: string): WebRuntimePorts {
       const child = spawn(invocation.interpreter, invocation.args, {
         detached: true,
         stdio: "ignore",
-        env: process.env,
+        env: daemonChildEnv(),
       });
       child.unref();
     },
@@ -61,7 +70,7 @@ export function createWebRuntimePorts(stateDir: string): WebRuntimePorts {
       // single-use secret; the URL and the exit path are unchanged.
       if (process.env.SORAGE_WEB_SUPPRESS_OPEN === "1") return;
       if (process.platform === "darwin") {
-        const opener = spawn("open", [url], { detached: true, stdio: "ignore" });
+        const opener = spawn("open", [url], { detached: true, stdio: "ignore", env: daemonChildEnv() });
         opener.unref();
       }
     },

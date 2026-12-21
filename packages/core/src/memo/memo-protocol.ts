@@ -1,4 +1,4 @@
-import { validateSnapshotContextRefs } from "../shared/context-refs";
+import { validateExplicitContextRefs, validateSnapshotContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type Result } from "../shared/errors";
 import {
   type Memo,
@@ -52,6 +52,7 @@ export interface MemoCreateRequest {
   projectId: string;
   title: string;
   body: string;
+  context_refs?: string[];
 }
 export interface MemoStateRequest {
   expectedRowVersion: number;
@@ -102,13 +103,24 @@ function invalid(message: string): Result<never> {
 }
 
 export function parseMemoCreate(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<MemoCreateRequest> {
-  if (!memoObject(value, ["projectId", "title"], ["body"]) || !isMemoUuid(value.projectId))
+  if (!memoObject(value, ["projectId", "title"], ["body", "context_refs"]) || !isMemoUuid(value.projectId))
     return invalid("Invalid Memo create fields");
+  let contextRefs: string[] | undefined;
+  if (Object.hasOwn(value, "context_refs")) {
+    const checkedRefs = validateExplicitContextRefs(value.context_refs, "MEMO_INVALID_INPUT");
+    if (!checkedRefs.ok) return checkedRefs;
+    contextRefs = checkedRefs.value;
+  }
   const title = normalizeMemoTitle(value.title);
   if (!title.ok) return title;
   const body = validateMemoBody(Object.hasOwn(value, "body") ? value.body : "", bodyBound);
   if (!body.ok) return body;
-  return ok({ projectId: value.projectId, title: title.value, body: body.value });
+  return ok({
+    projectId: value.projectId,
+    title: title.value,
+    body: body.value,
+    ...(contextRefs !== undefined ? { context_refs: contextRefs } : {}),
+  });
 }
 
 export function parseMemoStateRequest(value: unknown): Result<MemoStateRequest> {
