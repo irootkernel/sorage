@@ -23,7 +23,7 @@ Delivery is sequential with exactly one review overlap, and the rules below are 
 
 This section is the only place in the repository where delivery status pointers live; a second location is a governance defect rather than redundancy.
 
-- **Active Epic:** EPIC-028
+- **Active Epic:** None
 - **Active Task:** None
 - **In Review Task:** None
 - **Next eligible Task:** None
@@ -798,9 +798,10 @@ The reviewed `error-renderings.json` diff changes only the common `INTERNAL_ERRO
 
 ## EPIC-028: Aquarium correlation references
 
-- **Status:** In Progress
+- **Status:** Completed
 - **Milestone:** M14
 - **Objective:** Record bounded Aquarium correlation references on Handoffs and Memos and return them in JSON, so Gul can link Sorage records to sessions, runs, commits and roadmap items without a central identifier authority and without the references ever becoming authority, identity or content.
+- **Validation record (assembled EPIC-028 validation, 2026-12-22):** all five member Tasks (`TASK-189` through `TASK-193`) landed linearly on local `main` (`7f1bf6c..565fbb3`, five commits) and passed independent three-way Assembled Validation (`ee`, `val-1`, `val-2`) with zero blocking defects. Full `make test` on the exact `TASK-193` code tree (328/328 test files, 3,462/3,462 tests: 1,275 unit, 1,764 integration, 165 contract, 257 E2E including `AJ-39` 5/5 and `AJ-38` 2/2, 1 release smoke; 0 failures), `bun run check:sot`, `bun run build:openapi -- --check`, `bun run build:web -- --check`, and authentic isolated pre-M14 binary drills (`ccba168e` and installed `v0.1.6`: Format 5 backup, `preflight` `upgrade_required` -> Schema `18 / m14-context-refs-v1` in-place upgrade -> `compatible`, Format 6 backup/restore round-trip with `redactWorkspacePaths: true`, pre-M14 exit-78 `STORAGE_SCHEMA_UNSUPPORTED` and `VAULT_SCHEMA_UNSUPPORTED` forward refusals with `version`/`--help` working, and matched-binary Format 5 rollback into a separate empty `SORAGE_HOME`) all succeeded with `~/.sorage` untouched. Published contract pins: `describe.capabilities: ["handoffs", "memos", "channels.read", "context_refs"]`, `docs/specs/schemas/openapi-v1.json` (`sha256:5db6253e93072bdc52ac40e9aabd0b8311b8a02a40d36a52bb792a1670ef940c`), and raw `GET /aquarium/v1/operations` (`sha256:81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922`; 74 operations, 76 errors, unchanged from K6). Recorded non-blocking notes: `SORAGE_VERSION` stays unchanged (`0.1.6`) with no release allocated, so whoever allocates the next release from `main` must update `CHANGELOG.md` `v0.1.7 - Unreleased` for one-way Schema 18 / Format 6 migration and `"context_refs"` capability before release QA; intermediate commits `ea36fbe` and `41dc345` carried a Web UI `memoReceipt` closed-key regression that `TASK-193`'s full gate caught and fixed in `565fbb3` with no release shipped in between; nothing was pushed, tagged, installed, or published.
 - **Detailed SOT:** [Aquarium cockpit dossier](../todo/aquarium-cockpit-dossier.md).
 - **Design basis:** Master's 2026-11-29 Aquarium cockpit decisions, Master D56 (`irootkernel/gul` Rev 1.7.0, commit `148b86b`), and [accepted ADR-0044](../architecture-decision-records/README.md#adr-0044-aquarium-correlation-references-in-m14) (adopted by `TASK-189` on 2026-12-22).
 - **Prerequisite:** `EPIC-026` is Completed. This Epic does not depend on `EPIC-027`; whichever is eligible first may run first under the active-slot rule.
