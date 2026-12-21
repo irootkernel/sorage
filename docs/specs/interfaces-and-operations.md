@@ -2945,7 +2945,7 @@ Each list endpoint declares its exact item array path, request continuation para
   - `api`: `[{ "base": "/api/v1", "contract": "openapi-3.1", "digest": "sha256:<64-lowercase-hex>", "envelope": "sorage.envelope/v1" }]`.
   - `manifest: "/aquarium/v1/operations"`.
   - `events`: `[{ "mode": "poll", "scope": "tool", "operation": "runtime.changes", "marker": "data.marker" }]` (until `TASK-182` adds `GET /api/v1/changes`, `TASK-179` emits `operation: "handoff.list", marker: "updatedSince"` and `TASK-182` switches it to `runtime.changes`).
-  - `required_headers: []`, `capabilities`: `["handoffs", "memos"]` in `TASK-179` extended to `["handoffs", "memos", "channels.read"]` in `TASK-181`, `content_origins: []`.
+  - `required_headers: []`, `capabilities`: `["handoffs", "memos"]` in `TASK-179` extended to `["handoffs", "memos", "channels.read"]` in `TASK-181` (and extended additively to `["handoffs", "memos", "channels.read", "context_refs"]` in M14 `TASK-192`; see [section 44.7](#447-cli-mcp-and-daemon-http-explicit-carriers-d13-r1-28-openapi-31-capabilities)), `content_origins: []`.
 - **`GET /aquarium/v1/operations` (`TASK-179`, `TASK-180`, `SVC-005`) — closed `R1-34` schema:** Returns the raw Aquarium manifest containing **ONLY** the closed Interface Set v1 §5.1/§5.2 keys (`schema: "aquarium.operation-manifest/v1"`, `tool: "sorage"`, `api: "/api/v1"`, `operations: [...]`, `errors: [...]`, and within each operation only `id`, `method`, `path`—with `path` API-base-relative under `api: "/api/v1"` and both `method` and `path` omitted only for route-less `backup.restore`—`operation`, `shape`, `class`, `remote`, `actor`, `idempotency`, `preconditions`, `effects`, `body`, `response`, `request_headers`, `response_headers`), derived from the same single route-metadata source that constructs the daemon router and generates the tracked OpenAPI 3.1 document so routes, manifest, and OpenAPI cannot drift. The manifest JSON MUST NOT include `digest`, `sensitivity`, or any other unrecognized policy key, because unrecognized policy keys fail `R1-34`.
 - **OpenAPI 3.1 generation and drift gate:** `TASK-179` generates one deterministic, repository-tracked single-file OpenAPI 3.1 JSON document for `/api/v1` (e.g. `docs/specs/schemas/openapi-v1.json`) carrying machine-readable per-field sensitivity via OpenAPI 3.1 extensions (e.g. `x-aquarium-sensitivity` on response schema properties matching [section 43.5](#435-field-sensitivity-classification-r3-09-r1-32)) plus a read-only `--check` verification wired into `make test-prepare` / `make test-contract` (following the `build:web -- --check` discipline of `ADR-0041`) that fails when the tracked OpenAPI file, the manifest, or the daemon router disagree.
 - **Digest byte rules (`R1-19`, Interface Set v1 §9.1):**
@@ -2977,7 +2977,7 @@ Under `R3-09`, `R1-32`, and Interface Set v1 §11, error filtering does not prot
 | `backup.status` | `lastAttempt.failureMessage`, `lastSuccess.failureMessage`, `lastCommit.failureMessage`, `lastPush.failureMessage`, `lastFailure.failureMessage` (raw Git/local failure text across all five `BackupRunRow` slots that may contain host paths or URLs) | None | `schedule`, `nextDueAt`, `repositorySizeBytes`, and structured fields `{id,triggeredBy,startedAt,finishedAt,outcome,snapshotOutcome,commitOutcome,pushOutcome,commitSha,failureCode}` of `lastAttempt`, `lastSuccess`, `lastCommit`, `lastPush`, `lastFailure` |
 | Any error envelope (`ok: false`) | `error.message`, `error.details`, `error.recovery`, `meta.requestId` (Interface Set v1 §2.4 D8 & §11: remote errors carry ONLY `{code, class, retryable}`; `meta.requestId` stays Mac-side audit only) | None | `error.code` (mapped against manifest `errors[]` to remote `{code, class, retryable}`) |
 
-Note that `diagnostics.get`, `vault.verify`, `backup.verify`, and `config.validate` are all `remote: false` (with `diagnostics.get` `local_only`), so their host paths and raw findings never enter a remote response.
+Note that `diagnostics.get`, `vault.verify`, `backup.verify`, and `config.validate` are all `remote: false` (with `diagnostics.get` `local_only`), so their host paths and raw findings never enter a remote response. From M14 (`TASK-192`, [section 44.6](#446-list-and-detail-dtos-verbatim-return-and-r3-09-browser-handle-boundary)), `handoff.list`, `handoff.get`, `memo.list`, and `memo.get` additionally expose `context_refs: string[]` marked `x-aquarium-sensitivity: "remote_safe"` with an `R3-09` note stating that Sorage returns references verbatim and Gul's `publicContextRefs` is the single browser handle boundary.
 
 ### 43.6 Static per-code error table (`TASK-180`, `SVC-008`)
 
@@ -3086,3 +3086,153 @@ Owned by `TASK-180` (`SVC-009`, `SVC-010`). The daemon recognizes all 11 advisor
 | `TASK-181` | Contract | Additive: three read-only zero-write Channel HTTP routes (`GET /api/v1/channels` cursor-paged, `GET /api/v1/channels/{channel}`, `GET /api/v1/channels/{channel}/messages`) and `channels.read` capability | None |
 | `TASK-182` | Contract | Additive: optional `?disposition=attachment` query parameter on `GET /api/v1/handoffs/{id}/artifact/content` and zero-write `GET /api/v1/changes` deterministic state-digest marker route (`events[]` updated to `runtime.changes`) | None |
 | `TASK-183` | Standard | Qualification, operations guide, and `v0.1.7` release-note preparation; no contract change | None |
+
+## 44. Aquarium correlation references, milestone M14
+
+This section owns the normative M14 interface contract adopted by `TASK-189` under [accepted ADR-0044](../architecture-decision-records/README.md#adr-0044-aquarium-correlation-references-in-m14) and [required-specification section 26](required-specification.md#26-aquarium-correlation-references-milestone-m14) (`CTX-001` through `CTX-010`).
+
+### 44.1 Normative external contract, grammar, native ref forms, and scope
+
+Sorage implements the Aquarium correlation-reference contract hosted in `irootkernel/gul`, `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", Rev 1.7.0 (D56), commit `148b86b` (superseding registration-era `a53dd0f35e14e687559f7a7f0cc8e32e719ea712`). That specification is an external contract only: Sorage MUST NOT declare or introduce any source, build, test, or runtime dependency on Gul (`GEN-009`, `GEN-010`, `CTX-001`).
+
+- **Canonical grammar and element bound (`CTX-001`):** Every reference MUST be a UTF-8 string matching `^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$` with `Buffer.byteLength(ref, "utf8") <= 256` (exact ASCII regex guarantees character count equals UTF-8 byte length; maximum length is `3 + 32 + 1 + 32 + 1 + 187 = 256` bytes). Leading or trailing whitespace is NOT trimmed — whitespace-padded strings fail grammar validation.
+- **Native Sorage reference forms (`CTX-001`):**
+
+| Native ref form | Stored `context_refs`? | HTTP / Gul surface | Notes |
+|---|---|---|---|
+| `aq:sorage:handoff:<uuid>` | Yes (Handoffs persist `context_refs`) | Yes (`/api/v1/handoffs*`) | `<uuid>` is the lowercase canonical Handoff UUID |
+| `aq:sorage:memo:<uuid>` | Yes (Memos persist `context_refs`) | Yes (`/api/v1/memos*`) | `<uuid>` is the lowercase canonical Memo UUID |
+| `aq:sorage:channel:<uuid>` | No (target-only) | Read-only (`/api/v1/channels*`) | Valid ref target for linking; Channels do NOT persist `context_refs` |
+| `aq:sorage:exchange:<uuid>` | No | None (CLI/MCP-only) | Valid ref target for linking; Exchanges have no HTTP or Gul surface and do NOT persist `context_refs` |
+
+- **Domain scope and non-authority (`CTX-001`):** Persistent `context_refs` is stored on Handoffs and Project Memos only. References are never redacted by `gitBackup.snapshot.redactWorkspacePaths`. A reference is strictly an attribution/linking hint: it NEVER grants workflow, participant, User-admin, execution, tool, commit, deletion, or access authority, and Sorage NEVER resolves or dereferences foreign tool references.
+
+### 44.2 Bounds, explicit-first merge, deduplication, and fail-closed validation
+
+- **Hard bounds (`CTX-002`):**
+  - Maximum references per persisted record: **16**.
+  - Maximum length per reference: **256 UTF-8 bytes**.
+  - Maximum raw size of `AQUARIUM_CONTEXT`: **4,096 raw UTF-8 bytes** (`Buffer.byteLength(rawEnvValue, "utf8") <= 4096`), checked **before** JSON parsing.
+- **Explicit-first merge and deduplication (`CTX-002`):**
+  1. Validate explicit caller-supplied references first, **before deduplication**: if `explicitRefs.length > 16`, or if any element is not a string, exceeds 256 UTF-8 bytes, or fails the `CTX-001` regex, fail closed immediately before any domain effect.
+  2. Build the merged array by iterating `explicitRefs` in caller order, appending each reference whose exact string has not yet been seen (preserving first occurrence).
+  3. On eligible short-lived CLI commands only (`sorage send`, `sorage memo add`), parse and filter ambient references from `AQUARIUM_CONTEXT` under [section 44.3](#443-ambient-aquarium_context-intake-cli-only-isolation-and-single-stderr-diagnostic), then append each valid unseen ambient reference in array order while `merged.length < 16`. Any valid unseen ambient reference beyond slot 16 is dropped and counted toward the single stderr diagnostic.
+- **Fail-closed explicit validation error mapping (`CTX-002`):**
+
+| Surface | Trigger (before deduplication) | Error / exit contract | Side effects |
+|---|---|---|---|
+| CLI `sorage send --context-ref`, `sorage memo add --context-ref` | Malformed or >256B `--context-ref`, or >16 `--context-ref` flags supplied | CLI usage error, **exit `2`** (standard CLI usage class) | None (before storage/staging/mutation) |
+| MCP `handoff_send`, `memo_add` | `context_refs` not an array, non-string/malformed/>256B element, or >16 elements | JSON-RPC protocol error **`-32602`** before spawning any CLI child | None (zero child processes spawned) |
+| Daemon HTTP `POST /api/v1/memos` (JSON `context_refs`, multipart `meta.context_refs`) | Non-array, non-string/malformed/>256B element, or >16 elements | HTTP **`422 MEMO_INVALID_INPUT`** (exit `64` catalogue mapping) | None (before normalization, receipt lookup, or write) |
+| Daemon HTTP `POST /api/v1/handoffs/import-path` (JSON `context_refs`), `POST /api/v1/handoffs/upload` (multipart JSON-array `context_refs` form field) | Non-JSON/non-array, non-string/malformed/>256B element, or >16 elements | HTTP **`422 HANDOFF_INVALID_INPUT`** (exit `64` catalogue mapping) | None (before source checks, staging, receipt lookup, or write) |
+
+### 44.3 Ambient `AQUARIUM_CONTEXT` intake, CLI-only isolation, and single stderr diagnostic
+
+- **CLI-only reader boundary (`CTX-003`, `CTX-008`, D13):** ONLY short-lived CLI invocations of `sorage send` and `sorage memo add` read `process.env.AQUARIUM_CONTEXT`. Every other CLI command (including reads, `revise`, `memo update`, `channel *`, `exchange *`, `preflight`, `send --replay-only`, and `memo add --replay-only`), the `sorage mcp` server, and the Sorage daemon MUST NEVER read `AQUARIUM_CONTEXT`.
+- **Expected variable payload:** When `AQUARIUM_CONTEXT` is unset or empty (`""`), no ambient references are added and no diagnostic is emitted. Otherwise it MUST be a UTF-8 JSON object of at most 4,096 raw UTF-8 bytes with `{ "v": 1, "refs": [ ... ] }`:
+  - `v` MUST be strict integer `1` (`typeof parsed.v === "number" && Number.isInteger(parsed.v) && parsed.v === 1`; `"1"`, `1.5`, `2`, `true`, `null`, or missing `v` all fail).
+  - `refs` MUST be a JSON array (`Array.isArray(parsed.refs)`).
+  - Unknown top-level keys alongside `v` and `refs` are **ignored silently** without emitting a diagnostic (forward compatibility).
+- **Whole-variable ignore vs per-element drop (`CTX-003`):**
+  - **Ignore entire variable** (zero ambient refs kept, emit 1 stderr diagnostic, command proceeds exit `0`): raw value exceeds 4,096 UTF-8 bytes; value contains invalid UTF-8 / unpaired surrogates or fails `JSON.parse`; parsed value is not a plain JSON object (`null`, array, primitive); `v !== 1`; or `refs` is missing or not an array.
+  - **Drop elements individually** (keep remaining valid ambient refs in order up to slot 16, emit 1 stderr diagnostic, command proceeds exit `0`): any element of `refs` that is not a string, exceeds 256 UTF-8 bytes, or fails the `CTX-001` regex; and any valid unseen ambient reference that does not fit because the merged list has already reached 16 entries. Duplicate ambient references that already appeared in explicit refs or earlier in `refs` are deduplicated silently without emitting a diagnostic.
+- **Exact single stderr diagnostic format (`CTX-003`):** Whenever one or more ambient ignore or drop conditions occur during a `sorage send` or `sorage memo add` invocation, Sorage MUST emit **exactly one** single-line diagnostic on `stderr` prefixed with `sorage: warning: AQUARIUM_CONTEXT ` in both human mode and `--json` mode, naming the concise reason and drop counts while NEVER echoing raw untrusted variable payloads or arbitrary secrets, and MUST keep `stdout` pure JSON (`sorage.envelope/v1` unchanged; no new JSON envelope warning key):
+  - Whole-variable ignore examples: `sorage: warning: AQUARIUM_CONTEXT ignored (exceeds 4096 bytes)` · `sorage: warning: AQUARIUM_CONTEXT ignored (invalid JSON)` · `sorage: warning: AQUARIUM_CONTEXT ignored (unsupported version)` · `sorage: warning: AQUARIUM_CONTEXT ignored (invalid structure)`.
+  - Per-element / overflow drop example: `sorage: warning: AQUARIUM_CONTEXT dropped <invalidCount> invalid and <overflowCount> overflowing reference(s)` (or naming only the non-zero category, e.g. `dropped 2 invalid reference(s)` / `dropped 3 reference(s) beyond the 16-reference limit`). Even when both invalid elements and >16 overflow occur in one invocation, they MUST be combined into **one single stderr line**.
+
+### 44.4 D11 identity, digest, prompt exclusion, and replay invariance
+
+- **Strict exclusion (`CTX-004`, D11):** `context_refs` MUST NOT enter:
+  - Handoff `send` or `import-path` or `upload` idempotency request hashes;
+  - Memo `add` normalized application idempotency request hashes;
+  - Artifact or shared-content SHA-256 digests (`artifacts.sha256`, `content_records.sha256`);
+  - Source identity digests (including sender identity, `senderWorkspaceKey` / `workspaceKey`, and preflight fingerprints);
+  - Deduplication keys (such as Channel content-duplicate hashes or fetch-cache content keys);
+  - Append-only domain event rows (`events` table or `snapshots/events.jsonl` metadata);
+  - Model prompts or agent execution instructions.
+- **Replay invariance (`CTX-004`):** When `sorage send`, `POST /api/v1/handoffs/import-path`, `POST /api/v1/handoffs/upload`, `sorage memo add`, `POST /api/v1/memos`, or MCP `handoff_send` / `memo_add` matches an eligible unexpired idempotency receipt (in either `execute` or `replay-only` mode), the first-recorded `context_refs` value in the committed outcome wins even if the replayed request supplies different, additional, or empty `context_refs` (and MUST NEVER fail with `IDEMPOTENCY_CONFLICT`). Note that malformed or >16 explicit `context_refs` still fail input validation before receipt lookup (`CTX-002`). Legacy unexpired Memo receipts created before M14 whose stored `response_json` lacks `context_refs` MUST normalize to `context_refs: []` on replay so every returned `MemoDetail` satisfies `CTX-007`.
+
+### 44.5 Git repository and worktree anchors (§7.3) and non-auto-computation
+
+Under Interface Set v1 §7.3 (D12), callers and harnesses link work to Git repositories and worktrees using opaque SHA-256 anchors over canonical real paths; raw filesystem paths are NEVER valid correlation references (`CTX-005`):
+
+- `aq:git:repo:<sha256>`: `<sha256>` is the 64-character lowercase hexadecimal SHA-256 digest of the exact raw OS bytes of the canonical absolute path of the Git common directory (`git rev-parse --path-format=absolute --git-common-dir`, resolved via `realpath(3)` / `fs.realpathSync.native`, never `fs.realpathSync`, preserving on-disk case spelling on case-insensitive volumes such as APFS, with no trailing slash unless `/`, no trailing newline, no trailing NUL, and no Unicode normalization or case folding, per Interface Set v1 §7.3). Every linked worktree of the same repository yields the exact same `aq:git:repo:<sha256>`.
+- `aq:git:worktree:<sha256>`: `<sha256>` is the 64-character lowercase hexadecimal SHA-256 digest of the exact raw OS bytes of the canonical absolute path of the worktree top-level directory (`git rev-parse --path-format=absolute --show-toplevel`, resolved via `realpath(3)` / `fs.realpathSync.native`, never `fs.realpathSync`, preserving on-disk case spelling on case-insensitive volumes, with no trailing slash, no trailing newline, no trailing NUL, and no Unicode normalization or case folding, per Interface Set v1 §7.3). Each linked worktree yields its own distinct `aq:git:worktree:<sha256>`.
+- **Verified reference test vectors (including normative Interface Set v1 §7.3 vectors):**
+
+| Canonical `realpath(3)` input (exact OS bytes, no trailing slash/LF/NUL) | Anchor kind | Expected correlation reference |
+|---|---|---|
+| `/Users/example/src/project/.git` | Git common dir (normative Interface Set v1 §7.3) | `aq:git:repo:def1d916fe498a7319bc673ab7ab69b8e31e6404cdaa56222bd5ea613a920ac4` |
+| `/Users/example/src/project` | Main worktree toplevel (normative Interface Set v1 §7.3) | `aq:git:worktree:af0505fdc612ecfe26f0a012a3955d641b8851a8f20eec2173e04537937331b1` |
+| `/Users/alice/work/example/.git` | Git common dir (additional linked-worktree example) | `aq:git:repo:a54bac72bbe6f965000b9753b3ee42431cf68425e7932ebf3535f4a4eeeac325` |
+| `/Users/alice/work/example-wt` | Linked worktree toplevel (sharing `/Users/alice/work/example/.git`) | `aq:git:worktree:e273a037572c28f3860d9723276b9b7832bd37f3ef81372ecb60e22becd454ee` |
+
+- **Non-auto-computation rule (`CTX-005`):** Sorage MUST NOT auto-compute or auto-inject `aq:git:repo:<sha256>` or `aq:git:worktree:<sha256>` on Handoffs or Memos. Auto-injection would consume up to two of the caller's 16 slots and behave inconsistently across CLI, daemon HTTP, non-Git directories, and multi-binding Projects. Any caller-supplied `aq:git:repo:<sha256>` or `aq:git:worktree:<sha256>` reference (explicit or ambient) is validated against `CTX-001` and persisted verbatim.
+
+### 44.6 List and detail DTOs, verbatim return, and `R3-09` browser handle boundary
+
+- **Additive DTO field (`CTX-007`):** Every Handoff and Memo list and detail representation across CLI (`--json`), daemon HTTP (`/api/v1`), and MCP tool results MUST include `context_refs: string[]`, always present and serialized as `[]` when no references were recorded:
+  - `HandoffView` (returned by `sorage get`, `sorage inbox`, `sorage outbox`, and view-returning Handoff mutations; HTTP `GET /api/v1/handoffs`, `GET /api/v1/handoffs/{id}`, and view-returning Handoff mutations; MCP `handoff_get`, `handoff_inbox`, `handoff_outbox`, and view-returning Handoff MCP tools). `SendOutcome` / `SentHandoff` (returned by `sorage send`, `sorage send --replay-only`, `POST /api/v1/handoffs/import-path`, `POST /api/v1/handoffs/upload`, and MCP `handoff_send`) stays unchanged; callers read persisted `context_refs` from `HandoffView` (`get`, `inbox`, `outbox`, and view-returning mutations).
+  - `MemoDetail` (returned by `sorage memo show`, `sorage memo add`, `sorage memo update`, `done`, `dismiss`, `reopen`; HTTP `GET /api/v1/memos/{id}` and Memo mutations; MCP `memo_*` tools).
+  - `MemoSummary` (returned in `data.items[]` of `sorage memo list`, HTTP `GET /api/v1/memos`, and MCP `memo_list`).
+  - Note: Existing Handoff/Memo DTOs use camelCase for historical Sorage fields while the cross-tool Aquarium wire field name is `context_refs` verbatim as mandated by Interface Set v1 and Master D56.
+- **`R3-09` single browser handle boundary (`CTX-007`):** Sorage MUST return stored `context_refs` verbatim in every CLI, HTTP, and MCP list/detail DTO and MUST NOT maintain a cross-tool handle prefix filter inside Sorage. Under Master D56, Gul's `publicContextRefs` is the single browser handle boundary responsible for filtering foreign handle prefixes before rendering in remote browsers.
+- **No query filter (`CTX-007`):** M14 adds NO `?context_ref=` HTTP query parameter and no `--context-ref` list filter on Handoff or Memo list commands (not required by D56).
+
+### 44.7 CLI, MCP, and Daemon HTTP explicit carriers (`D13`, `R1-28`, OpenAPI 3.1, capabilities)
+
+- **CLI (`TASK-191`, `CTX-008`):**
+  - `sorage send` accepts repeatable `--context-ref <ref>`. In a multi-recipient fan-out (`--to p1 --to p2`), the single validated and merged `context_refs` array is persisted identically onto every created Handoff in the Dispatch Group.
+  - `sorage memo add` accepts repeatable `--context-ref <ref>`.
+  - Neither `sorage revise` nor `sorage memo update` adds `--context-ref` in M14 (`context_refs` is creation-time metadata).
+- **MCP (`TASK-192`, `CTX-008`, `D13`):**
+  - `handoff_send` and `memo_add` accept optional `context_refs?: string[]` in their JSON Schema input contracts (`type: "array"`, `items: { type: "string" }`, `maxItems: 16`).
+  - Before spawning any child process, the MCP adapter validates `context_refs` fail-closed under `CTX-001` and `CTX-002` (rejecting non-arrays, non-strings, >256-byte items, regex failures, and >16 elements pre-dedup with JSON-RPC `-32602` and zero child spawn), then passes each validated ref as a repeatable `--context-ref <ref>` argument to the child CLI process.
+  - **Mandatory child env stripping in both long-lived processes (`D13`, Interface Set v1 §7.4, `TASK-192`):** Both long-lived Sorage processes (`sorage mcp` and the Sorage daemon) MUST NEVER read `AQUARIUM_CONTEXT` and MUST remove/strip `AQUARIUM_CONTEXT` from every spawned child process environment: `sorage mcp` MUST explicitly strip `AQUARIUM_CONTEXT` from the environment of every spawned CLI tool child AND every spawned Exchange-keeper child, and the Sorage daemon MUST delete `AQUARIUM_CONTEXT` at daemon startup (and strip it from any spawned helper/Git/doctor child process environment).
+- **Daemon HTTP explicit carriers and `R1-28` settlement (`TASK-192`, `CTX-009`, `SVC-009`):**
+  - The daemon MUST NEVER read `AQUARIUM_CONTEXT` and MUST strip/delete `AQUARIUM_CONTEXT` at startup and from every spawned child process environment (`CTX-008`, Interface Set v1 §7.4).
+  - The `Aquarium-Context` HTTP header remains strictly advisory and audit-only (`SVC-009`, logged in `logs/sorage.log` beside `requestId` on ordinary logged daemon requests; validated under [section 43.8](#438-advisory-i2-client-context-header-intake-and-refusal-policy); NEVER merged into or persisted as `context_refs`). This settles dossier item `R1-28` under Master D56.
+  - Explicit request fields are the sole persisted HTTP carrier on the four daemon creation surfaces:
+    1. `POST /api/v1/memos` (`application/json`, `MemoAddJson`, client UDS and loopback): optional top-level `context_refs?: string[]`; invalid input fails `422 MEMO_INVALID_INPUT`.
+    2. `POST /api/v1/memos` (`multipart/form-data`, `MemoAddMultipart`, client UDS and loopback): optional `context_refs?: string[]` inside the JSON `meta` part (`meta.context_refs`); invalid input fails `422 MEMO_INVALID_INPUT`.
+    3. `POST /api/v1/handoffs/import-path` (`application/json`, loopback `local_only`): optional top-level `context_refs?: string[]`; invalid input fails `422 HANDOFF_INVALID_INPUT`.
+    4. `POST /api/v1/handoffs/upload` (`multipart/form-data`, loopback `local_only`): optional `context_refs` multipart text form field containing a JSON-encoded string array (e.g. `["aq:sorage:memo:..."]`); malformed JSON, non-array, duplicate `context_refs` form parts, or invalid/oversized/>16 elements fail `422 HANDOFF_INVALID_INPUT`.
+- **OpenAPI 3.1, `describe.capabilities`, and unchanged operation manifest (`TASK-192`, `CTX-009`):**
+  - `docs/specs/schemas/openapi-v1.json` is updated additively in `TASK-192` for both request schemas (`MemoAddJson`, `MemoAddMultipart` `meta`, `HandoffImportPathRequest`, `HandoffUploadRequest`) and response schemas (`HandoffView`, `MemoDetail`, `MemoSummary`; no release ships between `TASK-191` and `TASK-192`), annotating response `context_refs` properties with `x-aquarium-sensitivity: "remote_safe"` and a description noting `R3-09` (Sorage returns refs verbatim; Gul `publicContextRefs` is the single browser handle boundary). Updating the OpenAPI file updates `describe.api[0].digest` accordingly.
+  - `GET /aquarium/v1/describe` adds `"context_refs"` to `capabilities`, emitting `["handoffs", "memos", "channels.read", "context_refs"]`.
+  - `GET /aquarium/v1/operations` adds zero new routes, zero new request shapes, and zero new error codes: it MUST remain at **74 operations** and **76 errors** with an **unchanged raw-byte SHA-256** (`sha256:81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922`).
+
+### 44.8 Schema 18 (`18 / m14-context-refs-v1`), Backup Format 6 (`formatVersion: 6`), and rollback
+
+- **Additive SQLite migration `18 / m14-context-refs-v1` (`TASK-190`, `CTX-006`, `SHR-009`):**
+  - Append `{ version: 18, name: "m14-context-refs-v1" }` to `KNOWN_SCHEMA_HISTORY` (`packages/core/src/shared/known-schemas.ts`). No existing `SCHEMA_SURFACE_FLOORS` change (`operational: 1`, `preflight: 1`, `send-replay: 4`, `memo: 7`, `channel: 11`, `exchange: 16`).
+  - Migration 18 is strictly additive with **no table rebuilds**:
+
+```sql
+ALTER TABLE handoffs ADD COLUMN context_refs_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE project_memos ADD COLUMN context_refs_json TEXT NOT NULL DEFAULT '[]';
+```
+
+  - Persisted column values MUST be canonical compact JSON arrays of validated deduplicated strings (e.g. `[]` or `["aq:..."]`, at most 16 items). Existing pre-M14 rows automatically default to `'[]'` (`[]` in DTOs).
+  - Pre-M14 binaries carrying `admitKnownAppliedHistory` fail closed on a Schema 18 database with `STORAGE_SCHEMA_UNSUPPORTED` (HTTP 422, CLI exit 78) before operational work, while offline `version` and `help` continue working.
+- **Global Snapshot Format 6 (`formatVersion: 6`) (`TASK-190`, `CTX-006`, `SHR-010`):**
+  - Advance the single global snapshot writer from `formatVersion: 5` to `formatVersion: 6`.
+  - `snapshots/manifest.json` keeps the exact Format 5 keys (`formatVersion: 6`, `counts: { projects, handoffs, events, artifacts, memos, channels, exchanges }`, `memoDigests`, `contentDigests`) with canonical deterministic serialization.
+  - Every Format 6 Handoff shard (`snapshots/handoffs/<xx>/<id>.json`) and Memo shard (`snapshots/memos/<xx>/<id>.json`) carries the required closed field `context_refs: string[]` (`[]` when empty), serialized in exact stored order and **NEVER** redacted when `gitBackup.snapshot.redactWorkspacePaths` is `true`.
+  - Format 6 verification, restore dry-run, and restore validate `context_refs` strictly on every Handoff and Memo shard: must be an array of at most 16 distinct strings each ≤256 UTF-8 bytes matching the `CTX-001` regex; malformed, duplicate, oversized, or missing `context_refs` in a Format 6 shard fails restore atomically before mutation (`VAULT_INTEGRITY_ERROR`).
+  - **Legacy Format 1–5 preservation:** All Format 1–5 restore readers remain intact and unmodified in semantics; restoring any valid Format 1–5 backup defaults restored Handoff and Memo `context_refs` to `[]`. Format 1–5 snapshots that carry an unrecognized `context_refs` key stay rejected by closed legacy validation.
+  - **Forward-format refusal:** Pre-M14 binaries reject Format 6 snapshots before any import with `VAULT_SCHEMA_UNSUPPORTED` (HTTP 409, CLI exit 78), and M14 binaries reject any `formatVersion > 6` with `VAULT_SCHEMA_UNSUPPORTED`.
+- **Upgrade and rollback procedure (`CTX-006`, `CTX-010`):**
+  - Stop all pre-M14 CLI writers, daemon, MCP servers, and scheduled backups before upgrading; take and verify a pre-upgrade Format 5 backup with the pre-M14 executable.
+  - Schema `17 -> 18` and Format `5 -> 6` are one-way; Sorage never downgrades a live database in place.
+  - Rollback restores the verified pre-upgrade Format 5 backup using the **matched pre-M14 executable** into a **separate empty `SORAGE_HOME`** (preserving any post-upgrade records separately first).
+
+### 44.9 Per-Task contract compatibility and migration classification (`EPIC-028`)
+
+| Task | Contract class | Compatibility classification | Migration impact |
+|---|---|---|---|
+| `TASK-189` | Contract (design-only) | Additive documentation adoption of `ADR-0044`, dated amendments to `ADR-0027`, `ADR-0034`, `ADR-0037`, and `ADR-0042`, `CTX-001`–`CTX-010`, section 44, `AJ-39`, and Gate M14; `intentional no-note` for `CHANGELOG.md` | None (design-only; no code, schema, config, Vault, or backup file changed) |
+| `TASK-190` | Contract | Operationally breaking one-way storage/backup generation (`schema 17 -> 18`, `formatVersion 5 -> 6`) for pre-M14 executables (guarded pre-M14 binaries fail closed with `STORAGE_SCHEMA_UNSUPPORTED` / `VAULT_SCHEMA_UNSUPPORTED`); non-breaking for existing data and Format 1–5 legacy restore readers (defaulting legacy rows to `[]`); zero change to idempotency hashes or content digests | Additive SQLite migration `18 / m14-context-refs-v1` (no table rebuild) + Format 6 snapshot export; matched-binary Format 5 separate-home rollback; no `config.schema.json` change |
+| `TASK-191` | Contract | Additive CLI and read-DTO surface: `context_refs: string[]` on `HandoffView`, `MemoDetail`, and `MemoSummary` across CLI/HTTP/MCP reads; repeatable `--context-ref` and CLI-only `AQUARIUM_CONTEXT` intake with single stderr diagnostic on `sorage send` and `sorage memo add`; D11 replay invariance (legacy Memo receipts default to `[]`); zero new error codes or exit classes | None beyond `TASK-190` |
+| `TASK-192` | Contract | Additive MCP, daemon HTTP, OpenAPI, and describe surface: optional `context_refs?: string[]` on MCP `handoff_send` and `memo_add` (fail-closed `-32602` pre-spawn); mandatory `AQUARIUM_CONTEXT` stripping in BOTH long-lived processes (`sorage mcp` for every spawned tool child and Exchange-keeper child, and Sorage daemon deleting `AQUARIUM_CONTEXT` at startup and stripping it from every spawned child); explicit HTTP `context_refs` on `POST /api/v1/memos` (JSON & multipart `meta`), `POST /api/v1/handoffs/import-path`, and `POST /api/v1/handoffs/upload` (`Aquarium-Context` header stays advisory-only); additive `docs/specs/schemas/openapi-v1.json` updates for BOTH request and response schemas (no release ships between `TASK-191` and `TASK-192`, updating `describe.api[0].digest`) and `describe.capabilities` adding `"context_refs"`; `GET /aquarium/v1/operations` unchanged (74 ops, 76 errors, identical SHA-256) | None beyond `TASK-190` |
+| `TASK-193` | Standard | Assembled Gate M14 qualification (`AJ-39`, drills, `make test`), recording the new `docs/specs/schemas/openapi-v1.json` SHA-256 and unchanged manifest SHA-256 (`81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922`) for Gul `E31-T1`, plus `docs/ops/README.md` and `skills/use-sorage/SKILL.md` guidance; no contract change | None |
