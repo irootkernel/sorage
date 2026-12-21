@@ -1,4 +1,5 @@
 import { decodeCursor, encodeCursor, filterHash } from "../primitives/cursor";
+import { validateExplicitContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type AppError, type Result } from "../shared/errors";
 import { buildContentStorageKey, CONTENT_INLINE_MAX_UTF8_BYTES } from "../content/content";
 import {
@@ -547,9 +548,16 @@ export function addMemo(
   input: unknown,
   execution: MemoExecution = { mode: "execute" },
   accepted?: AcceptedMemoBody,
+  contextRefs?: readonly string[],
 ): Result<MemoReceipt> {
   const request = parseMemoCreate(input, ports.maxBytes);
   if (!request.ok) return request;
+  let validatedContextRefs: string[] = [];
+  if (contextRefs !== undefined) {
+    const checkedRefs = validateExplicitContextRefs(contextRefs, "MEMO_INVALID_INPUT");
+    if (!checkedRefs.ok) return checkedRefs;
+    validatedContextRefs = checkedRefs.value;
+  }
   const { projectId, title } = request.value;
   const hasInlineBody = Object.hasOwn(input as Record<string, unknown>, "body");
   if (accepted !== undefined && hasInlineBody) return invalid();
@@ -601,7 +609,12 @@ export function addMemo(
         plan.kind === "file"
           ? { kind: "file", identity: { recordId: plan.contentId, sizeBytes: plan.sizeBytes, sha256: plan.sha256 } }
           : { kind: "inline", text: plan.kind === "inline" ? plan.text : "" };
-      const created = createMemoSnapshot(memoId, projectId, { title, body: replacement }, now);
+      const created = createMemoSnapshot(
+        memoId,
+        projectId,
+        { title, body: replacement, contextRefs: validatedContextRefs },
+        now,
+      );
       if (!created.ok) return created;
       const memo: MemoSnapshot =
         plan.kind === "inline"

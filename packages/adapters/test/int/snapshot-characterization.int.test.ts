@@ -5,12 +5,18 @@ import { join } from "node:path";
 import {
   backupRestore,
   backupVerify,
+  contextRefsHandoffBase,
+  contextRefsMemoBase,
   exportSnapshot,
   initializeInstallation,
   ok,
+  redactSnapshotDataV4,
   type Result,
   type SnapshotFile,
   snapshotFilesV5,
+  snapshotFilesV6,
+  upgradeSnapshotHandoffToV6,
+  upgradeSnapshotMemoToV6,
 } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createNodeBackupCommandPorts } from "../../src/backup-command-ports";
@@ -124,7 +130,7 @@ describe("TASK-165 frozen provenance and regular-file fixture integrity", () => 
 });
 
 describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/D2)", () => {
-  it("matches frozen v5-notices byte-for-byte via production exportSnapshot and direct snapshotFilesV5", () => {
+  it("matches frozen v5-notices byte-for-byte via snapshotFilesV5 and exports deterministic Format 6 via exportSnapshot", () => {
     const home = makeTempDir("sorage-task165-v5-notices-");
     const vault = join(home, "vault");
     seedPrimaryInstallation(home, vault);
@@ -137,33 +143,48 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
     const exportPorts = unwrap(backupPorts.exportPorts(), "v5-notices exportPorts");
     unwrap(exportSnapshot(exportPorts), "production exportSnapshot");
 
-    const expected = readTreeBuffers(join(TASK165_FIXTURE_ROOT, "v5-notices", "snapshots"));
+    const expectedV5 = readTreeBuffers(join(TASK165_FIXTURE_ROOT, "v5-notices", "snapshots"));
     const actualFromExport = readTreeBuffers(join(vault, "snapshots"));
-    assertBufferTreesEqual(actualFromExport, expected, "v5-notices via exportSnapshot");
+    expect(JSON.parse(actualFromExport["manifest.json"]?.toString("utf8") ?? "{}").formatVersion).toBe(6);
 
     // Re-exporting unchanged state is byte-identical.
     unwrap(exportSnapshot(exportPorts), "second production exportSnapshot");
-    assertBufferTreesEqual(readTreeBuffers(join(vault, "snapshots")), expected, "v5-notices determinism");
+    assertBufferTreesEqual(readTreeBuffers(join(vault, "snapshots")), actualFromExport, "v6-notices determinism");
 
-    // Direct snapshotFilesV5 on readSnapshotData() matches production exportSnapshot byte-for-byte.
+    // Direct snapshotFilesV5 on V5-projected data still matches frozen v5-notices byte-for-byte.
     const rawData = unwrap(exportPorts.readSnapshotData(), "v5-notices readSnapshotData");
-    if (!("exchanges" in rawData)) throw new Error("Expected V5 snapshot data");
+    if (!("exchanges" in rawData)) throw new Error("Expected V6 snapshot data");
+    const v5Projected = {
+      ...redactSnapshotDataV4({
+        ...rawData,
+        handoffs: rawData.handoffs.map((h) => ("context_refs" in h ? contextRefsHandoffBase(h) : h)),
+        ...(rawData.memos === undefined
+          ? {}
+          : { memos: rawData.memos.map((m) => ("context_refs" in m ? contextRefsMemoBase(m) : m)) }),
+      }),
+      exchanges: rawData.exchanges,
+      exchangeRepresentation: rawData.exchangeRepresentation ?? ("notices" as const),
+    };
+    const directV5 = unwrap(snapshotFilesV5(v5Projected), "snapshotFilesV5(notices)");
+    assertBufferTreesEqual(snapshotFilesToMap(directV5.files), expectedV5, "v5-notices via snapshotFilesV5");
+
+    // Injected exportSnapshot matches production Format-6 exportSnapshot byte-for-byte.
     const redactedExport = unwrap(
       exportSnapshot({
         vaultPath: vault,
         redactWorkspacePaths: true,
         readSnapshotData: () => ok(rawData),
         writeSnapshotTree: (files) => {
-          assertBufferTreesEqual(snapshotFilesToMap(files), expected, "v5-notices via injected exportSnapshot");
+          assertBufferTreesEqual(snapshotFilesToMap(files), actualFromExport, "v6-notices via injected exportSnapshot");
           return ok(undefined);
         },
       }),
-      "injected v5-notices exportSnapshot",
+      "injected v6-notices exportSnapshot",
     );
-    expect(redactedExport.files).toBe(Object.keys(expected).length);
+    expect(redactedExport.files).toBe(Object.keys(actualFromExport).length);
   });
 
-  it("matches frozen v5-foundation byte-for-byte via snapshotFilesV5 and injected exportSnapshot (omitted & explicit)", () => {
+  it("matches frozen v5-foundation byte-for-byte via snapshotFilesV5 and emits Format 6 via injected exportSnapshot (omitted & explicit)", () => {
     const home = makeTempDir("sorage-task165-v5-foundation-");
     const vault = join(home, "vault");
     seedPrimaryInstallation(home, vault);
@@ -173,6 +194,19 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
 
     const direct = unwrap(snapshotFilesV5(foundationData), "snapshotFilesV5(foundation)");
     assertBufferTreesEqual(snapshotFilesToMap(direct.files), expected, "v5-foundation via snapshotFilesV5");
+
+    const { handoffs: fHandoffs, memos: fMemos, ...fRest } = foundationData;
+    const expectedV6 = snapshotFilesToMap(
+      unwrap(
+        snapshotFilesV6({
+          ...fRest,
+          handoffs: fHandoffs.map(upgradeSnapshotHandoffToV6),
+          ...(fMemos === undefined ? {} : { memos: fMemos.map(upgradeSnapshotMemoToV6) }),
+          exchangeRepresentation: "foundation",
+        }),
+        "snapshotFilesV6(foundation)",
+      ).files,
+    );
 
     // Injected exportSnapshot with exchangeRepresentation omitted exercises `?? "foundation"`.
     const { exchangeRepresentation: _omitted, ...withoutRep } = foundationData;
@@ -189,7 +223,7 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
       }),
       "injected exportSnapshot (omitted representation)",
     );
-    assertBufferTreesEqual(snapshotFilesToMap(omittedFiles), expected, "v5-foundation via exportSnapshot default");
+    assertBufferTreesEqual(snapshotFilesToMap(omittedFiles), expectedV6, "v6-foundation via exportSnapshot default");
 
     // Injected exportSnapshot with explicit "foundation".
     let explicitFiles: SnapshotFile[] = [];
@@ -205,10 +239,10 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
       }),
       "injected exportSnapshot (explicit foundation)",
     );
-    assertBufferTreesEqual(snapshotFilesToMap(explicitFiles), expected, "v5-foundation via exportSnapshot explicit");
+    assertBufferTreesEqual(snapshotFilesToMap(explicitFiles), expectedV6, "v6-foundation via exportSnapshot explicit");
   });
 
-  it("matches frozen v5-collaboration byte-for-byte from separate active-only installation via snapshotFilesV5 and injected exportSnapshot", () => {
+  it("matches frozen v5-collaboration byte-for-byte from separate active-only installation via snapshotFilesV5 and emits Format 6 via injected exportSnapshot", () => {
     const home = makeTempDir("sorage-task165-v5-collab-");
     const vault = join(home, "vault");
     seedActiveCollaborationInstallation(home, vault);
@@ -218,6 +252,18 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
 
     const direct = unwrap(snapshotFilesV5(collabData), "snapshotFilesV5(collaboration)");
     assertBufferTreesEqual(snapshotFilesToMap(direct.files), expected, "v5-collaboration via snapshotFilesV5");
+
+    const { handoffs: cHandoffs, memos: cMemos, ...cRest } = collabData;
+    const expectedV6 = snapshotFilesToMap(
+      unwrap(
+        snapshotFilesV6({
+          ...cRest,
+          handoffs: cHandoffs.map(upgradeSnapshotHandoffToV6),
+          ...(cMemos === undefined ? {} : { memos: cMemos.map(upgradeSnapshotMemoToV6) }),
+        }),
+        "snapshotFilesV6(collaboration)",
+      ).files,
+    );
 
     let injectedFiles: SnapshotFile[] = [];
     unwrap(
@@ -232,7 +278,7 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
       }),
       "injected exportSnapshot (collaboration)",
     );
-    assertBufferTreesEqual(snapshotFilesToMap(injectedFiles), expected, "v5-collaboration via exportSnapshot");
+    assertBufferTreesEqual(snapshotFilesToMap(injectedFiles), expectedV6, "v6-collaboration via exportSnapshot");
   });
 });
 
@@ -530,7 +576,7 @@ describe("TASK-165 adapter backupVerify & backupRestore first-error precedence c
     const src = seededVerifiableInstallation();
     const manifestPath = join(src.vault, "snapshots", "manifest.json");
     const raw = readFileSync(manifestPath, "utf8");
-    writeFileSync(manifestPath, raw.replace('"formatVersion": 5,', '"formatVersion": 5, "formatVersion": 5,'));
+    writeFileSync(manifestPath, raw.replace('"formatVersion": 6,', '"formatVersion": 6, "formatVersion": 6,'));
     writeFileSync(join(src.vault, "snapshots", "events.jsonl"), "not-json\n");
 
     const verifyPorts = unwrap(
@@ -546,7 +592,7 @@ describe("TASK-165 adapter backupVerify & backupRestore first-error precedence c
 
   it("rejects unsupported formatVersion in manifest.json before events.jsonl", () => {
     const src = seededVerifiableInstallation();
-    writeFileSync(join(src.vault, "snapshots", "manifest.json"), '{"formatVersion":6}\n');
+    writeFileSync(join(src.vault, "snapshots", "manifest.json"), '{"formatVersion":7}\n');
     writeFileSync(join(src.vault, "snapshots", "events.jsonl"), "not-json\n");
 
     const verifyPorts = unwrap(

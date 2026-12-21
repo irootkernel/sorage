@@ -7,7 +7,9 @@ import {
   type MemoSnapshot,
   type MemoState,
   ok,
+  parseContextRefsJson,
   type Result,
+  serializeContextRefsJson,
 } from "@sorage/core";
 import type { SorageSqlite } from "./sqlite/connection";
 
@@ -24,6 +26,7 @@ export interface MemoRow {
   updated_by: string;
   closed_at: string | null;
   closed_by: string | null;
+  context_refs_json: string;
 }
 
 export interface ContentJoinRow extends MemoRow {
@@ -38,6 +41,7 @@ export interface ContentJoinRow extends MemoRow {
 export const MEMO_SELECT = `SELECT m.id AS id, m.project_id AS project_id, m.title AS title, m.content_record_id AS content_record_id,
   m.state AS state, m.row_version AS row_version, m.created_at AS created_at, m.updated_at AS updated_at,
   m.created_by AS created_by, m.updated_by AS updated_by, m.closed_at AS closed_at, m.closed_by AS closed_by,
+  m.context_refs_json AS context_refs_json,
   c.id AS record_id, c.inline_text AS inline_text, c.storage_key AS storage_key, c.size_bytes AS size_bytes, c.sha256 AS sha256, c.materialized AS materialized
   FROM project_memos m LEFT JOIN content_records c ON c.id = m.content_record_id`;
 
@@ -49,6 +53,10 @@ function userOf(raw: string): { kind: "user"; id: null } {
 }
 
 export function snapshotFromRow(row: ContentJoinRow): MemoSnapshot {
+  const parsedRefs = parseContextRefsJson(row.context_refs_json);
+  if (!parsedRefs.ok) {
+    throw new Error(`Stored Memo ${row.id} context_refs_json violates its contract`);
+  }
   if (row.inline_text !== null && row.storage_key === null) {
     return {
       id: row.id,
@@ -64,6 +72,7 @@ export function snapshotFromRow(row: ContentJoinRow): MemoSnapshot {
       updatedBy: userOf(row.updated_by),
       closedAt: row.closed_at,
       closedBy: row.closed_by === null ? null : userOf(row.closed_by),
+      contextRefs: parsedRefs.value,
     };
   }
   if (row.inline_text === null && row.storage_key !== null) {
@@ -81,6 +90,7 @@ export function snapshotFromRow(row: ContentJoinRow): MemoSnapshot {
       updatedBy: userOf(row.updated_by),
       closedAt: row.closed_at,
       closedBy: row.closed_by === null ? null : userOf(row.closed_by),
+      contextRefs: parsedRefs.value,
     };
   }
   throw new Error(`Content record ${row.content_record_id} violates the XOR representation`);
@@ -97,6 +107,8 @@ export function requireJoinedRecord(row: ContentJoinRow): Result<ContentJoinRow>
       ),
     );
   }
+  const parsedRefs = parseContextRefsJson(row.context_refs_json);
+  if (!parsedRefs.ok) return parsedRefs;
   return ok(row);
 }
 
@@ -120,15 +132,19 @@ export function snapshotToPublicForAssociation(snapshot: MemoSnapshot): Memo {
 
 /** The public metadata projection of a snapshot row, body excluded. */
 export function snapshotMetaOf(snapshot: MemoSnapshot): Omit<Memo, "body"> {
-  const { body: _body, bodyRef: _reference, ...meta } = snapshot;
+  const { body: _body, bodyRef: _reference, contextRefs: _contextRefs, ...meta } = snapshot;
   return meta;
 }
 
 /** Inserts one Memo row with its record reference; throws so the caller's transaction aborts. */
 export function insertMemoSnapshotRow(db: SorageSqlite, memo: MemoSnapshot): void {
+  const serializedRefs = serializeContextRefsJson(memo.contextRefs ?? []);
+  if (!serializedRefs.ok) {
+    throw new Error(serializedRefs.error.message);
+  }
   db.prepare(`INSERT INTO project_memos
-    (id, project_id, title, content_record_id, state, row_version, created_at, updated_at, created_by, updated_by, closed_at, closed_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    (id, project_id, title, content_record_id, state, row_version, created_at, updated_at, created_by, updated_by, closed_at, closed_by, context_refs_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     memo.id,
     memo.projectId,
     memo.title,
@@ -141,5 +157,6 @@ export function insertMemoSnapshotRow(db: SorageSqlite, memo: MemoSnapshot): voi
     canonicalJsonLine(memo.updatedBy),
     memo.closedAt,
     memo.closedBy === null ? null : canonicalJsonLine(memo.closedBy),
+    serializedRefs.value,
   );
 }

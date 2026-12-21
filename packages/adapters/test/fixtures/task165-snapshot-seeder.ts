@@ -14,6 +14,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   changeMemo,
+  contextRefsHandoffBase,
+  contextRefsMemoBase,
   createMemo,
   type ExchangeLifecycle,
   type ExchangeNoticeOutcome,
@@ -1621,7 +1623,14 @@ export function readPrimaryFoundationData(home: string): SnapshotDataV5 {
   const db = openSorageDatabase(join(home, "state", "sorage.sqlite3"));
   try {
     const exchanges = readExchangeRecords(db);
-    return { ...redactSnapshotDataV4(full), exchanges, exchangeRepresentation: "foundation" };
+    const v4 = {
+      ...full,
+      handoffs: full.handoffs.map((h) => ("context_refs" in h ? contextRefsHandoffBase(h) : h)),
+      ...(full.memos === undefined
+        ? {}
+        : { memos: full.memos.map((m) => ("context_refs" in m ? contextRefsMemoBase(m) : m)) }),
+    };
+    return { ...redactSnapshotDataV4(v4), exchanges, exchangeRepresentation: "foundation" };
   } finally {
     db.close();
   }
@@ -1644,7 +1653,14 @@ export function readActiveCollaborationData(home: string): SnapshotDataV5 {
       ...row,
       collaboration: readExchangeCollaboration(db, row.id, true),
     }));
-    return { ...redactSnapshotDataV4(full), exchanges, exchangeRepresentation: "collaboration" };
+    const v4 = {
+      ...full,
+      handoffs: full.handoffs.map((h) => ("context_refs" in h ? contextRefsHandoffBase(h) : h)),
+      ...(full.memos === undefined
+        ? {}
+        : { memos: full.memos.map((m) => ("context_refs" in m ? contextRefsMemoBase(m) : m)) }),
+    };
+    return { ...redactSnapshotDataV4(v4), exchanges, exchangeRepresentation: "collaboration" };
   } finally {
     db.close();
   }

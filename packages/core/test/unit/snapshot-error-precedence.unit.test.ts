@@ -880,7 +880,7 @@ describe("Exchange representation rules (D1) and manifest/framing duplicate JSON
       ok: false,
       error: { code: "VAULT_INTEGRITY_ERROR", message: "Snapshot contains duplicate JSON keys" },
     });
-    expect(parseVersionedSnapshotManifest('{"formatVersion":6}')).toMatchObject({
+    expect(parseVersionedSnapshotManifest('{"formatVersion":7}')).toMatchObject({
       ok: false,
       error: { code: "VAULT_SCHEMA_UNSUPPORTED", message: "Snapshot format is not supported" },
     });

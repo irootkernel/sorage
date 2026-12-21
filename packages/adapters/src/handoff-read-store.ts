@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { HandoffContentIntegrity, HandoffListCandidate, LoadedHandoff } from "@sorage/core";
 import {
+  type AppError,
   appError,
   deriveNextActors,
   err,
@@ -8,6 +9,8 @@ import {
   type HandoffView,
   type ListingScope,
   ok,
+  parseContextRefsJson,
+  type Result,
 } from "@sorage/core";
 import type { SqliteEventLedger } from "./events";
 import { vaultMoveLockHeld } from "./lockfile";
@@ -74,6 +77,7 @@ interface ProjectedHandoffRow {
   pinned: number;
   archived_at: string | null;
   deleted_at: string | null;
+  context_refs_json: string;
   created_at: string;
   updated_at: string;
   sp_slug: string | null;
@@ -123,6 +127,7 @@ const HANDOFF_PROJECTION_SQL = `SELECT
   h.pinned,
   h.archived_at,
   h.deleted_at,
+  h.context_refs_json,
   h.created_at,
   h.updated_at,
   sp.slug AS sp_slug,
@@ -203,7 +208,9 @@ export function createSqliteHandoffReadStore(
     };
   };
 
-  const toCandidate = (row: ProjectedHandoffRow): HandoffListCandidate => {
+  const toCandidate = (row: ProjectedHandoffRow): Result<HandoffListCandidate, AppError> => {
+    const parsedRefs = parseContextRefsJson(row.context_refs_json);
+    if (!parsedRefs.ok) return parsedRefs;
     const tombstone = row.deleted_at !== null;
     // Section 6: a pending Deletion Request adds the User beside the review next
     // actor, and an integrity failure — a current Artifact that never materialized
@@ -218,8 +225,9 @@ export function createSqliteHandoffReadStore(
       pendingDeletionRequest: hasPendingDeletion,
       integrityOrConfigurationFailure: integrityFailure,
     });
-    return {
+    return ok({
       contentIntegrity: integrity,
+      contextRefs: parsedRefs.value,
       view: {
         id: row.id,
         dispatchGroupId: row.dispatch_group_id,
@@ -260,7 +268,7 @@ export function createSqliteHandoffReadStore(
         hasReviewNote: row.rn_handoff_id !== null && row.rn_purpose === "change_request" && row.rn_active === 1,
         consecutiveNoChangeResolutions: row.consecutive_no_change_resolutions,
       },
-    };
+    });
   };
 
   function scopeSql(scope: ListingScope, params: unknown[]): string {
@@ -322,7 +330,12 @@ export function createSqliteHandoffReadStore(
         // Candidates carry the private missing-record marker; the core trims the
         // visible page before resolving it, so an overflow row never leaks or
         // fails a page it is not part of (SHR-004, SHR-014).
-        const items = rows.map(toCandidate);
+        const items: HandoffListCandidate[] = [];
+        for (const row of rows) {
+          const candidate = toCandidate(row);
+          if (!candidate.ok) return candidate;
+          items.push(candidate.value);
+        }
         const last = items[items.length - 1];
         return ok({ items, lastSortKey: last ? `${last.view.updatedAt}|${last.view.id}` : null });
       } catch (error) {
@@ -338,7 +351,8 @@ export function createSqliteHandoffReadStore(
           | ProjectedHandoffRow
           | null
           | undefined;
-        return ok(row ? toCandidate(row) : null);
+        if (!row) return ok(null);
+        return toCandidate(row);
       } catch (error) {
         return err(appError("INTERNAL_ERROR", `Reading the Handoff failed: ${messageOf(error)}`));
       }

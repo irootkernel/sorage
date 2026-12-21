@@ -1151,6 +1151,15 @@ CREATE INDEX idx_idempotency_keys_scope_expires ON idempotency_keys(scope, expir
 `,
 };
 
+export const M14_CONTEXT_REFS_MIGRATION: Migration = {
+  version: 18,
+  name: "m14-context-refs-v1",
+  sql: `
+ALTER TABLE handoffs ADD COLUMN context_refs_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE project_memos ADD COLUMN context_refs_json TEXT NOT NULL DEFAULT '[]';
+`,
+};
+
 export interface ProductionMigrationPlan {
   migrations: Migration[];
   rebuilds: Migration[];
@@ -1183,6 +1192,7 @@ export function productionMigrationPlan(): ProductionMigrationPlan {
       EXCHANGE_LIFECYCLE_MIGRATION,
       EXCHANGE_NOTICES_MIGRATION,
       M11_SECONDARY_INDEXES_MIGRATION,
+      M14_CONTEXT_REFS_MIGRATION,
     ],
     rebuilds: [HANDOFF_SHARED_CONTENT_REBUILD_MIGRATION, MEMO_SHARED_CONTENT_REBUILD_MIGRATION],
   };

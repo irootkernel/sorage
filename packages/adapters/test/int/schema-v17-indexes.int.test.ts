@@ -724,7 +724,8 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
       close: () => rawUpgrade.close(),
     };
     try {
-      const outcome = migrate(instrumentedUpgrade, plan.migrations, () => NOW, {
+      const v17Migrations = plan.migrations.filter((step) => step.version <= 17);
+      const outcomeV17 = migrate(instrumentedUpgrade, v17Migrations, () => NOW, {
         databasePath: fixture.database,
         rebuilds: plan.rebuilds,
         connectionFactory: (path: string) => {
@@ -732,7 +733,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
           return openSorageDatabase(path);
         },
       });
-      expect(outcome).toEqual({ appliedVersions: [17], alreadyUpToDate: false });
+      expect(outcomeV17).toEqual({ appliedVersions: [17], alreadyUpToDate: false });
       expect(rebuildConnections).toBe(0);
       expect(upgradeSql.some((sql) => /PRAGMA\s+foreign_keys\s*=\s*OFF/i.test(sql))).toBe(false);
 
@@ -744,12 +745,25 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
         expect(indexNames).toContain(expectedIndex);
       }
 
-      // Verify all seeded rows (including ADR-0031 short Artifact ID) are byte-for-byte identical.
+      // Verify all seeded rows (including ADR-0031 short Artifact ID) are byte-for-byte identical at v17.
       expect(snapshotTableRows(rawUpgrade)).toEqual(beforeRows);
       expect(rawUpgrade.prepare("SELECT id FROM artifacts WHERE id = ?").get(SHORT_ARTIFACT_ID)).toEqual({
         id: SHORT_ARTIFACT_ID,
       });
       expect(rawUpgrade.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+
+      // Complete the ordinary upgrade to the latest known schema (v18).
+      const outcomeLatest = migrate(instrumentedUpgrade, plan.migrations, () => NOW, {
+        databasePath: fixture.database,
+        rebuilds: plan.rebuilds,
+        connectionFactory: (path: string) => {
+          rebuildConnections += 1;
+          return openSorageDatabase(path);
+        },
+      });
+      expect(outcomeLatest).toEqual({ appliedVersions: [18], alreadyUpToDate: false });
+      expect(rebuildConnections).toBe(0);
+      expect(upgradeSql.some((sql) => /PRAGMA\s+foreign_keys\s*=\s*OFF/i.test(sql))).toBe(false);
     } finally {
       rawUpgrade.close();
     }
@@ -802,7 +816,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
         databasePath: dbPath,
         rebuilds: plan.rebuilds,
       });
-      expect(outcome.appliedVersions).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+      expect(outcome.appliedVersions).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
       const rows = db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all();
       expect(rows).toEqual([...KNOWN_SCHEMA_HISTORY]);
       const indexNames = (
@@ -942,7 +956,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
     const manifest = JSON.parse(readFileSync(join(fromV16.snapshots, "manifest.json"), "utf8")) as {
       formatVersion: number;
     };
-    expect(manifest.formatVersion).toBe(5);
+    expect(manifest.formatVersion).toBe(6);
 
     const walkFiles = (root: string, rel = ""): string[] => {
       const entries = readdirSync(join(root, rel), { withFileTypes: true }).sort((a, b) =>
@@ -985,7 +999,9 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
 
     const restoredDb = openSorageDatabase(restoredTarget.database);
     try {
-      expect(restoredDb.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()).toEqual({ v: 17 });
+      expect(restoredDb.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()).toEqual({
+        v: knownSchemaMaximum(),
+      });
       expect(restoredDb.prepare("SELECT COUNT(*) AS n FROM handoffs").get()).toEqual({ n: 24 });
       expect(restoredDb.prepare("SELECT id FROM artifacts WHERE id = ?").get(SHORT_ARTIFACT_ID)).toEqual({
         id: SHORT_ARTIFACT_ID,

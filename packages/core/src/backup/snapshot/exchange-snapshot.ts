@@ -109,13 +109,20 @@ function canonicalRecords(records: ExchangeSnapshotRecord[]): ExchangeSnapshotRe
     }));
 }
 
-function serialize(records: ExchangeSnapshotRecord[], representation: ExchangeSnapshotRepresentation): string {
+export function serializeExchangeSnapshot(
+  records: ExchangeSnapshotRecord[],
+  representation: ExchangeSnapshotRepresentation,
+): string {
   const canonical = canonicalRecords(records);
   return canonicalJson({
     representation,
     recordsSha256: sha256OfText(canonicalJson(canonical)),
     records: canonical,
   });
+}
+
+function serialize(records: ExchangeSnapshotRecord[], representation: ExchangeSnapshotRepresentation): string {
+  return serializeExchangeSnapshot(records, representation);
 }
 
 /** Validate only retained foundation fields. Working bytes and runtime authorities have no snapshot fields. */

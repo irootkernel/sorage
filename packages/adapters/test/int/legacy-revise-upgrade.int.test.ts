@@ -8,6 +8,7 @@ import {
   type BackupVerifyReport,
   backupRestore,
   backupVerify,
+  contextRefsHandoffBase,
   exportSnapshot,
   initializeInstallation,
   parseSendRecoveryOutcome,
@@ -81,12 +82,15 @@ describe("the frozen legacy revision through migration 8", () => {
       // formats 1/2 to include the format-3 representation fields.
       const data = redactSnapshotData({
         ...exported,
-        memos: (exported.memos ?? []).map(({ bodyContent, ...meta }) => {
+        memos: (exported.memos ?? []).map((memo) => {
+          const { bodyContent, ...rawMeta } = memo;
+          const { context_refs: _refs, ...meta } = rawMeta as typeof rawMeta & { context_refs?: unknown };
           if (bodyContent.kind !== "inline") throw new Error("Expected legacy inline Memo");
           return { ...meta, body: bodyContent.text };
         }),
         handoffs: exported.handoffs.map((current) => {
-          const handoff = "comment" in current ? reportingSnapshotBase(current) : current;
+          const noRefs = "context_refs" in current ? contextRefsHandoffBase(current) : current;
+          const handoff = "comment" in noRefs ? reportingSnapshotBase(noRefs) : noRefs;
           if (handoff.artifact === null) return { ...handoff, artifact: null };
           const { inlineBody, storageKey, ...artifact } = handoff.artifact;
           if (inlineBody !== null || typeof storageKey !== "string") throw new Error("Expected legacy file Artifact");
@@ -159,7 +163,8 @@ describe("the frozen legacy revision through migration 8", () => {
         .replace(
           ',"read_status":"unrecorded","read_revision":null,"revision_read_at":null,"processing_status":"unrecorded","processing_started_at":null,"processing_completed_at":null',
           "",
-        );
+        )
+        .replace(',"context_refs_json":"[]"', "");
       expect(domainAfter).toBe(domainBefore);
       expect(fixture.normalizedArtifactProjection()).toBe(artifactsBefore);
       // The legacy columns are unchanged and the new owner columns are null.
@@ -243,7 +248,7 @@ describe("the frozen legacy revision through migration 8", () => {
         counts: { artifacts: number; channels: number; memos: number };
         contentDigests: Record<string, string>;
       };
-      expect(manifest.formatVersion).toBe(5);
+      expect(manifest.formatVersion).toBe(6);
       expect(manifest.counts.artifacts).toBe(1);
       expect(manifest.counts.channels).toBe(0);
       expect(manifest.contentDigests).toEqual({});

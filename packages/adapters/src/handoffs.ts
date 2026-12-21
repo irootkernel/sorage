@@ -11,7 +11,9 @@ import {
   type Result,
   type RetentionChange,
   revalidateSenderAtCommit,
+  serializeContextRefsJson,
   type TerminalTransition,
+  validateExplicitContextRefs,
 } from "@sorage/core";
 import type { SqliteEventLedger } from "./events";
 import type { SorageSqlite } from "./sqlite/connection";
@@ -175,9 +177,16 @@ export function createSqliteHandoffWriteStore(
             }
           }
           const insertHandoff = db.prepare(
-            "INSERT INTO handoffs (id, dispatch_group_id, supersedes_handoff_id, title, sender_kind, sender_project_id, sender_workspace_key, sender_path_snapshot, recipient_project_id, current_artifact_id, revision, row_version, review_state, consecutive_no_change_resolutions, pinned, read_status, processing_status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'awaiting_recipient', 0, 0, 'unconfirmed', 'not_started', ?, ?)",
+            "INSERT INTO handoffs (id, dispatch_group_id, supersedes_handoff_id, title, sender_kind, sender_project_id, sender_workspace_key, sender_path_snapshot, recipient_project_id, current_artifact_id, revision, row_version, review_state, consecutive_no_change_resolutions, pinned, read_status, processing_status, context_refs_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'awaiting_recipient', 0, 0, 'unconfirmed', 'not_started', ?, ?, ?)",
           );
           for (const handoff of commit.handoffs) {
+            const checkedRefs =
+              handoff.contextRefs === undefined
+                ? ok([] as string[])
+                : validateExplicitContextRefs(handoff.contextRefs, "HANDOFF_INVALID_INPUT");
+            if (!checkedRefs.ok) return err(checkedRefs.error);
+            const serializedRefs = serializeContextRefsJson(checkedRefs.value);
+            if (!serializedRefs.ok) return err(serializedRefs.error);
             insertHandoff.run(
               handoff.id,
               handoff.dispatchGroupId,
@@ -189,6 +198,7 @@ export function createSqliteHandoffWriteStore(
               handoff.senderPathSnapshot,
               handoff.recipientProjectId,
               handoff.currentArtifactId,
+              serializedRefs.value,
               handoff.createdAt,
               handoff.createdAt,
             );

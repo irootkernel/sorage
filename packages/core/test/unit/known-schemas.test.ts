@@ -23,7 +23,7 @@ describe("the central known-schema inventory", () => {
       ...plan.rebuilds.map((migration) => ({ version: migration.version, name: migration.name })),
     ].sort((a, b) => a.version - b.version);
     expect(combined).toEqual([...KNOWN_SCHEMA_HISTORY]);
-    expect(knownSchemaMaximum()).toBe(17);
+    expect(knownSchemaMaximum()).toBe(18);
   });
 
   it("admits a complete applied prefix", () => {
@@ -31,6 +31,9 @@ describe("the central known-schema inventory", () => {
     expect(admitKnownAppliedHistory(ROWS([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).kind).toBe("ok");
     expect(admitKnownAppliedHistory(ROWS([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])).kind).toBe("ok");
     expect(admitKnownAppliedHistory(ROWS([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])).kind).toBe("ok");
+    expect(admitKnownAppliedHistory(ROWS([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])).kind).toBe(
+      "ok",
+    );
     expect(admitKnownAppliedHistory(ROWS([1, 2, 3, 4])).kind).toBe("ok");
     expect(admitKnownAppliedHistory([]).kind).toBe("ok");
   });
@@ -72,7 +75,8 @@ describe("per-surface legacy prefix eligibility", () => {
     expect(schemaSurfaceSupports("send-replay", 11)).toBe(true);
     expect(schemaSurfaceSupports("send-replay", 12)).toBe(true);
     expect(schemaSurfaceSupports("send-replay", 17)).toBe(true);
-    expect(schemaSurfaceSupports("send-replay", 18)).toBe(false);
+    expect(schemaSurfaceSupports("send-replay", 18)).toBe(true);
+    expect(schemaSurfaceSupports("send-replay", 19)).toBe(false);
   });
 
   it("scopes Memo surfaces to histories that contain the Memo domain", () => {
@@ -85,7 +89,8 @@ describe("per-surface legacy prefix eligibility", () => {
     expect(schemaSurfaceSupports("memo", 11)).toBe(true);
     expect(schemaSurfaceSupports("memo", 12)).toBe(true);
     expect(schemaSurfaceSupports("memo", 17)).toBe(true);
-    expect(schemaSurfaceSupports("memo", 18)).toBe(false);
+    expect(schemaSurfaceSupports("memo", 18)).toBe(true);
+    expect(schemaSurfaceSupports("memo", 19)).toBe(false);
   });
 
   it("keeps Channel surfaces nonexistent before the Channel migration", () => {
@@ -95,7 +100,8 @@ describe("per-surface legacy prefix eligibility", () => {
     expect(schemaSurfaceSupports("channel", 11)).toBe(true);
     expect(schemaSurfaceSupports("channel", 12)).toBe(true);
     expect(schemaSurfaceSupports("channel", 17)).toBe(true);
-    expect(schemaSurfaceSupports("channel", 18)).toBe(false);
+    expect(schemaSurfaceSupports("channel", 18)).toBe(true);
+    expect(schemaSurfaceSupports("channel", 19)).toBe(false);
   });
 
   it("scopes Exchange surfaces to histories from the complete shipped schema 16 on", () => {
@@ -104,7 +110,8 @@ describe("per-surface legacy prefix eligibility", () => {
     expect(schemaSurfaceSupports("exchange", 15)).toBe(false);
     expect(schemaSurfaceSupports("exchange", 16)).toBe(true);
     expect(schemaSurfaceSupports("exchange", 17)).toBe(true);
-    expect(schemaSurfaceSupports("exchange", 18)).toBe(false);
+    expect(schemaSurfaceSupports("exchange", 18)).toBe(true);
+    expect(schemaSurfaceSupports("exchange", 19)).toBe(false);
   });
 
   it("lets the operational and preflight surfaces read every known version", () => {
@@ -121,7 +128,9 @@ describe("per-surface legacy prefix eligibility", () => {
     expect(schemaSurfaceSupports("preflight", 12)).toBe(true);
     expect(schemaSurfaceSupports("operational", 17)).toBe(true);
     expect(schemaSurfaceSupports("preflight", 17)).toBe(true);
-    expect(schemaSurfaceSupports("operational", 18)).toBe(false);
-    expect(schemaSurfaceSupports("preflight", 18)).toBe(false);
+    expect(schemaSurfaceSupports("operational", 18)).toBe(true);
+    expect(schemaSurfaceSupports("preflight", 18)).toBe(true);
+    expect(schemaSurfaceSupports("operational", 19)).toBe(false);
+    expect(schemaSurfaceSupports("preflight", 19)).toBe(false);
   });
 });

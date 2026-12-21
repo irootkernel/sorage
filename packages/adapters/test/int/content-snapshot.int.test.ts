@@ -17,6 +17,8 @@ import {
   backupVerify,
   canonicalJson,
   canonicalJsonLine,
+  contextRefsHandoffBase,
+  contextRefsMemoBase,
   exportSnapshot,
   reportingSnapshotBase,
   SYSTEM_ACTOR,
@@ -76,7 +78,16 @@ function commonHistory(value: Installation) {
 function exportFrozenV3(source: Installation) {
   const exp = unwrap(ports(source).exportPorts());
   const current = unwrap(exp.readSnapshotData());
-  const old = { ...current, handoffs: current.handoffs.map((h) => ("comment" in h ? reportingSnapshotBase(h) : h)) };
+  const old = {
+    ...current,
+    handoffs: current.handoffs.map((h) => {
+      const noRefs = "context_refs" in h ? contextRefsHandoffBase(h) : h;
+      return "comment" in noRefs ? reportingSnapshotBase(noRefs) : noRefs;
+    }),
+    ...(current.memos === undefined
+      ? {}
+      : { memos: current.memos.map((m) => ("context_refs" in m ? contextRefsMemoBase(m) : m)) }),
+  };
   unwrap(exp.writeSnapshotTree(unwrap(snapshotFilesV3(old)).files));
 }
 
@@ -661,6 +672,7 @@ describe("format-3 filesystem and representation boundaries", () => {
       const body = "\uFEFFMemo\r\nno-final-newline";
       const path = join(source.vault, "snapshots", `memos/ab/${MEMO_ID}.json`);
       const memo = JSON.parse(readFileSync(path, "utf8"));
+      delete memo.context_refs;
       if (formatVersion === 2) {
         delete memo.bodyContent;
         memo.body = body;

@@ -24,6 +24,9 @@ import { type AppError, appError } from "./errors";
  * Version 17 (`m11-secondary-indexes-v1`) appends twelve additive secondary,
  * foreign-key and sort indexes under SHR-009 with no table rebuilds and no
  * backup-format change.
+ * Version 18 (`m14-context-refs-v1`) appends additive `context_refs_json`
+ * columns on `handoffs` and `project_memos` under CTX-006 and SHR-009 with
+ * no table rebuilds and no surface-floor changes.
  */
 
 export interface KnownSchemaVersion {
@@ -49,6 +52,7 @@ export const KNOWN_SCHEMA_HISTORY: readonly KnownSchemaVersion[] = [
   { version: 15, name: "exchange-lifecycle" },
   { version: 16, name: "exchange-notices" },
   { version: 17, name: "m11-secondary-indexes-v1" },
+  { version: 18, name: "m14-context-refs-v1" },
 ];
 
 /** The highest database schema version this build knows. */

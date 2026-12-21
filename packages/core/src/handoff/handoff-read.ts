@@ -107,12 +107,16 @@ export type HandoffContentIntegrity = "ok" | "artifact-record-missing";
 export interface HandoffListCandidate {
   view: HandoffView;
   contentIntegrity: HandoffContentIntegrity;
+  /** Persisted correlation references loaded internally alongside the row (not exposed on HandoffView in TASK-190). */
+  contextRefs?: readonly string[];
 }
 
 /** One loaded Handoff: the public view plus the private integrity marker. */
 export interface LoadedHandoff {
   view: HandoffView;
   contentIntegrity: HandoffContentIntegrity;
+  /** Persisted correlation references loaded internally alongside the row (not exposed on HandoffView in TASK-190). */
+  contextRefs?: readonly string[];
 }
 
 export interface HandoffReadPort {

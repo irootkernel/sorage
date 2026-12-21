@@ -9,7 +9,7 @@ import {
   type Memo,
   ok,
   type Result,
-  type SnapshotMemoV3,
+  type SnapshotMemoV6,
   validateMemoBody,
 } from "@sorage/core";
 import { placeExclusive } from "./fs-atomic";
@@ -34,18 +34,19 @@ export interface MemoContentReference {
   storageKey: string;
 }
 
-/** Reads every Memo as its routed format-3 export record, plus the file-backed references' identities (SHR-010). */
+/** Reads every Memo as its routed format-6 export record, plus the file-backed references' identities (SHR-010, CTX-006). */
 export function readMemoExport(
   db: SorageSqlite,
-): Result<{ memos: SnapshotMemoV3[]; contentFiles: MemoContentReference[] }, AppError> {
+): Result<{ memos: SnapshotMemoV6[]; contentFiles: MemoContentReference[] }, AppError> {
   try {
     const rows = db.prepare(`${MEMO_SELECT} ORDER BY m.id`).all() as unknown as ContentJoinRow[];
-    const memos: SnapshotMemoV3[] = [];
+    const memos: SnapshotMemoV6[] = [];
     const contentFiles: MemoContentReference[] = [];
     for (const row of rows) {
       const joined = requireJoinedRecord(row);
       if (!joined.ok) return joined;
       const snapshot = snapshotFromRow(joined.value);
+      const contextRefs = [...(snapshot.contextRefs ?? [])];
       if (snapshot.body !== null) {
         if (
           !validateMemoBody(snapshot.body).ok ||
@@ -54,7 +55,7 @@ export function readMemoExport(
         )
           return err(appError("STORAGE_INTEGRITY_ERROR", "A Memo inline body disagrees with its recorded identity"));
         const meta = snapshotMetaOf(snapshot);
-        memos.push({ ...meta, bodyContent: { kind: "inline", text: snapshot.body } });
+        memos.push({ ...meta, bodyContent: { kind: "inline", text: snapshot.body }, context_refs: contextRefs });
       } else {
         if (row.materialized === 0) {
           return err(appError("CONTENT_MATERIALIZING", "A Memo body is waiting for its committed activation"));
@@ -69,6 +70,7 @@ export function readMemoExport(
             sizeBytes: snapshot.bodyRef.sizeBytes,
             sha256: snapshot.bodyRef.sha256,
           },
+          context_refs: contextRefs,
         });
         contentFiles.push({
           memoId: snapshot.id,
@@ -93,6 +95,7 @@ export function insertMemoWithFileRecordRows(
   bytes: { sizeBytes: number; sha256: string },
   recordId: string,
   storageKey: string,
+  contextRefs: readonly string[] = [],
 ): void {
   db.prepare(
     `INSERT INTO content_records (id, inline_text, storage_key, size_bytes, sha256, materialized, created_at)
@@ -112,6 +115,7 @@ export function insertMemoWithFileRecordRows(
     updatedBy: meta.updatedBy,
     closedAt: meta.closedAt,
     closedBy: meta.closedBy,
+    contextRefs,
   });
 }
 
@@ -228,7 +232,12 @@ export function readMemoContentFileBytes(
 }
 
 /** Restores one exported Memo: a fresh independent content record carries its exact inline bytes (SHR-004, section 38.7). */
-export function insertMemoWithInlineRecord(db: SorageSqlite, memo: Memo, recordId: string): void {
+export function insertMemoWithInlineRecord(
+  db: SorageSqlite,
+  memo: Memo,
+  recordId: string,
+  contextRefs: readonly string[] = [],
+): void {
   const digest = createHash("sha256").update(Buffer.from(memo.body, "utf8")).digest("hex");
   const sizeBytes = Buffer.byteLength(memo.body, "utf8");
   db.prepare(
@@ -249,5 +258,6 @@ export function insertMemoWithInlineRecord(db: SorageSqlite, memo: Memo, recordI
     updatedBy: memo.updatedBy,
     closedAt: memo.closedAt,
     closedBy: memo.closedBy,
+    contextRefs,
   });
 }

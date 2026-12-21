@@ -102,7 +102,7 @@ describe("AJ-23: compiled Memo backup and restore qualification", () => {
     const root = join(f.home, "vault", "snapshots");
     const first = files(root);
     const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
-    expect(manifest.formatVersion).toBe(5);
+    expect(manifest.formatVersion).toBe(6);
     expect(manifest.counts.channels).toBe(0);
     expect(manifest.contentDigests).toEqual({});
     expect(manifest.counts.memos).toBe(5);
@@ -112,7 +112,11 @@ describe("AJ-23: compiled Memo backup and restore qualification", () => {
       const bytes = readFileSync(join(root, path));
       expect(bytes.at(-1)).toBe(10);
       const { body, ...record } = memo;
-      expect(JSON.parse(bytes.toString("utf8"))).toEqual({ ...record, bodyContent: { inline: body } });
+      expect(JSON.parse(bytes.toString("utf8"))).toEqual({
+        ...record,
+        bodyContent: { inline: body },
+        context_refs: [],
+      });
       expect(manifest.memoDigests[path]).toBe(createHash("sha256").update(bytes).digest("hex"));
       expect(readFileSync(join(root, "events.jsonl"), "utf8")).not.toContain(memo.body.split("\r\n")[0]);
     }

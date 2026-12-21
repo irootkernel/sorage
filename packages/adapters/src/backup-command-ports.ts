@@ -58,8 +58,10 @@ import {
   ok,
   openExchangeSnapshot,
   parseChannelSnapshotShard,
+  parseContextRefsJson,
   parseMemoSnapshot,
   parseMemoSnapshotV3,
+  parseMemoSnapshotV6,
   parseUniqueSnapshotJson,
   parseVaultMarker,
   parseVersionedSnapshotManifest,
@@ -69,7 +71,7 @@ import {
   type SnapshotArtifactV3,
   type SnapshotDataV3,
   type SnapshotDataV4,
-  type SnapshotDataV5,
+  type SnapshotDataV6,
   type BackupSnapshotData,
   type SnapshotDeletionRequest,
   type SnapshotEvent,
@@ -77,11 +79,14 @@ import {
   type SnapshotHandoff,
   type SnapshotHandoffV3,
   type SnapshotHandoffV4,
+  type SnapshotHandoffV6,
   type SnapshotMemoV3,
+  type SnapshotMemoV6,
   type SnapshotProcessingEvidence,
   type SnapshotProject,
   type SnapshotReadEvidence,
   type SnapshotRecipientComment,
+  serializeContextRefsJson,
   sha256OfText,
   USER_ACTOR,
   upgradeSnapshotHandoff,
@@ -497,7 +502,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
   }
 
   /** Reads the complete snapshot set inside one consistent read transaction (BKP-007). */
-  function readSnapshotData(redactWorkspacePaths: boolean): Result<SnapshotDataV5, AppError> {
+  function readSnapshotData(redactWorkspacePaths: boolean): Result<SnapshotDataV6, AppError> {
     return withDatabase((db) => {
       try {
         db.exec("BEGIN");
@@ -520,7 +525,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
         }
         return links;
       }
-      let data: Result<SnapshotDataV5, AppError>;
+      let data: Result<SnapshotDataV6, AppError>;
       let pendingContentFiles: MemoContentReference[] = [];
       let pendingChannelContentFiles: ChannelContentReference[] = [];
       try {
@@ -573,8 +578,21 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
         // no filesystem I/O rides the read transaction (W1, SHR-012).
         pendingContentFiles = memosResult.value.contentFiles;
         pendingChannelContentFiles = channelsResult.value.contentFiles;
+        const mapped = mapSnapshotData({
+          projects,
+          bindings,
+          handoffs,
+          artifacts,
+          reviewNotes,
+          deletionRequests,
+          events,
+        });
+        if (!mapped.ok) {
+          db.exec("ROLLBACK");
+          return mapped;
+        }
         data = ok({
-          ...mapSnapshotData({ projects, bindings, handoffs, artifacts, reviewNotes, deletionRequests, events }),
+          ...mapped.value,
           memos: memosResult.value.memos,
           channels: channelsResult.value.channels,
           exchanges: readExchangeCollaborationRecords(db, redactWorkspacePaths),
@@ -769,9 +787,13 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
       snapshotManifest = manifest.value;
     }
     const sharedContent = "contentDigests" in snapshotManifest;
-    const reporting = snapshotManifest.formatVersion === 4 || snapshotManifest.formatVersion === 5;
+    const reporting =
+      snapshotManifest.formatVersion === 4 ||
+      snapshotManifest.formatVersion === 5 ||
+      snapshotManifest.formatVersion === 6;
+    const hasContextRefs = snapshotManifest.formatVersion === 6;
     let validateExchange: ExchangeSnapshotValidator | undefined;
-    if (snapshotManifest.formatVersion === 5) {
+    if (snapshotManifest.formatVersion === 5 || snapshotManifest.formatVersion === 6) {
       const exchangeRaw = readSourceFile(sourcePath, `snapshots/${EXCHANGE_SNAPSHOT_FILE}`);
       if (!exchangeRaw.ok) return exchangeRaw;
       const exchange = openExchangeSnapshot(exchangeRaw.value, snapshotManifest.counts.exchanges);
@@ -843,9 +865,53 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
     if (!memoFiles.ok) return memoFiles;
     const memos: Memo[] = [];
     const memoExports: SnapshotMemoV3[] = [];
+    const memoExportsV6: SnapshotMemoV6[] = [];
     const memoContentFiles: MemoContentFileExport[] = [];
     for (const file of memoFiles.value) {
-      if (sharedContent) {
+      if (hasContextRefs) {
+        const parsed = parseMemoSnapshotV6(file.path, file.bytes, file.digest);
+        if (!parsed.ok) return parsed;
+        const imported = parsed.value;
+        if (imported.bodyContent.kind === "inline") {
+          memoExportsV6.push({
+            ...imported.meta,
+            bodyContent: { kind: "inline", text: imported.bodyContent.text },
+            context_refs: imported.context_refs,
+          });
+        } else {
+          const contentPath = imported.bodyContent.contentPath;
+          const canonicalContentPath = memoContentFilePath(imported.meta.id, contentPath.split("/")[3] as string);
+          if (!canonicalContentPath.ok || canonicalContentPath.value !== contentPath) {
+            return err(
+              appError("VAULT_INTEGRITY_ERROR", `The Memo shard names a content file outside its own identity path.`, {
+                memoId: imported.meta.id,
+              }),
+            );
+          }
+          const bytes = readContentFile(contentPath);
+          if (!bytes.ok) return bytes;
+          if (bytes.value.byteLength !== imported.bodyContent.sizeBytes) {
+            return err(
+              appError(
+                "VAULT_INTEGRITY_ERROR",
+                `The carried content file for Memo ${imported.meta.id} disagrees with its recorded size.`,
+              ),
+            );
+          }
+          const contentId = contentPath.split("/")[3] as string;
+          memoContentFiles.push({ memoId: imported.meta.id, contentId, bytes: bytes.value });
+          memoExportsV6.push({
+            ...imported.meta,
+            bodyContent: {
+              kind: "file-backed",
+              contentPath,
+              sizeBytes: imported.bodyContent.sizeBytes,
+              sha256: imported.bodyContent.sha256,
+            },
+            context_refs: imported.context_refs,
+          });
+        }
+      } else if (sharedContent) {
         const parsed = parseMemoSnapshotV3(file.path, file.bytes, file.digest);
         if (!parsed.ok) return parsed;
         const imported = parsed.value;
@@ -908,6 +974,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
     const legacyHandoffs: SnapshotHandoff[] = [];
     const v3Handoffs: SnapshotHandoffV3[] = [];
     const v4Handoffs: SnapshotHandoffV4[] = [];
+    const v6Handoffs: SnapshotHandoffV6[] = [];
     if (sharedContent) {
       const files = snapshotTreeFiles(shardsRoot);
       if (!files.ok) return files;
@@ -964,7 +1031,8 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
           ),
         );
       }
-      if (reporting) v4Handoffs.push(value as unknown as SnapshotHandoffV4);
+      if (hasContextRefs) v6Handoffs.push(value as unknown as SnapshotHandoffV6);
+      else if (reporting) v4Handoffs.push(value as unknown as SnapshotHandoffV4);
       else if (snapshotManifest.formatVersion === 3) v3Handoffs.push(value as unknown as SnapshotHandoffV3);
       else legacyHandoffs.push(value as unknown as SnapshotHandoff);
     }
@@ -1040,13 +1108,27 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
       ...(channelShards.length > 0 ? { channels: channelShards } : {}),
       ...(channelContentFileExports.length > 0 ? { channelContentFiles: channelContentFileExports } : {}),
     };
-    let data: BackupSnapshotData = reporting
-      ? { ...common, handoffs: v4Handoffs }
-      : snapshotManifest.formatVersion === 3
-        ? { ...common, handoffs: v3Handoffs }
-        : { projects: common.projects, handoffs: legacyHandoffs, events, memos };
+    let data: BackupSnapshotData = hasContextRefs
+      ? { ...common, memos: memoExportsV6, handoffs: v6Handoffs, exchanges: [] }
+      : reporting
+        ? { ...common, handoffs: v4Handoffs }
+        : snapshotManifest.formatVersion === 3
+          ? { ...common, handoffs: v3Handoffs }
+          : { projects: common.projects, handoffs: legacyHandoffs, events, memos };
     let valid: Result<{ reviewNotes: number }, AppError>;
-    if (snapshotManifest.formatVersion === 5 && validateExchange !== undefined) {
+    if (snapshotManifest.formatVersion === 6 && validateExchange !== undefined) {
+      const exchanges = validateExchange(common.projects);
+      if (!exchanges.ok) return exchanges;
+      const v6Data: SnapshotDataV6 = {
+        ...common,
+        memos: memoExportsV6,
+        handoffs: v6Handoffs,
+        exchanges: exchanges.value,
+      };
+      valid = validateSnapshot(v6Data, snapshotManifest);
+      if (!valid.ok) return valid;
+      data = v6Data;
+    } else if (snapshotManifest.formatVersion === 5 && validateExchange !== undefined) {
       const exchanges = validateExchange(common.projects);
       if (!exchanges.ok) return exchanges;
       const v4Data: SnapshotDataV4 = { ...common, handoffs: v4Handoffs };
@@ -1387,6 +1469,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
     );
     const placedFiles: Array<{
       meta: Omit<Memo, "body">;
+      contextRefs: readonly string[];
       recordId: string;
       identity: { sizeBytes: number; sha256: string };
       storageKey: string;
@@ -1413,7 +1496,11 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
           }),
         );
       }
-      const { bodyContent: _file, ...meta } = memo;
+      const { bodyContent: _file, ...rest } = memo;
+      const contextRefs = "context_refs" in rest ? (rest as SnapshotMemoV6).context_refs : [];
+      const { context_refs: _contextRefs, ...meta } = rest as Omit<SnapshotMemoV3, "bodyContent"> & {
+        context_refs?: string[];
+      };
       const recordId = randomUUID();
       const placed = placeMemoContentFile(vaultPath, memo.id, recordId, bytes);
       if (!placed.ok) {
@@ -1436,6 +1523,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
       placedKeys.push(placed.value.storageKey);
       placedFiles.push({
         meta,
+        contextRefs,
         recordId,
         identity: { sizeBytes: placed.value.sizeBytes, sha256: placed.value.sha256 },
         storageKey: placed.value.storageKey,
@@ -1543,14 +1631,17 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
         // rows insert first; both artifact references defer to the commit.
         for (const handoff of [...data.handoffs].sort(byCreatedThenId)) {
           const report = "comment" in handoff ? handoff : { ...legacyReportingEvidence(handoff.revision) };
+          const contextRefs = "context_refs" in handoff ? handoff.context_refs : [];
+          const serializedRefs = serializeContextRefsJson(contextRefs);
+          if (!serializedRefs.ok) throw new Error(serializedRefs.error.message);
           db.prepare(
             `INSERT INTO handoffs (id, dispatch_group_id, supersedes_handoff_id, title, sender_kind, sender_project_id,
               sender_workspace_key, sender_path_snapshot, recipient_project_id, current_artifact_id, revision, row_version,
               review_state, accepted_revision, accepted_at, declined_at, decline_reason, withdrawn_at,
               consecutive_no_change_resolutions, first_fetched_at, review_engaged_at, pinned, archived_at, deleted_at,
               created_at, updated_at, read_status, read_revision, revision_read_at,
-              processing_status, processing_started_at, processing_completed_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              processing_status, processing_started_at, processing_completed_at, context_refs_json)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             handoff.id,
             handoff.dispatchGroupId,
@@ -1584,6 +1675,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
             report.processing.status,
             report.processing.startedAt,
             report.processing.completedAt,
+            serializedRefs.value,
           );
         }
         for (const handoff of data.handoffs) {
@@ -1665,14 +1757,25 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
         }
         for (const memo of data.memos ?? []) {
           if (!("bodyContent" in memo)) {
-            insertMemoWithInlineRecord(db, memo, randomUUID());
+            insertMemoWithInlineRecord(db, memo, randomUUID(), []);
           } else if (memo.bodyContent.kind === "inline") {
-            const { bodyContent, ...meta } = memo;
-            insertMemoWithInlineRecord(db, { ...meta, body: bodyContent.text }, randomUUID());
+            const { bodyContent, ...rest } = memo;
+            const contextRefs = "context_refs" in rest ? (rest as SnapshotMemoV6).context_refs : [];
+            const { context_refs: _contextRefs, ...meta } = rest as Omit<SnapshotMemoV3, "bodyContent"> & {
+              context_refs?: string[];
+            };
+            insertMemoWithInlineRecord(db, { ...meta, body: bodyContent.text }, randomUUID(), contextRefs);
           } else {
             const placed = placedByMemo.get(memo.id);
             if (placed === undefined) throw new Error("A Memo lost its prepared content placement");
-            insertMemoWithFileRecordRows(db, placed.meta, placed.identity, placed.recordId, placed.storageKey);
+            insertMemoWithFileRecordRows(
+              db,
+              placed.meta,
+              placed.identity,
+              placed.recordId,
+              placed.storageKey,
+              placed.contextRefs,
+            );
           }
         }
         // Channel restore (CHN-009, section 38.8): logical IDs, associations,
@@ -2257,7 +2360,7 @@ function mapSnapshotData(rows: {
   reviewNotes: Row[];
   deletionRequests: Row[];
   events: Row[];
-}): SnapshotDataV4 {
+}): Result<Omit<SnapshotDataV6, "memos" | "channels" | "exchanges" | "exchangeRepresentation">, AppError> {
   const bindingsByProject = new Map<string, SnapshotProject["bindings"]>();
   for (const row of rows.bindings) {
     const list = bindingsByProject.get(str(row.project_id)) ?? [];
@@ -2321,18 +2424,11 @@ function mapSnapshotData(rows: {
     });
     deletionByHandoff.set(str(row.handoff_id), list);
   }
-  return {
-    projects: rows.projects.map((row) => ({
-      id: str(row.id),
-      slug: str(row.slug),
-      displayName: str(row.display_name),
-      description: nullableStr(row.description),
-      status: str(row.status),
-      createdAt: str(row.created_at),
-      updatedAt: str(row.updated_at),
-      bindings: (bindingsByProject.get(str(row.id)) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : 1)),
-    })),
-    handoffs: rows.handoffs.map((row) => ({
+  const handoffs: SnapshotHandoffV6[] = [];
+  for (const row of rows.handoffs) {
+    const parsedRefs = parseContextRefsJson(row.context_refs_json);
+    if (!parsedRefs.ok) return parsedRefs;
+    handoffs.push({
       id: str(row.id),
       dispatchGroupId: nullableStr(row.dispatch_group_id),
       supersedesHandoffId: nullableStr(row.supersedes_handoff_id),
@@ -2373,7 +2469,21 @@ function mapSnapshotData(rows: {
         completedAt: nullableStr(row.processing_completed_at),
       },
       deletionRequests: deletionByHandoff.get(str(row.id)) ?? [],
+      context_refs: parsedRefs.value,
+    });
+  }
+  return ok({
+    projects: rows.projects.map((row) => ({
+      id: str(row.id),
+      slug: str(row.slug),
+      displayName: str(row.display_name),
+      description: nullableStr(row.description),
+      status: str(row.status),
+      createdAt: str(row.created_at),
+      updatedAt: str(row.updated_at),
+      bindings: (bindingsByProject.get(str(row.id)) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : 1)),
     })),
+    handoffs,
     events: rows.events.map((row) => ({
       id: str(row.id),
       handoffId: nullableStr(row.handoff_id),
@@ -2385,7 +2495,7 @@ function mapSnapshotData(rows: {
       metadata: parseMetadata(row.metadata_json),
       createdAt: str(row.created_at),
     })),
-  };
+  });
 }
 
 function mapBackupRunRow(row: Record<string, unknown>): import("@sorage/core").BackupRunRow {

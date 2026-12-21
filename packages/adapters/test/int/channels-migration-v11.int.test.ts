@@ -136,6 +136,7 @@ describe("the replaced version-11 slot (channels-v2)", () => {
       { version: 15, name: "exchange-lifecycle" },
       { version: 16, name: "exchange-notices" },
       { version: 17, name: "m11-secondary-indexes-v1" },
+      { version: 18, name: "m14-context-refs-v1" },
     ]);
     const catalog = [
       ...plan.migrations.map((migration) => ({ version: migration.version, name: migration.name })),

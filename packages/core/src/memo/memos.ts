@@ -1,3 +1,4 @@
+import { validateExplicitContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type AppError, type Result } from "../shared/errors";
 import type { MemoEventType } from "../shared/events";
 import { isCanonicalUtcTimestamp, isCanonicalUuid } from "../primitives/identity";
@@ -25,6 +26,8 @@ export interface Memo {
   updatedBy: MemoUser;
   closedAt: string | null;
   closedBy: MemoUser | null;
+  /** Validated deduplicated correlation references stored on the Memo row (not projected onto Memo DTO in TASK-190). */
+  contextRefs?: readonly string[];
 }
 
 export interface MemoContent {
@@ -79,6 +82,8 @@ export interface MemoSnapshot {
   updatedBy: MemoUser;
   closedAt: string | null;
   closedBy: MemoUser | null;
+  /** Validated deduplicated correlation references stored on the Memo row (not projected onto Memo DTO in TASK-190). */
+  contextRefs?: readonly string[];
 }
 
 export interface MemoSnapshotTransition {
@@ -184,7 +189,7 @@ export function createMemo(id: string, projectId: string, content: MemoContent, 
 export function createMemoSnapshot(
   id: string,
   projectId: string,
-  content: { title: string; body: MemoBodyReplacement },
+  content: { title: string; body: MemoBodyReplacement; contextRefs?: readonly string[] },
   now: string,
 ): Result<MemoSnapshotTransition> {
   if (!isMemoUuid(id) || !isMemoUuid(projectId) || !isMemoTimestamp(now)) {
@@ -194,6 +199,12 @@ export function createMemoSnapshot(
   if (!title.ok) return title;
   const routed = snapshotBodyOf(content.body);
   if (!routed.ok) return routed;
+  let contextRefs: string[] = [];
+  if (content.contextRefs !== undefined) {
+    const validatedRefs = validateExplicitContextRefs(content.contextRefs, "MEMO_INVALID_INPUT");
+    if (!validatedRefs.ok) return validatedRefs;
+    contextRefs = validatedRefs.value;
+  }
   const memo: MemoSnapshot = {
     id,
     projectId,
@@ -208,6 +219,7 @@ export function createMemoSnapshot(
     updatedBy: { kind: "user", id: null },
     closedAt: null,
     closedBy: null,
+    contextRefs,
   };
   return ok({ memo, changed: true, event: memoEvent(memo, "MEMO_CREATED", { toState: "open" }) });
 }

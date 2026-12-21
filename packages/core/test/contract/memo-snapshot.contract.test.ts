@@ -177,6 +177,10 @@ describe("versioned manifest and Memo event association", () => {
     });
     expect(parseVersionedSnapshotManifest('{"formatVersion":6}')).toMatchObject({
       ok: false,
+      error: { code: "VAULT_INTEGRITY_ERROR" },
+    });
+    expect(parseVersionedSnapshotManifest('{"formatVersion":7}')).toMatchObject({
+      ok: false,
       error: { code: "VAULT_SCHEMA_UNSUPPORTED" },
     });
   });

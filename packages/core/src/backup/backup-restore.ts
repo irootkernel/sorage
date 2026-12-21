@@ -1,5 +1,6 @@
 import { buildStorageKey, isManagedStorageKey, isValidStorageKeySegment } from "../content/artifacts";
 import { isCanonicalUuid } from "../primitives/identity";
+import { validateSnapshotContextRefs } from "../shared/context-refs";
 import { type AppError, appError, err, ok, type Result } from "../shared/errors";
 import type { VaultMarker } from "../vault/vault";
 import { type SnapshotArtifact, type SnapshotData, snapshotCounts } from "./snapshot/backup-snapshot";
@@ -14,6 +15,14 @@ import {
   validateSnapshotMemoContent,
   validateSnapshotProjectV3,
 } from "./snapshot/content-snapshot";
+import {
+  contextRefsHandoffBase,
+  contextRefsMemoBase,
+  type SnapshotDataV6,
+  type SnapshotHandoffV6,
+  type SnapshotMemoV6,
+  validateSnapshotHandoffV6,
+} from "./snapshot/context-refs-snapshot";
 import { type SnapshotDataV5, validateExchangeInventory } from "./snapshot/exchange-snapshot";
 import {
   reportingSnapshotDataBase,
@@ -53,7 +62,7 @@ export interface RestoreOutcome {
   apiTokenRegenerated: true;
 }
 
-export type BackupSnapshotData = SnapshotData | SnapshotDataV3 | SnapshotDataV4 | SnapshotDataV5;
+export type BackupSnapshotData = SnapshotData | SnapshotDataV3 | SnapshotDataV4 | SnapshotDataV5 | SnapshotDataV6;
 
 export interface BackupRestorePorts {
   sourcePath: string;
@@ -124,6 +133,39 @@ export function validateSnapshot(
   input: BackupSnapshotData,
   manifest: VersionedSnapshotManifest,
 ): Result<{ reviewNotes: number }, AppError> {
+  if (manifest.formatVersion === 6) {
+    if (!("exchanges" in input)) return snapshotProblem("A format-6 snapshot must provide an Exchange inventory.");
+    const { exchanges, ...previous } = input;
+    const valid = validateExchangeInventory(
+      exchanges,
+      previous.projects,
+      manifest.counts.exchanges,
+      input.exchangeRepresentation,
+    );
+    if (!valid.ok) return valid;
+    const v4Handoffs: SnapshotHandoffV4[] = [];
+    for (const handoff of previous.handoffs) {
+      const shape = validateSnapshotHandoffV6(handoff);
+      if (!shape.ok) return shape;
+      v4Handoffs.push(contextRefsHandoffBase(handoff as SnapshotHandoffV6));
+    }
+    const v3Memos = [];
+    for (const memo of previous.memos ?? []) {
+      if (memo === null || typeof memo !== "object" || Array.isArray(memo) || !Object.hasOwn(memo, "context_refs")) {
+        return snapshotProblem("Format-6 Memo snapshot must carry a context_refs array.");
+      }
+      const refs = validateSnapshotContextRefs((memo as SnapshotMemoV6).context_refs);
+      if (!refs.ok) return refs;
+      v3Memos.push(contextRefsMemoBase(memo as SnapshotMemoV6));
+    }
+    const { exchanges: _exchangeCount, ...counts } = manifest.counts;
+    const v4Data: SnapshotDataV4 = {
+      ...(previous as SnapshotDataV4),
+      handoffs: v4Handoffs,
+      ...(previous.memos === undefined ? {} : { memos: v3Memos }),
+    };
+    return validateSnapshot(v4Data, { ...manifest, counts, formatVersion: 4 });
+  }
   if (manifest.formatVersion === 5) {
     if (!("exchanges" in input)) return snapshotProblem("A format-5 snapshot must provide an Exchange inventory.");
     const { exchanges, ...previous } = input;
@@ -187,6 +229,10 @@ export function validateSnapshot(
     if (manifest.formatVersion === 3 || manifest.formatVersion === 4) {
       const shape = validateSnapshotHandoffV3(handoff);
       if (!shape.ok) return shape;
+    } else if (Object.hasOwn(handoff, "context_refs")) {
+      return snapshotProblem(
+        `Handoff ${String(handoff.id)} carries a context_refs field this snapshot format does not define.`,
+      );
     }
     if (!isValidStorageKeySegment(handoff.id)) {
       return snapshotProblem(`Handoff ${String(handoff.id)} has an invalid identifier.`);

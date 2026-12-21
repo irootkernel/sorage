@@ -115,12 +115,18 @@ describe("Memo snapshot export and recovery", () => {
     const before = ["projects.json", "events.jsonl", "manifest.json", memoPath].map((path) =>
       readFileSync(snapshot(source, path)),
     );
-    // The format-3 shard carries every Memo field with the body as inline bodyContent.
+    // The format-6 shard carries every Memo field with inline bodyContent and context_refs.
     const { body: _body, ...memoRecord } = memo;
-    expect(JSON.parse(bytes.toString())).toEqual({ ...memoRecord, bodyContent: { inline: memo.body } });
-    expect(bytes.toString()).toBe(canonicalJson({ ...memoRecord, bodyContent: { inline: memo.body } }));
+    expect(JSON.parse(bytes.toString())).toEqual({
+      ...memoRecord,
+      bodyContent: { inline: memo.body },
+      context_refs: [],
+    });
+    expect(bytes.toString()).toBe(
+      canonicalJson({ ...memoRecord, bodyContent: { inline: memo.body }, context_refs: [] }),
+    );
     expect(manifest(source)).toEqual({
-      formatVersion: 5,
+      formatVersion: 6,
       counts: { projects: 1, handoffs: 0, artifacts: 0, events: 3, memos: 1, channels: 0, exchanges: 0 },
       memoDigests: { [memoPath]: createHash("sha256").update(bytes).digest("hex") },
       contentDigests: {},
@@ -172,11 +178,11 @@ describe("Memo snapshot export and recovery", () => {
     db.close();
   });
 
-  it("always exports an empty format-5 inventory and restores it without Memo shards", () => {
+  it("always exports an empty format-6 inventory and restores it without Memo shards", () => {
     const source = installation();
     unwrap(exportOnce(source));
     expect(manifest(source)).toEqual({
-      formatVersion: 5,
+      formatVersion: 6,
       counts: { projects: 0, handoffs: 0, artifacts: 0, events: 0, memos: 0, channels: 0, exchanges: 0 },
       memoDigests: {},
       contentDigests: {},
@@ -442,7 +448,7 @@ const corruptions: Array<[string, (source: Installation) => void]> = [
     "future format",
     (s) => {
       const m = manifest(s);
-      m.formatVersion = 6;
+      m.formatVersion = 7;
       writeManifest(s, m);
     },
   ],

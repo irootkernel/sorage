@@ -1,6 +1,6 @@
 import type { SnapshotFile } from "./backup-snapshot";
 import { type AppError, ok, type Result } from "../../shared/errors";
-import type { ExchangeSnapshotManifest } from "./memo-snapshot";
+import type { ContextRefsSnapshotManifest, ExchangeSnapshotManifest } from "./memo-snapshot";
 import { canonicalJson } from "../../primitives/json";
 
 /**
@@ -33,16 +33,14 @@ export interface SnapshotDomainCodec<T> {
   ): Partial<Pick<ExchangeSnapshotManifest, "memoDigests" | "contentDigests">>;
 }
 
-/**
- * Executes a format-5 snapshot export in one pass over the ordered domain
- * codecs: validates in declared precedence order, emits every domain's files
- * directly, aggregates manifest counts and digests, and builds `manifest.json`
- * once.
- */
-export function runV5SnapshotCodecs<T>(
+function runVersionedSnapshotCodecs<T, V extends 5 | 6>(
   data: T,
   codecs: readonly SnapshotDomainCodec<T>[],
-): Result<{ files: SnapshotFile[]; manifest: ExchangeSnapshotManifest }, AppError> {
+  formatVersion: V,
+): Result<
+  { files: SnapshotFile[]; manifest: V extends 6 ? ContextRefsSnapshotManifest : ExchangeSnapshotManifest },
+  AppError
+> {
   const context: SnapshotCodecContext = {
     carriedContent: new Map(),
     referencedContent: new Set(),
@@ -75,8 +73,8 @@ export function runV5SnapshotCodecs<T>(
     if (digests?.contentDigests) Object.assign(contentDigests, digests.contentDigests);
   }
 
-  const manifest: ExchangeSnapshotManifest = {
-    formatVersion: 5,
+  const manifest = {
+    formatVersion,
     counts: {
       projects: counts.projects ?? 0,
       handoffs: counts.handoffs ?? 0,
@@ -88,10 +86,31 @@ export function runV5SnapshotCodecs<T>(
     },
     memoDigests,
     contentDigests,
-  };
+  } as V extends 6 ? ContextRefsSnapshotManifest : ExchangeSnapshotManifest;
 
   return ok({
     files: [...beforeManifest, { path: "manifest.json", content: canonicalJson(manifest) }, ...afterManifest],
     manifest,
   });
+}
+
+/**
+ * Executes a format-5 snapshot export in one pass over the ordered domain
+ * codecs: validates in declared precedence order, emits every domain's files
+ * directly, aggregates manifest counts and digests, and builds `manifest.json`
+ * once.
+ */
+export function runV5SnapshotCodecs<T>(
+  data: T,
+  codecs: readonly SnapshotDomainCodec<T>[],
+): Result<{ files: SnapshotFile[]; manifest: ExchangeSnapshotManifest }, AppError> {
+  return runVersionedSnapshotCodecs(data, codecs, 5);
+}
+
+/** Executes a format-6 snapshot export in one pass over the ordered domain codecs (M14, CTX-006). */
+export function runV6SnapshotCodecs<T>(
+  data: T,
+  codecs: readonly SnapshotDomainCodec<T>[],
+): Result<{ files: SnapshotFile[]; manifest: ContextRefsSnapshotManifest }, AppError> {
+  return runVersionedSnapshotCodecs(data, codecs, 6);
 }

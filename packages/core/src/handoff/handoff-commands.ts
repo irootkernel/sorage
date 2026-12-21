@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { validateExplicitContextRefs } from "../shared/context-refs";
 import { type AppError, appError, err, ok, type Result } from "../shared/errors";
 import {
   type ActorRef,
@@ -53,6 +54,8 @@ export interface SendInput {
    * workspace external-source rule does not apply to it.
    */
   fileSourceKind?: "authenticated-spool" | undefined;
+  /** Optional Aquarium correlation references (M14, CTX-001/CTX-002); never enters request hashes or events. */
+  contextRefs?: readonly string[] | undefined;
 }
 
 export interface SentHandoff {
@@ -83,6 +86,8 @@ export interface NewHandoffRecord {
   senderPathSnapshot: string | null;
   recipientProjectId: string;
   currentArtifactId: string;
+  /** Validated deduplicated correlation references stored on the Handoff row (defaults to empty). */
+  contextRefs?: readonly string[] | undefined;
   createdAt: string;
 }
 
@@ -259,10 +264,21 @@ export function sendHandoffs(ports: SendPorts, input: SendInput): Result<SendOut
       appError("CONFIG_INVALID", "the --body text cannot be stored byte-exactly; it contains an unpaired surrogate"),
     );
   }
-  return sendStaged(ports, input, title);
+  let validatedContextRefs: string[] = [];
+  if (input.contextRefs !== undefined) {
+    const checkedRefs = validateExplicitContextRefs(input.contextRefs, "HANDOFF_INVALID_INPUT");
+    if (!checkedRefs.ok) return checkedRefs;
+    validatedContextRefs = checkedRefs.value;
+  }
+  return sendStaged(ports, input, title, validatedContextRefs);
 }
 
-function sendStaged(ports: SendPorts, input: SendInput, title: string): Result<SendOutcome, AppError> {
+function sendStaged(
+  ports: SendPorts,
+  input: SendInput,
+  title: string,
+  contextRefs: readonly string[],
+): Result<SendOutcome, AppError> {
   // The request hash needs the content digest, so the body or file is digested before
   // anything else: the idempotency replay is evaluated first, before any eligibility,
   // supersedes, or Row Version check (API-012). A `--body` send is explicit user
@@ -580,6 +596,7 @@ function sendStaged(ports: SendPorts, input: SendInput, title: string): Result<S
     ...columns,
     recipientProjectId: recipient.projectId,
     currentArtifactId: artifactId,
+    contextRefs: [...contextRefs],
     createdAt: now,
   }));
   const artifactRecords: NewArtifactRecord[] = preparedBodies.map(({ handoffId, artifactId, prepared }) => ({

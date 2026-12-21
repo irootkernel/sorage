@@ -6,10 +6,13 @@ import {
   backupVerify,
   canonicalJson,
   canonicalJsonLine,
+  contextRefsHandoffBase,
+  contextRefsMemoBase,
   exportSnapshot,
   initializeInstallation,
   sha256OfText,
   snapshotFilesV4,
+  snapshotFilesV5,
 } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createNodeBackupCommandPorts } from "../../src/backup-command-ports";
@@ -89,7 +92,7 @@ describe("schema-12 reporting persistence and current snapshot", () => {
       const backup = join(home, "pre-upgrade.sqlite3");
       copyFileSync(database, backup);
       const current = openAndMigrate(database, plan.migrations, { rebuilds: plan.rebuilds });
-      expect(current.outcome.appliedVersions).toEqual([12, 13, 14, 15, 16, 17]);
+      expect(current.outcome.appliedVersions).toEqual([12, 13, 14, 15, 16, 17, 18]);
       expect(current.db.prepare("SELECT purpose,active,body FROM review_notes").get()).toEqual({
         purpose: "change_request",
         active: state === "changes_requested" ? 1 : 0,
@@ -118,7 +121,7 @@ describe("schema-12 reporting persistence and current snapshot", () => {
     },
   );
 
-  it.each([4, 5])("round-trips deterministic reports and one general comment through format %s", (formatVersion) => {
+  it.each([4, 5, 6])("round-trips deterministic reports and one general comment through format %s", (formatVersion) => {
     const source = fresh();
     const target = fresh();
     const db = openSorageDatabase(source.database);
@@ -131,10 +134,21 @@ describe("schema-12 reporting persistence and current snapshot", () => {
     db.close();
     const exp = unwrap(ports(source).exportPorts());
     const writeSnapshot = () => {
-      if (formatVersion === 4) {
+      if (formatVersion === 4 || formatVersion === 5) {
         const data = unwrap(exp.readSnapshotData());
         if (!("exchanges" in data)) throw new Error("Expected the current export's full source data.");
-        unwrap(exp.writeSnapshotTree(unwrap(snapshotFilesV4(data)).files));
+        const v5Data = {
+          ...data,
+          handoffs: data.handoffs.map((handoff) =>
+            "context_refs" in handoff ? contextRefsHandoffBase(handoff) : handoff,
+          ),
+          ...(data.memos === undefined
+            ? {}
+            : { memos: data.memos.map((memo) => ("context_refs" in memo ? contextRefsMemoBase(memo) : memo)) }),
+        };
+        const files =
+          formatVersion === 4 ? unwrap(snapshotFilesV4(v5Data)).files : unwrap(snapshotFilesV5(v5Data)).files;
+        unwrap(exp.writeSnapshotTree(files));
       } else {
         unwrap(exportSnapshot(exp));
       }
