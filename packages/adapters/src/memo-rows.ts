@@ -2,6 +2,7 @@ import {
   appError,
   canonicalJsonLine,
   err,
+  type LegacyMemoMetadata,
   type Memo,
   memoObject,
   type MemoSnapshot,
@@ -127,11 +128,12 @@ export function snapshotToPublicForAssociation(snapshot: MemoSnapshot): Memo {
     updatedBy: snapshot.updatedBy,
     closedAt: snapshot.closedAt,
     closedBy: snapshot.closedBy,
+    context_refs: [...(snapshot.contextRefs ?? [])],
   };
 }
 
-/** The public metadata projection of a snapshot row, body excluded. */
-export function snapshotMetaOf(snapshot: MemoSnapshot): Omit<Memo, "body"> {
+/** The legacy snapshot metadata projection of a snapshot row, body and context_refs excluded. */
+export function snapshotMetaOf(snapshot: MemoSnapshot): LegacyMemoMetadata {
   const { body: _body, bodyRef: _reference, contextRefs: _contextRefs, ...meta } = snapshot;
   return meta;
 }

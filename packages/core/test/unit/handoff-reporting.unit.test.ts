@@ -67,6 +67,7 @@ function fixture(overrides: Partial<HandoffView> = {}, currentComment: Recipient
     pendingDeletionRequest: false,
     hasReviewNote: false,
     consecutiveNoChangeResolutions: 0,
+    context_refs: [],
     ...overrides,
   };
   const writes: ReportMutation[] = [];

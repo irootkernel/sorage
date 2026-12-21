@@ -50,8 +50,9 @@ import {
   isManagedContentStorageKey,
   isManagedStorageKey,
   isCanonicalUuid,
+  type LegacyMemo,
+  type LegacyMemoMetadata,
   legacyReportingEvidence,
-  type Memo,
   type MemoContentFileExport,
   memoContentFilePath,
   nextDueAt,
@@ -863,7 +864,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
     }
     const memoFiles = readMemoSnapshotFiles(sourcePath, snapshotManifest);
     if (!memoFiles.ok) return memoFiles;
-    const memos: Memo[] = [];
+    const memos: LegacyMemo[] = [];
     const memoExports: SnapshotMemoV3[] = [];
     const memoExportsV6: SnapshotMemoV6[] = [];
     const memoContentFiles: MemoContentFileExport[] = [];
@@ -1468,7 +1469,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
       ]),
     );
     const placedFiles: Array<{
-      meta: Omit<Memo, "body">;
+      meta: LegacyMemoMetadata;
       contextRefs: readonly string[];
       recordId: string;
       identity: { sizeBytes: number; sha256: string };

@@ -26,8 +26,8 @@ export interface Memo {
   updatedBy: MemoUser;
   closedAt: string | null;
   closedBy: MemoUser | null;
-  /** Validated deduplicated correlation references stored on the Memo row (not projected onto Memo DTO in TASK-190). */
-  contextRefs?: readonly string[];
+  /** Validated deduplicated Aquarium correlation references stored on the Memo (M14, CTX-007). */
+  context_refs: string[];
 }
 
 export interface MemoContent {
@@ -82,7 +82,7 @@ export interface MemoSnapshot {
   updatedBy: MemoUser;
   closedAt: string | null;
   closedBy: MemoUser | null;
-  /** Validated deduplicated correlation references stored on the Memo row (not projected onto Memo DTO in TASK-190). */
+  /** Validated deduplicated Aquarium correlation references stored on the Memo row. */
   contextRefs?: readonly string[];
 }
 
@@ -292,7 +292,7 @@ export function changeMemo(memo: Memo, change: MemoChange, now: string): Result<
 
 /**
  * The one projection from a MemoSnapshot to the public Memo DTO: exactly the
- * twelve public fields, so a snapshot's private content-record reference never
+ * thirteen public fields, so a snapshot's private content-record reference never
  * reaches a response, receipt, or snapshot through object spread. Adapters and
  * serializers resolve bodies through the record explicitly instead.
  */
@@ -313,15 +313,18 @@ export function publicMemoOf(snapshot: MemoSnapshot): Memo {
     updatedBy: snapshot.updatedBy,
     closedAt: snapshot.closedAt,
     closedBy: snapshot.closedBy,
+    context_refs: [...(snapshot.contextRefs ?? [])],
   };
 }
 
-/** Derives the snapshot of a fully-inline legacy Memo; its bodyRef identity is the text's own byte identity. */
+/** Derives the snapshot of a fully-inline Memo; its bodyRef identity is the text's own byte identity. */
 export function snapshotOfInlineMemo(memo: Memo): MemoSnapshot {
+  const { context_refs, ...rest } = memo;
   return {
-    ...memo,
+    ...rest,
     body: memo.body,
     bodyRef: { recordId: "", sizeBytes: utf8ByteLength(memo.body), sha256: sha256OfText(memo.body) },
+    contextRefs: [...(context_refs ?? [])],
   };
 }
 

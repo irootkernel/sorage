@@ -16,12 +16,15 @@ import {
   appError,
   err,
   listMemos,
+  mergeContextRefs,
   mutateMemo,
   ok,
+  parseAmbientAquariumContext,
   parseMemoExecution,
   resolveMemoProject,
   showMemo,
   successEnvelope,
+  validateExplicitContextRefs,
   type AcceptedMemoBody,
   type AppError,
   type Memo,
@@ -30,6 +33,7 @@ import {
   type Result,
 } from "@sorage/core";
 import { Option, Command } from "commander";
+import { collectRepeatable } from "./cli-output";
 import { createDisclosureBuffer } from "./disclosure-buffer";
 
 type Operation = "add" | "list" | "show" | "update" | "done" | "dismiss" | "reopen";
@@ -42,6 +46,7 @@ export interface MemoRenderOptions {
 interface MemoCliOutput {
   out(text: string): void;
   fail(error: AppError, json: boolean, options?: MemoRenderOptions): void;
+  usageError(message: string): void;
   requestId(): string;
   /** The diagnostic sink for the large-content Git-history disclosure: stderr, never stdout, never the JSON DTO (WR2). */
   warn(text: string): void;
@@ -107,6 +112,13 @@ export function registerMemoCommands(program: Command, output: MemoCliOutput): v
       command
         .option("--idempotency-key <uuid>", "original UUID key for a retriable mutation")
         .option("--replay-only", "inspect the original receipt without executing on a miss");
+    if (operation === "add")
+      command.option(
+        "--context-ref <ref>",
+        "Aquarium correlation reference; repeat up to 16 times",
+        collectRepeatable,
+        [],
+      );
     if (!mutation) command.addOption(new Option("--replay-only").hideHelp());
     if (operation === "add" || operation === "list")
       command.action((options, current) => run(operation, undefined, options, current));
@@ -117,6 +129,18 @@ export function registerMemoCommands(program: Command, output: MemoCliOutput): v
     const globals = command.optsWithGlobals();
     const json = globals.json === true;
     const mutation = operation !== "list" && operation !== "show";
+    let explicitContextRefs: string[] = [];
+    if (operation === "add") {
+      const validatedRefs = validateExplicitContextRefs(
+        (options.contextRef as string[] | undefined) ?? [],
+        "CONFIG_INVALID",
+      );
+      if (!validatedRefs.ok) {
+        output.usageError(validatedRefs.error.message);
+        return;
+      }
+      explicitContextRefs = validatedRefs.value;
+    }
     // A covered read renders every failure, usage errors included, without the log (RDR-001).
     const render: MemoRenderOptions | undefined = mutation ? undefined : { log: false };
     const invalid = (message: string) => output.fail(appError("MEMO_INVALID_INPUT", message), json, render);
@@ -140,6 +164,18 @@ export function registerMemoCommands(program: Command, output: MemoCliOutput): v
     if (mutation && operation !== "add" && globals.expectedRowVersion === undefined)
       return invalid("Memo mutations require --expected-row-version from the observed Memo");
     if (!mutation) return runCoveredRead(operation, id, options, globals, json);
+    let resolvedContextRefs: string[] = explicitContextRefs;
+    let ambientWarning: string | null = null;
+    if (operation === "add" && execution.value.mode !== "replay-only") {
+      const ambientContext = parseAmbientAquariumContext(process.env.AQUARIUM_CONTEXT);
+      const mergedContextRefs = mergeContextRefs(explicitContextRefs, ambientContext, "CONFIG_INVALID");
+      if (!mergedContextRefs.ok) {
+        output.usageError(mergedContextRefs.error.message);
+        return;
+      }
+      resolvedContextRefs = mergedContextRefs.value.refs;
+      ambientWarning = mergedContextRefs.value.warning;
+    }
     // Existing native recovery remains separate from the Memo operation's own effects.
     let ports: NodeMemoPorts;
     try {
@@ -181,7 +217,13 @@ export function registerMemoCommands(program: Command, output: MemoCliOutput): v
       }
       let result: Result<MemoReceipt | Memo>;
       if (operation === "add")
-        result = addMemo(ports, { projectId, title: options.title, ...body.value.fields }, execution.value, accepted);
+        result = addMemo(
+          ports,
+          { projectId, title: options.title, ...body.value.fields },
+          execution.value,
+          accepted,
+          resolvedContextRefs,
+        );
       else
         result = mutateMemo(
           ports,
@@ -203,6 +245,13 @@ export function registerMemoCommands(program: Command, output: MemoCliOutput): v
       // Success: the disclosure is a stderr diagnostic; the stdout success
       // JSON, its shape, and exit 0 are unchanged.
       disclosureBuffer.flushOnSuccess(output.warn);
+      if (ambientWarning !== null) {
+        try {
+          output.warn(`${ambientWarning}\n`);
+        } catch {
+          // A diagnostic flush failure never changes a committed outcome.
+        }
+      }
       if (json) output.out(`${JSON.stringify(successEnvelope(result.value, output.requestId()), null, 2)}\n`);
       else renderMemo(result.value, output.out);
     } finally {

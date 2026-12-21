@@ -24,7 +24,12 @@ import {
 import { type AppError, appError, err, ok, type Result } from "../../shared/errors";
 import { isCommonContentEventType, snapshotEventTypeAllowed } from "../../shared/events";
 import { REVIEW_STATES } from "../../handoff/handoffs";
-import { parseMemoDetail, parseMemoMetadata } from "../../memo/memo-protocol";
+import {
+  type LegacyMemo,
+  type LegacyMemoMetadata,
+  parseLegacyMemoDetail,
+  parseMemoMetadata,
+} from "../../memo/memo-protocol";
 import {
   type ContentSnapshotManifest,
   type MemoSnapshotShard,
@@ -35,7 +40,6 @@ import {
   parseSnapshotBodyContent,
   type SnapshotBodyContent,
 } from "./memo-snapshot";
-import type { Memo } from "../../memo/memos";
 import { isCanonicalUtcTimestamp, isCanonicalUuid } from "../../primitives/identity";
 import { canonicalJson, canonicalJsonLine, parseUniqueSnapshotJson } from "../../primitives/json";
 import { memoObject, sha256OfText, utf8ByteLength } from "../../primitives/validation";
@@ -361,13 +365,13 @@ const MEMO_V3_FIELDS = [
   "closedBy",
 ];
 
-function memoRecordV3(memo: Memo): Record<string, unknown> {
+function memoRecordV3(memo: LegacyMemo): Record<string, unknown> {
   const { body: _body, ...rest } = memo;
   return { ...rest, bodyContent: { inline: memo.body } };
 }
 
-/** One format-3 Memo export record: the public metadata plus the routed bodyContent (SHR-010, section 38.8). */
-export interface SnapshotMemoV3 extends Omit<Memo, "body"> {
+/** One format-3 Memo export record: the legacy metadata plus the routed bodyContent (SHR-010, section 38.8). */
+export interface SnapshotMemoV3 extends LegacyMemoMetadata {
   bodyContent: ParsedBodyContent;
 }
 
@@ -413,7 +417,7 @@ export function validateSnapshotMemoContent(
     if (!parseMemoMetadata(meta).ok) return corrupt("Memo snapshot metadata is invalid");
     if (bodyContent === null || typeof bodyContent !== "object") return corrupt("Memo snapshot body is invalid");
     if (bodyContent.kind === "inline") {
-      if (!memoObject(bodyContent, ["kind", "text"]) || !parseMemoDetail({ ...meta, body: bodyContent.text }).ok)
+      if (!memoObject(bodyContent, ["kind", "text"]) || !parseLegacyMemoDetail({ ...meta, body: bodyContent.text }).ok)
         return corrupt("Memo inline snapshot body is invalid");
       continue;
     }
@@ -469,15 +473,15 @@ export function serializeMemoSnapshotV3(record: SnapshotMemoV3): Result<MemoSnap
     );
     return ok({ path: path.value, bytes, digest: createHash("sha256").update(bytes).digest("hex") });
   }
-  const checked = parseMemoDetail({ ...meta, body: bodyContent.text });
+  const checked = parseLegacyMemoDetail({ ...meta, body: bodyContent.text });
   if (!checked.ok) return corrupt("Memo snapshot fields are invalid");
   const bytes = new TextEncoder().encode(canonicalJson(memoRecordV3(checked.value)));
   return ok({ path: path.value, bytes, digest: createHash("sha256").update(bytes).digest("hex") });
 }
 
-/** One parsed format-3 Memo: its metadata plus the closed bodyContent union. */
+/** One parsed format-3 Memo: its legacy metadata plus the closed bodyContent union. */
 export interface MemoSnapshotV3Import {
-  meta: Omit<Memo, "body">;
+  meta: LegacyMemoMetadata;
   bodyContent: ParsedBodyContent;
 }
 
@@ -509,8 +513,8 @@ export function parseMemoSnapshotV3(path: string, bytes: Uint8Array, digest: str
   if (body.value.kind === "inline") {
     // The inline form's exact stored text is the authoritative body: validate
     // the whole record against the closed schema and the frozen inline cap.
-    const memo = { ...meta, body: body.value.text } as unknown as Memo;
-    const detailed = parseMemoDetail(memo);
+    const memo = { ...meta, body: body.value.text } as unknown as LegacyMemo;
+    const detailed = parseLegacyMemoDetail(memo);
     if (!detailed.ok || detailed.value.id !== id.value)
       return corrupt("Memo snapshot record does not match its closed schema or path");
     if (canonicalJson(memoRecordV3(detailed.value)) !== text) return corrupt("Memo snapshot bytes are not canonical");

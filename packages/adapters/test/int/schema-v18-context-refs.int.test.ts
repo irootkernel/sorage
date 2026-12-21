@@ -352,16 +352,17 @@ describe("Internal context_refs persistence, DTO boundary, and D11 replay invari
       handoffPorts.close();
     }
 
-    // Verify internal read-store returns contextRefs while public HandoffView stays unchanged.
+    // Verify read-store projects verbatim context_refs on public HandoffView (TASK-191, CTX-007).
     const readPorts = createNodeHandoffReadPorts({ env: { SORAGE_HOME: inst.home }, userHome: inst.home, clock });
     try {
       for (const sent of firstSend.handoffs) {
         const loaded = unwrap(readPorts.handoffs.loadHandoff(sent.handoffId));
         expect(loaded?.contextRefs).toEqual([REF_GIT_REPO, REF_FOREIGN, REF_GIT_WORKTREE]);
-        expect(Object.hasOwn(loaded?.view as object, "context_refs")).toBe(false);
+        expect(loaded?.view.context_refs).toEqual([REF_GIT_REPO, REF_FOREIGN, REF_GIT_WORKTREE]);
       }
       const defaultLoaded = unwrap(readPorts.handoffs.loadHandoff(defaultSend.handoffs[0]?.handoffId as string));
       expect(defaultLoaded?.contextRefs).toEqual([]);
+      expect(defaultLoaded?.view.context_refs).toEqual([]);
     } finally {
       readPorts.close();
     }
@@ -388,11 +389,11 @@ describe("Internal context_refs persistence, DTO boundary, and D11 replay invari
       );
       inlineMemoId = inlineFirst.memo.id;
       expect(inlineFirst.replayed).toBe(false);
-      // Boundary check: MemoDetail and MemoSummary stay unchanged in TASK-190.
-      expect(Object.hasOwn(inlineFirst.memo, "context_refs")).toBe(false);
-      expect(Object.hasOwn(unwrap(showMemo(memoPorts, inlineMemoId)), "context_refs")).toBe(false);
+      // TASK-191: MemoDetail and MemoSummary return verbatim context_refs.
+      expect(inlineFirst.memo.context_refs).toEqual([REF_FOREIGN, REF_GIT_REPO]);
+      expect(unwrap(showMemo(memoPorts, inlineMemoId)).context_refs).toEqual([REF_FOREIGN, REF_GIT_REPO]);
       const listed = unwrap(listMemos(memoPorts, { projectId: inst.alphaId }));
-      expect(Object.hasOwn(listed.items[0] as object, "context_refs")).toBe(false);
+      expect(listed.items[0]?.context_refs).toEqual([REF_FOREIGN, REF_GIT_REPO]);
 
       // Invalid explicit contextRefs fails BEFORE receipt lookup.
       expect(

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { parseMemoDetail, parseMemoMetadata } from "../../memo/memo-protocol";
-import type { Memo } from "../../memo/memos";
+import { type LegacyMemo, parseLegacyMemoDetail, parseMemoMetadata } from "../../memo/memo-protocol";
 import { isCanonicalUuid } from "../../primitives/identity";
 import { canonicalJson, canonicalJsonLine, parseUniqueSnapshotJson } from "../../primitives/json";
 import { memoObject } from "../../primitives/validation";
@@ -158,7 +157,7 @@ export function serializeMemoSnapshotV6(record: SnapshotMemoV6): Result<MemoSnap
     );
     return ok({ path: path.value, bytes, digest: createHash("sha256").update(bytes).digest("hex") });
   }
-  const checked = parseMemoDetail({ ...meta, body: bodyContent.text });
+  const checked = parseLegacyMemoDetail({ ...meta, body: bodyContent.text });
   if (!checked.ok) return corrupt("Memo snapshot fields are invalid");
   const { body: _body, ...checkedMeta } = checked.value;
   const bytes = new TextEncoder().encode(
@@ -198,8 +197,8 @@ export function parseMemoSnapshotV6(
   if (!body.ok) return body;
   const { bodyContent: _bodyContent, context_refs: _refs, ...meta } = value as Record<string, unknown>;
   if (body.value.kind === "inline") {
-    const memo = { ...meta, body: body.value.text } as unknown as Memo;
-    const detailed = parseMemoDetail(memo);
+    const memo = { ...meta, body: body.value.text } as unknown as LegacyMemo;
+    const detailed = parseLegacyMemoDetail(memo);
     if (!detailed.ok || detailed.value.id !== id.value) {
       return corrupt("Memo snapshot record does not match its closed schema or path");
     }

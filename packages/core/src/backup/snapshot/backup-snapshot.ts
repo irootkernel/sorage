@@ -1,6 +1,6 @@
 import type { AppError } from "../../shared/errors";
 import { appError, err, ok, type Result } from "../../shared/errors";
-import type { Memo } from "../../memo/memos";
+import type { LegacyMemo } from "../../memo/memo-protocol";
 import { canonicalJson, canonicalJsonLine } from "../../primitives/json";
 import { isPlainObject } from "../../primitives/validation";
 
@@ -129,7 +129,7 @@ export interface SnapshotData {
   projects: SnapshotProject[];
   handoffs: SnapshotHandoff[];
   events: SnapshotEvent[];
-  memos?: Memo[];
+  memos?: LegacyMemo[];
 }
 
 export interface SnapshotManifest {

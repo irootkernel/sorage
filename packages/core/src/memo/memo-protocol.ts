@@ -1,3 +1,4 @@
+import { validateSnapshotContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type Result } from "../shared/errors";
 import {
   type Memo,
@@ -27,6 +28,10 @@ export interface MemoProjectRef {
 
 export const MEMO_REQUEST_BYTES = 512 * 1024;
 export type MemoDetail = Memo;
+/** Pre-M14 12-field Memo shape used by Format 2 legacy snapshots and legacy receipts (no `context_refs`). */
+export type LegacyMemo = Omit<Memo, "context_refs">;
+/** Pre-M14 11-field Memo metadata shape used by Format 3–5 snapshots and Format 6 base validation (no `body` or `context_refs`). */
+export type LegacyMemoMetadata = Omit<Memo, "body" | "context_refs">;
 export interface MemoSummary extends Omit<Memo, "body" | "createdBy" | "updatedBy" | "closedBy"> {
   projectSlug: string;
   projectDisplayName: string;
@@ -88,6 +93,7 @@ export interface MemoCandidateDescriptor {
   inlineMatch: boolean;
   /** Inline rows: the stored text's bounded head exactly as the SQL substr produced it; null for file rows. */
   previewSeed: string | null;
+  contextRefs: string[];
   project: { slug: string; displayName: string; status: "active" | "archived" };
 }
 
@@ -218,23 +224,36 @@ const MEMO_FIELDS = [
   "closedAt",
   "closedBy",
 ];
+const MEMO_DETAIL_FIELDS = [...MEMO_FIELDS, "context_refs"];
 function isUser(value: unknown): boolean {
   return memoObject(value, ["kind", "id"]) && value.kind === "user" && value.id === null;
 }
 
-/** Used for complete response/receipt data and snapshot rows, without normalizing stored values. */
-export function parseMemoDetail(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<MemoDetail> {
+/** Validates the closed 12-field legacy Memo shape (no `context_refs`) for Format 2–5 snapshots and legacy receipts. */
+export function parseLegacyMemoDetail(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<LegacyMemo> {
   if (
     !memoObject(value, MEMO_FIELDS) ||
     !validateMemoDetailFields(value) ||
     !validateMemoBody(value.body, bodyBound).ok
   )
     return invalid("Invalid Memo detail fields");
+  return ok(value as unknown as LegacyMemo);
+}
+
+/** Used for complete public Memo detail responses and M14 receipts (includes strict `context_refs`), without normalizing stored values. */
+export function parseMemoDetail(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<MemoDetail> {
+  if (
+    !memoObject(value, MEMO_DETAIL_FIELDS) ||
+    !validateMemoDetailFields(value) ||
+    !validateMemoBody(value.body, bodyBound).ok ||
+    !validateSnapshotContextRefs(value.context_refs, "MEMO_INVALID_INPUT").ok
+  )
+    return invalid("Invalid Memo detail fields");
   return ok(value as unknown as MemoDetail);
 }
 
-/** The same stored lifecycle and provenance checks without materializing a body. */
-export function parseMemoMetadata(value: unknown): Result<Omit<MemoDetail, "body">> {
+/** The same stored legacy lifecycle and provenance checks without materializing a body or accepting `context_refs` (Format 3–5 & Format 6 base). */
+export function parseMemoMetadata(value: unknown): Result<LegacyMemoMetadata> {
   if (
     !memoObject(
       value,
@@ -243,7 +262,7 @@ export function parseMemoMetadata(value: unknown): Result<Omit<MemoDetail, "body
     !validateMemoDetailFields(value)
   )
     return invalid("Invalid Memo metadata fields");
-  return ok(value as unknown as Omit<MemoDetail, "body">);
+  return ok(value as unknown as LegacyMemoMetadata);
 }
 
 /** The closed metadata checks every Memo record shape shares, body excluded. */
@@ -330,30 +349,45 @@ export function parseStoredMemoReceipt(value: unknown): Result<StoredMemoReceipt
   const memo = value.memo;
   if (!isPlainObject(memo)) return storedCorrupt("A stored Memo receipt's memo is not an object");
   if (Object.hasOwn(memo, "bodyRef")) {
-    if (!memoObject(memo, MEMO_RECEIPT_REF_FIELDS))
+    if (!memoObject(memo, MEMO_RECEIPT_REF_FIELDS, ["context_refs"]))
       return storedCorrupt("A referenced Memo receipt does not carry its closed field set");
     if (!validateMemoDetailFields(memo)) return storedCorrupt("A referenced Memo receipt's Memo fields are invalid");
     if (!validMemoBodyRef(memo.bodyRef)) return storedCorrupt("A referenced Memo receipt's body reference is invalid");
-    const { bodyRef, ...meta } = memo;
+    let contextRefs: string[] = [];
+    if (Object.hasOwn(memo, "context_refs")) {
+      const checkedRefs = validateSnapshotContextRefs(memo.context_refs, "STORAGE_INTEGRITY_ERROR");
+      if (!checkedRefs.ok) return storedCorrupt("A referenced Memo receipt's context_refs are invalid");
+      contextRefs = checkedRefs.value;
+    }
+    const { bodyRef, context_refs: _contextRefs, ...meta } = memo;
     return ok({
-      memo: { ...(meta as unknown as Omit<MemoSnapshot, "body" | "bodyRef">), body: null, bodyRef },
+      memo: { ...(meta as unknown as Omit<MemoSnapshot, "body" | "bodyRef">), body: null, bodyRef, contextRefs },
       changed: value.changed,
       replayed: false,
     });
   }
-  const legacy = parseMemoReceipt(value);
+  if (Object.hasOwn(memo, "context_refs")) {
+    const current = parseMemoDetail(memo);
+    if (!current.ok) return storedCorrupt("A stored Memo receipt's embedded form is invalid");
+    return ok({
+      memo: snapshotOfInlineMemo(current.value),
+      changed: value.changed,
+      replayed: false,
+    });
+  }
+  const legacy = parseLegacyMemoDetail(memo);
   if (!legacy.ok) return storedCorrupt("A stored Memo receipt's embedded form is invalid");
   return ok({
-    memo: snapshotOfInlineMemo(legacy.value.memo),
-    changed: legacy.value.changed,
-    replayed: legacy.value.replayed,
+    memo: snapshotOfInlineMemo({ ...legacy.value, context_refs: [] }),
+    changed: value.changed,
+    replayed: false,
   });
 }
 
 /**
  * Serializes one receipt for SQLite storage: an inline original keeps the
- * legacy verbatim embedded shape byte-for-byte, and a Vault-backed original
- * stores only its immutable record reference (SHR-008).
+ * verbatim embedded shape including `context_refs`, and a Vault-backed original
+ * stores only its immutable record reference plus `context_refs` (SHR-008, CTX-004).
  */
 export function serializeMemoReceiptForStorage(receipt: { memo: MemoSnapshot; changed: boolean }): string {
   if (receipt.memo.body !== null) {
@@ -374,6 +408,7 @@ export function serializeMemoReceiptForStorage(receipt: { memo: MemoSnapshot; ch
       updatedBy: memo.updatedBy,
       closedAt: memo.closedAt,
       closedBy: memo.closedBy,
+      context_refs: [...(memo.contextRefs ?? [])],
     },
     changed: receipt.changed,
     replayed: false,
@@ -395,6 +430,7 @@ export function parseMemoSummary(value: unknown): Result<MemoSummary> {
     "projectStatus",
     "bodyPreview",
     "bodyPreviewTruncated",
+    "context_refs",
   ];
   if (
     !memoObject(value, fields) ||
@@ -408,7 +444,8 @@ export function parseMemoSummary(value: unknown): Result<MemoSummary> {
     typeof value.projectSlug !== "string" ||
     typeof value.projectDisplayName !== "string" ||
     (value.projectStatus !== "active" && value.projectStatus !== "archived") ||
-    typeof value.bodyPreviewTruncated !== "boolean"
+    typeof value.bodyPreviewTruncated !== "boolean" ||
+    !validateSnapshotContextRefs(value.context_refs, "MEMO_INVALID_INPUT").ok
   )
     return invalid("Invalid Memo summary fields");
   const title = normalizeMemoTitle(value.title);
@@ -486,5 +523,6 @@ export function summarizeMemo(memo: Memo, project: MemoProjectRef): Result<MemoS
     projectStatus: project.status,
     bodyPreview,
     bodyPreviewTruncated: bodyPreview.length < memo.body.length,
+    context_refs: [...memo.context_refs],
   });
 }

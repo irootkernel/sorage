@@ -9,6 +9,7 @@ import {
   isActorKind,
   isEventType,
   isMemoEventType,
+  type LegacyMemo,
   MEMO_EVENT_TYPES,
   type Memo,
   type MemoSnapshotEvent,
@@ -30,7 +31,8 @@ function fixture(name: string): Buffer {
   return readFileSync(new URL(`./golden/memos/${name}`, import.meta.url));
 }
 const bytes = fixture("memo.json");
-const memo: Memo = JSON.parse(bytes.toString("utf8"));
+const memo: LegacyMemo = JSON.parse(bytes.toString("utf8"));
+const publicMemo: Memo = { ...memo, context_refs: [] };
 const identity: { path: string; sha256: string; byteLength: number } = JSON.parse(
   fixture("memo-identity.json").toString(),
 );
@@ -107,16 +109,17 @@ describe("frozen Memo snapshot bytes and paths", () => {
   it("rejects mismatched closed timestamps even with canonical bytes and a matching digest", () => {
     for (const operation of ["done", "dismiss"] as const) {
       const closedAt = "2026-09-26T23:00:00.000Z";
-      const closed = changeMemo(memo, { operation, expectedRowVersion: memo.rowVersion }, closedAt);
+      const closed = changeMemo(publicMemo, { operation, expectedRowVersion: publicMemo.rowVersion }, closedAt);
       if (!closed.ok) throw new Error(closed.error.code);
-      const serialized = serializeMemoSnapshot(closed.value.memo);
+      const { context_refs: _refs, ...legacyClosed } = closed.value.memo;
+      const serialized = serializeMemoSnapshot(legacyClosed);
       if (!serialized.ok) throw new Error(serialized.error.code);
       expect(parseMemoSnapshot(serialized.value.path, serialized.value.bytes, serialized.value.digest)).toEqual({
         ok: true,
-        value: closed.value.memo,
+        value: legacyClosed,
       });
       for (const updatedAt of ["2026-09-26T22:00:00.000Z", memo.updatedAt]) {
-        const invalid = { ...closed.value.memo, updatedAt };
+        const invalid = { ...legacyClosed, updatedAt };
         const altered = Buffer.from(canonicalJson(invalid));
         expect(serializeMemoSnapshot(invalid).ok).toBe(false);
         expect(parseMemoSnapshot(identity.path, altered, hash(altered)).ok).toBe(false);

@@ -5,7 +5,7 @@ _sorage() {
   option_words="--as --as-user --confirm --cursor --expected-row-version --json --limit"
   case "${COMP_WORDS[1]} ${COMP_WORDS[2]}" in
     'config set') option_words="$option_words --expected-revision" ;;
-    'memo add') option_words="$option_words --project --title --body --body-file --idempotency-key --replay-only" ;;
+    'memo add') option_words="$option_words --project --title --body --body-file --idempotency-key --replay-only --context-ref" ;;
     'memo list') option_words="$option_words --project --all-projects --state --query" ;;
     'memo show') option_words="$option_words --project" ;;
     'memo update') option_words="$option_words --project --title --body --body-file --idempotency-key --replay-only" ;;
@@ -68,7 +68,7 @@ _sorage() {
       case "${COMP_WORDS[1]}" in
       init) option_words="$option_words --vault --non-interactive --reconfigure --initialize-git --port --install-service --start-daemon --enable-daily-backup --backup-at --timezone" ;;
       exchange) option_words="$option_words --project" ;;
-      send) option_words="$option_words --to --title --file --body --supersedes --allow-external-source --allow-unregistered --idempotency-key --replay-only" ;;
+      send) option_words="$option_words --to --title --file --body --supersedes --allow-external-source --allow-unregistered --idempotency-key --replay-only --context-ref" ;;
       inbox) option_words="$option_words --state --sender --recipient --updated-since --updated-until --include-archived --include-deleted --wait --interval --timeout" ;;
       outbox) option_words="$option_words --current-workspace --state --sender --recipient --updated-since --updated-until --include-archived --include-deleted" ;;
       revise) option_words="$option_words --body --file --no-change --reason --idempotency-key --allow-external-source" ;;

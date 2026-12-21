@@ -27,7 +27,7 @@ import {
   exchangeResponseObligations,
   exportSnapshot,
   initializeInstallation,
-  type Memo,
+  type LegacyMemo,
   type Result,
   redactSnapshotData,
   redactSnapshotDataV3,
@@ -1701,7 +1701,7 @@ export function projectFormatData(full: SnapshotDataV5) {
       return { ...handoff, artifact: { ...rest, storageKey: storageKey as string } };
     });
   const v2HandoffIds = new Set(v2Handoffs.map((h) => h.id));
-  const v2Memos: Memo[] = (full.memos ?? [])
+  const v2Memos: LegacyMemo[] = (full.memos ?? [])
     .filter((memo) => memo.bodyContent.kind === "inline")
     .map(({ bodyContent, ...meta }) => ({
       ...meta,

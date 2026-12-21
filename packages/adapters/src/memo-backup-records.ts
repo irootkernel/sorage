@@ -6,6 +6,8 @@ import {
   err,
   isManagedContentStorageKey,
   isMemoContentBytes,
+  type LegacyMemo,
+  type LegacyMemoMetadata,
   type Memo,
   ok,
   type Result,
@@ -91,7 +93,7 @@ export function readMemoExport(
 /** Restores one exported file-backed Memo: the SQL half only — prepared metadata inserts atomically, no filesystem I/O inside the restore transaction (SHR-004, section 38.7, P5). */
 export function insertMemoWithFileRecordRows(
   db: SorageSqlite,
-  meta: Omit<Memo, "body">,
+  meta: LegacyMemoMetadata,
   bytes: { sizeBytes: number; sha256: string },
   recordId: string,
   storageKey: string,
@@ -234,7 +236,7 @@ export function readMemoContentFileBytes(
 /** Restores one exported Memo: a fresh independent content record carries its exact inline bytes (SHR-004, section 38.7). */
 export function insertMemoWithInlineRecord(
   db: SorageSqlite,
-  memo: Memo,
+  memo: LegacyMemo | Memo,
   recordId: string,
   contextRefs: readonly string[] = [],
 ): void {

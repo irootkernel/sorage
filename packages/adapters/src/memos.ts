@@ -11,6 +11,7 @@ import {
   type MemoState,
   type MemoTransaction,
   ok,
+  parseContextRefsJson,
   parseMemoEventAssociation,
   parseStoredMemoReceipt,
   type Result,
@@ -285,6 +286,7 @@ export function createSqliteMemoRepository(db: SorageSqlite, options: MemoReposi
             .prepare(
               `SELECT m.id AS id, m.project_id AS project_id, m.title AS title, m.state AS state,
               m.row_version AS row_version, m.created_at AS created_at, m.updated_at AS updated_at, m.closed_at AS closed_at,
+              m.context_refs_json AS context_refs_json,
               CASE WHEN c.inline_text IS NOT NULL THEN 'inline' ELSE 'file' END AS representation,
               c.id AS record_id, c.size_bytes AS size_bytes, c.sha256 AS sha256,
               ${titleMatch} AS title_match, ${inlineMatch} AS inline_match, ${previewSeed} AS preview_seed,
@@ -302,6 +304,7 @@ export function createSqliteMemoRepository(db: SorageSqlite, options: MemoReposi
             created_at: string;
             updated_at: string;
             closed_at: string | null;
+            context_refs_json: string;
             representation: "inline" | "file";
             record_id: string | null;
             size_bytes: number | null;
@@ -326,24 +329,30 @@ export function createSqliteMemoRepository(db: SorageSqlite, options: MemoReposi
               ),
             );
           }
-          const descriptors: MemoCandidateDescriptor[] = rows.map((row) => ({
-            id: row.id,
-            projectId: row.project_id,
-            createdAt: row.created_at,
-            title: row.title,
-            state: row.state,
-            rowVersion: Number(row.row_version),
-            updatedAt: row.updated_at,
-            closedAt: row.closed_at,
-            representation: row.representation,
-            recordId: row.record_id as string,
-            sizeBytes: Number(row.size_bytes),
-            sha256: row.sha256 as string,
-            titleMatch: row.title_match === 1,
-            inlineMatch: row.inline_match === 1,
-            previewSeed: row.preview_seed,
-            project: { slug: row.slug, displayName: row.display_name, status: row.status },
-          }));
+          const descriptors: MemoCandidateDescriptor[] = [];
+          for (const row of rows) {
+            const parsedRefs = parseContextRefsJson(row.context_refs_json);
+            if (!parsedRefs.ok) return parsedRefs;
+            descriptors.push({
+              id: row.id,
+              projectId: row.project_id,
+              createdAt: row.created_at,
+              title: row.title,
+              state: row.state,
+              rowVersion: Number(row.row_version),
+              updatedAt: row.updated_at,
+              closedAt: row.closed_at,
+              representation: row.representation,
+              recordId: row.record_id as string,
+              sizeBytes: Number(row.size_bytes),
+              sha256: row.sha256 as string,
+              titleMatch: row.title_match === 1,
+              inlineMatch: row.inline_match === 1,
+              previewSeed: row.preview_seed,
+              contextRefs: parsedRefs.value,
+              project: { slug: row.slug, displayName: row.display_name, status: row.status },
+            });
+          }
           const last = rows[rows.length - 1];
           const capture: MemoListCapture = {
             descriptors,

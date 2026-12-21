@@ -18,7 +18,7 @@ import {
   parseVersionedSnapshotManifest,
   snapshotFilesV2,
 } from "../../src/backup/snapshot/memo-snapshot";
-import type { Memo } from "../../src/memo/memos";
+import type { LegacyMemo } from "../../src/memo/memo-protocol";
 import { canonicalJson } from "../../src/primitives/json";
 
 const USER = { kind: "user" as const, id: null };
@@ -243,7 +243,7 @@ describe("the ADR-0031 legacy Artifact identity exception", () => {
   });
 });
 
-function sampleMemo(): Memo {
+function sampleMemo(): LegacyMemo {
   return {
     id: "0123abcd-0000-4000-8000-0000000000aa",
     projectId: "0123abcd-0000-4000-8000-0000000000bb",
@@ -451,7 +451,7 @@ describe("format-3 Memo shards", () => {
   });
 });
 
-function inlineMemoV3(memo: Memo) {
+function inlineMemoV3(memo: LegacyMemo) {
   const { body, ...meta } = memo;
   return { ...meta, bodyContent: { kind: "inline" as const, text: body } };
 }

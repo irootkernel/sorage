@@ -20,6 +20,8 @@ import {
   archiveHandoff,
   completeProcessing,
   declineHandoff,
+  mergeContextRefs,
+  parseAmbientAquariumContext,
   pinHandoff,
   readRecipientComment,
   readReviewNote,
@@ -34,6 +36,7 @@ import {
   successEnvelope,
   unarchiveHandoff,
   unpinHandoff,
+  validateExplicitContextRefs,
   withdrawHandoff,
   withdrawReviewNote,
 } from "@sorage/core";
@@ -48,6 +51,7 @@ import {
   refreshMarker,
   refreshMarkers,
   renderAppError,
+  renderUsageError,
   reportingSummary,
   requestId,
   requireInitialized,
@@ -93,6 +97,7 @@ export function registerHandoffSendCommand(program: Command, ports: OutputPorts,
       "original receipt key, including retained legacy keys; ordinary send may execute on a miss",
     )
     .option("--replay-only", "inspect the original send receipt without executing; requires the original key and input")
+    .option("--context-ref <ref>", "Aquarium correlation reference; repeat up to 16 times", collectRepeatable, [])
     .addHelpText(
       "after",
       "\nFor an unknown result, retain the original key, exact input/source bytes, Installation and sender context. Use only --replay-only with that material. A missing receipt leaves the outcome unknown; historical success does not establish current delivery or Artifact activation.\n",
@@ -100,6 +105,11 @@ export function registerHandoffSendCommand(program: Command, ports: OutputPorts,
     .action((options, command) => {
       const globals = command.optsWithGlobals();
       const json = globals.json === true;
+      const explicitContextRefs = validateExplicitContextRefs(options.contextRef as string[], "CONFIG_INVALID");
+      if (!explicitContextRefs.ok) {
+        reportExitCode(renderUsageError(new Error(explicitContextRefs.error.message), program, ports));
+        return;
+      }
       if (options.replayOnly === true) {
         let usage: string | undefined;
         if (typeof options.idempotencyKey !== "string" || options.idempotencyKey.trim() === "")
@@ -148,6 +158,12 @@ export function registerHandoffSendCommand(program: Command, ports: OutputPorts,
         reportExitCode(2);
         return;
       }
+      const ambientContext = parseAmbientAquariumContext(process.env.AQUARIUM_CONTEXT);
+      const mergedContextRefs = mergeContextRefs(explicitContextRefs.value, ambientContext, "CONFIG_INVALID");
+      if (!mergedContextRefs.ok) {
+        reportExitCode(renderUsageError(new Error(mergedContextRefs.error.message), program, ports));
+        return;
+      }
       // Reuse one command-scoped operational database and configuration across
       // startup drain, Handoff send, and enabled marker refresh (ADR-0036).
       const opened = openNodeHandoffDatabase();
@@ -191,6 +207,7 @@ export function registerHandoffSendCommand(program: Command, ports: OutputPorts,
             allowExternalSource: options.allowExternalSource === true,
             allowUnregistered: options.allowUnregistered === true,
             idempotencyKey: options.idempotencyKey,
+            contextRefs: mergedContextRefs.value.refs,
             path: process.cwd(),
             userHome: homedir(),
             as: typeof globals.as === "string" ? globals.as : undefined,
@@ -205,6 +222,13 @@ export function registerHandoffSendCommand(program: Command, ports: OutputPorts,
           return;
         }
         disclosureBuffer.flushOnSuccess(ports.err);
+        if (mergedContextRefs.value.warning !== null) {
+          try {
+            ports.err(`${mergedContextRefs.value.warning}\n`);
+          } catch {
+            // A diagnostic flush failure never changes a committed outcome.
+          }
+        }
         // The committed outcome precedes every post-commit diagnostic: the
         // completion warnings flush to stderr after the result, contained.
         for (const text of sendCompletionWarnings) {

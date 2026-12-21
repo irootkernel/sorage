@@ -80,6 +80,9 @@ export function buildProgram(
     out: ports.out,
     requestId,
     warn: (text) => ports.err(text),
+    usageError: (message) => {
+      reportExitCode(renderUsageError(new Error(message), program, ports));
+    },
     fail: (error, json, renderOptions) => {
       reportExitCode(renderAppError(memoError(error), ports, json, undefined, renderOptions));
     },

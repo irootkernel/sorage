@@ -866,6 +866,7 @@ function summaryOf(
     projectStatus: descriptor.project.status,
     bodyPreview: preview.bodyPreview,
     bodyPreviewTruncated: preview.bodyPreviewTruncated,
+    context_refs: [...descriptor.contextRefs],
   });
 }
 

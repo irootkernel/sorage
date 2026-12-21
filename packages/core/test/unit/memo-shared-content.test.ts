@@ -8,6 +8,7 @@ import {
 } from "../../src/memo/memos";
 import {
   memoPreviewOf,
+  parseLegacyMemoDetail,
   parseMemoDetail,
   parseStoredMemoReceipt,
   serializeMemoReceiptForStorage,
@@ -156,6 +157,7 @@ describe("snapshot lifecycle", () => {
         "body",
         "closedAt",
         "closedBy",
+        "context_refs",
         "createdAt",
         "createdBy",
         "id",
@@ -167,6 +169,7 @@ describe("snapshot lifecycle", () => {
         "updatedBy",
       ].sort(),
     );
+    expect(projected.context_refs).toEqual([]);
   });
 });
 
@@ -226,8 +229,8 @@ describe("dual-form stored receipts", () => {
     expect(mixed.ok).toBe(false);
   });
 
-  it("round-trips a legacy embedded receipt from the frozen M7 shape", () => {
-    const memo = parseMemoDetail({
+  it("round-trips a legacy embedded receipt from the frozen M7 shape and normalizes context_refs to []", () => {
+    const memo = parseLegacyMemoDetail({
       id: MEMO,
       projectId: PROJECT,
       title: "legacy",
@@ -245,8 +248,57 @@ describe("dual-form stored receipts", () => {
     const legacyJson = JSON.stringify({ memo: memo.ok ? memo.value : undefined, changed: true, replayed: false });
     const parsed = parseStoredMemoReceipt(JSON.parse(legacyJson));
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.value.memo.body).toBe("legacy body");
+    if (parsed.ok) {
+      expect(parsed.value.memo.body).toBe("legacy body");
+      expect(parsed.value.memo.contextRefs).toEqual([]);
+      expect(publicMemoOf(parsed.value.memo).context_refs).toEqual([]);
+    }
     const replayed = parseStoredMemoReceipt(JSON.parse(legacyJson.replace('"replayed":false', '"replayed":true')));
     expect(replayed.ok).toBe(false);
+  });
+
+  it("round-trips a legacy referenced receipt lacking context_refs as [] and preserves M14 context_refs", () => {
+    const legacyRef = {
+      memo: {
+        id: MEMO,
+        projectId: PROJECT,
+        title: "legacy file",
+        bodyRef: { recordId: RECORD, sizeBytes: MEMO_BODY_BYTES + 5, sha256: "b".repeat(64) },
+        state: "open",
+        rowVersion: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        createdBy: { kind: "user", id: null },
+        updatedBy: { kind: "user", id: null },
+        closedAt: null,
+        closedBy: null,
+      },
+      changed: true,
+      replayed: false,
+    };
+    const parsedLegacy = parseStoredMemoReceipt(legacyRef);
+    expect(parsedLegacy.ok).toBe(true);
+    if (parsedLegacy.ok) {
+      expect(parsedLegacy.value.memo.contextRefs).toEqual([]);
+    }
+
+    const withRefs: MemoSnapshot = {
+      ...fileSnapshot(MEMO_BODY_BYTES + 5, "b".repeat(64)),
+      contextRefs: ["aq:sorage:memo:ab000000-0000-4000-8000-000000000002", "aq:haepari:lock-request:req-1"],
+    };
+    const serialized = JSON.parse(serializeMemoReceiptForStorage({ memo: withRefs, changed: true }));
+    expect(serialized.memo.context_refs).toEqual(withRefs.contextRefs);
+    const parsedM14 = parseStoredMemoReceipt(serialized);
+    expect(parsedM14.ok).toBe(true);
+    if (parsedM14.ok) {
+      expect(parsedM14.value.memo.contextRefs).toEqual(withRefs.contextRefs);
+    }
+
+    // Corrupt context_refs inside a stored receipt fails closed as STORAGE_INTEGRITY_ERROR.
+    const badReceipt = { ...serialized, memo: { ...serialized.memo, context_refs: ["bad ref"] } };
+    expect(parseStoredMemoReceipt(badReceipt)).toMatchObject({
+      ok: false,
+      error: { code: "STORAGE_INTEGRITY_ERROR" },
+    });
   });
 });

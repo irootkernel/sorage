@@ -35,6 +35,7 @@ function view(id: string, reviewState: HandoffView["reviewState"], title: string
     pendingDeletionRequest: false,
     hasReviewNote: false,
     consecutiveNoChangeResolutions: 0,
+    context_refs: [],
   };
 }
 

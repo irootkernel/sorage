@@ -72,6 +72,7 @@ function viewOf(overrides: Partial<HandoffView> = {}): HandoffView {
     pendingDeletionRequest: false,
     hasReviewNote: false,
     consecutiveNoChangeResolutions: 0,
+    context_refs: [],
     ...overrides,
   };
 }

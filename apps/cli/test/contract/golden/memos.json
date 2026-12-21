@@ -22,7 +22,8 @@
             "id": null
           },
           "closedAt": null,
-          "closedBy": null
+          "closedBy": null,
+          "context_refs": []
         },
         "changed": true,
         "replayed": false
@@ -51,7 +52,8 @@
             "projectDisplayName": "Memo Project",
             "projectStatus": "active",
             "bodyPreview": "한글\r\nBody",
-            "bodyPreviewTruncated": false
+            "bodyPreviewTruncated": false,
+            "context_refs": []
           }
         ],
         "nextCursor": null
@@ -83,7 +85,8 @@
           "kind": "user"
         },
         "closedAt": null,
-        "closedBy": null
+        "closedBy": null,
+        "context_refs": []
       },
       "meta": {
         "requestId": "<uuid>"
@@ -113,7 +116,8 @@
             "kind": "user"
           },
           "closedAt": null,
-          "closedBy": null
+          "closedBy": null,
+          "context_refs": []
         },
         "changed": false,
         "replayed": false
@@ -149,7 +153,8 @@
           "closedBy": {
             "kind": "user",
             "id": null
-          }
+          },
+          "context_refs": []
         },
         "changed": true,
         "replayed": false
@@ -182,7 +187,8 @@
             "id": null
           },
           "closedAt": null,
-          "closedBy": null
+          "closedBy": null,
+          "context_refs": []
         },
         "changed": true,
         "replayed": true

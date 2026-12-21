@@ -9,8 +9,13 @@ import {
 import { validateSnapshotContextRefs } from "../../shared/context-refs";
 import { type AppError, appError, err, ok, type Result } from "../../shared/errors";
 import { isActorKind, isMemoEventType, type MemoEventType, snapshotEventTypeAllowed } from "../../shared/events";
-import { parseMemoDetail, parseMemoMetadata } from "../../memo/memo-protocol";
-import { isMemoRowVersion, isMemoTimestamp, isMemoUuid, type Memo } from "../../memo/memos";
+import {
+  type LegacyMemo,
+  type LegacyMemoMetadata,
+  parseLegacyMemoDetail,
+  parseMemoMetadata,
+} from "../../memo/memo-protocol";
+import { isMemoRowVersion, isMemoTimestamp, isMemoUuid } from "../../memo/memos";
 import { canonicalJson, canonicalJsonLine, parseUniqueSnapshotJson } from "../../primitives/json";
 import { memoObject } from "../../primitives/validation";
 
@@ -216,8 +221,8 @@ export function isCanonicalContentFilePath(path: string): boolean {
   return segments.every((segment) => segment !== "" && segment !== "." && segment !== ".." && !segment.includes("\\"));
 }
 
-export function serializeMemoSnapshot(memo: Memo): Result<MemoSnapshotShard> {
-  const checked = parseMemoDetail(memo);
+export function serializeMemoSnapshot(memo: LegacyMemo): Result<MemoSnapshotShard> {
+  const checked = parseLegacyMemoDetail(memo);
   if (!checked.ok) return corrupt("Memo snapshot fields are invalid");
   const path = memoSnapshotPath(memo.id);
   if (!path.ok) return path;
@@ -226,7 +231,7 @@ export function serializeMemoSnapshot(memo: Memo): Result<MemoSnapshotShard> {
 }
 
 /** Caller performs bounded regular-file reads without following symlinks before this pure check. */
-export function parseMemoSnapshot(path: string, bytes: Uint8Array, digest: string): Result<Memo> {
+export function parseMemoSnapshot(path: string, bytes: Uint8Array, digest: string): Result<LegacyMemo> {
   const id = memoIdFromSnapshotPath(path);
   if (!id.ok) return id;
   if (!/^[0-9a-f]{64}$/.test(digest) || createHash("sha256").update(bytes).digest("hex") !== digest)
@@ -239,7 +244,7 @@ export function parseMemoSnapshot(path: string, bytes: Uint8Array, digest: strin
   }
   const parsed = parseUniqueSnapshotJson(text);
   if (!parsed.ok) return parsed;
-  const memo = parseMemoDetail(parsed.value);
+  const memo = parseLegacyMemoDetail(parsed.value);
   if (!memo.ok || memo.value.id !== id.value)
     return corrupt("Memo snapshot record does not match its closed schema or path");
   if (canonicalJson(memo.value) !== text) return corrupt("Memo snapshot bytes are not canonical");
@@ -250,7 +255,7 @@ export function parseMemoSnapshot(path: string, bytes: Uint8Array, digest: strin
 export function parseMemoEventAssociation(
   value: unknown,
   formatVersion: 1 | 2 | 3 | 4,
-  memos: ReadonlyMap<string, Omit<Memo, "body">>,
+  memos: ReadonlyMap<string, LegacyMemoMetadata>,
 ): Result<MemoSnapshotEvent> {
   const fields = ["id", "handoffId", "eventType", "actorKind", "actorId", "rowVersion", "metadata", "createdAt"];
   if (!memoObject(value, [...fields, ...(formatVersion >= 2 ? ["memoId"] : [])]))
@@ -364,7 +369,7 @@ export function snapshotFilesV2(data: SnapshotData): Result<{ files: SnapshotFil
 
 /** Reconcile the whole Memo inventory and version-ordered history before any import. */
 export function validateMemoInventory(
-  data: Pick<SnapshotData, "projects" | "events"> & { memos?: Array<Omit<Memo, "body"> & { body?: string }> },
+  data: Pick<SnapshotData, "projects" | "events"> & { memos?: Array<LegacyMemoMetadata & { body?: string }> },
   manifest: VersionedSnapshotManifest,
 ): Result<void> {
   const memos = data.memos ?? [];
@@ -374,7 +379,7 @@ export function validateMemoInventory(
     return corrupt("Memo count does not match inventory");
   }
   const projects = new Set(data.projects.map((project) => project.id));
-  const owners = new Map<string, Omit<Memo, "body">>();
+  const owners = new Map<string, LegacyMemoMetadata>();
   for (const memo of memos) {
     if (manifest.formatVersion === 6) {
       if (!Object.hasOwn(memo, "context_refs")) return corrupt("Format-6 Memo snapshot omits context_refs");
@@ -385,9 +390,9 @@ export function validateMemoInventory(
       bodyContent: _representation,
       context_refs: _contextRefs,
       ...rest
-    } = memo as Omit<Memo, "body"> & { bodyContent?: unknown; context_refs?: unknown };
+    } = memo as LegacyMemoMetadata & { bodyContent?: unknown; context_refs?: unknown };
     const metadata = manifest.formatVersion === 6 ? rest : Object.hasOwn(memo, "context_refs") ? memo : rest;
-    const valid = manifest.formatVersion >= 3 ? parseMemoMetadata(metadata) : parseMemoDetail(memo);
+    const valid = manifest.formatVersion >= 3 ? parseMemoMetadata(metadata) : parseLegacyMemoDetail(memo);
     if (!valid.ok || owners.has(memo.id) || !projects.has(memo.projectId))
       return corrupt("Memo identity, fields or owning Project are invalid");
     owners.set(memo.id, memo);

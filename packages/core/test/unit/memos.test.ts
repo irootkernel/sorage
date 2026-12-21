@@ -373,8 +373,18 @@ describe("Memo lifecycle", () => {
       { title: " untrimmed " },
       { state: "done" },
       { updatedAt: "yesterday" },
+      { context_refs: "not-an-array" },
+      { context_refs: ["bad ref"] },
+      {
+        context_refs: [
+          "aq:sorage:memo:ab000000-0000-4000-8000-000000000001",
+          "aq:sorage:memo:ab000000-0000-4000-8000-000000000001",
+        ],
+      },
     ])
       expect(parseMemoDetail({ ...memo, ...patch }).ok).toBe(false);
+    const { context_refs: _missingRefs, ...withoutRefs } = memo;
+    expect(parseMemoDetail(withoutRefs).ok).toBe(false);
     expect(parseMemoReceipt({ memo, changed: "false", replayed: false }).ok).toBe(false);
   });
   it("truncates previews on scalar boundaries and joins current Project labels", () => {

@@ -58,7 +58,8 @@
     "updatedAt": "<ts>",
     "pendingDeletionRequest": false,
     "hasReviewNote": false,
-    "consecutiveNoChangeResolutions": 0
+    "consecutiveNoChangeResolutions": 0,
+    "context_refs": []
   },
   "meta": {
     "requestId": "<uuid>"

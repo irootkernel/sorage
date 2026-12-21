@@ -267,6 +267,7 @@ export function createSqliteHandoffReadStore(
         pendingDeletionRequest: hasPendingDeletion,
         hasReviewNote: row.rn_handoff_id !== null && row.rn_purpose === "change_request" && row.rn_active === 1,
         consecutiveNoChangeResolutions: row.consecutive_no_change_resolutions,
+        context_refs: [...parsedRefs.value],
       },
     });
   };

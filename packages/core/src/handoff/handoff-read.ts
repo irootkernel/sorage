@@ -73,6 +73,8 @@ export interface HandoffView {
   hasReviewNote: boolean;
   /** No-change resolutions since the last content revision (REV-017 bound). */
   consecutiveNoChangeResolutions: number;
+  /** Bounded verbatim Aquarium correlation references persisted on the Handoff (M14, CTX-007). */
+  context_refs: string[];
 }
 
 export interface HandoffListFilters {
@@ -107,7 +109,7 @@ export type HandoffContentIntegrity = "ok" | "artifact-record-missing";
 export interface HandoffListCandidate {
   view: HandoffView;
   contentIntegrity: HandoffContentIntegrity;
-  /** Persisted correlation references loaded internally alongside the row (not exposed on HandoffView in TASK-190). */
+  /** Persisted correlation references loaded alongside the row. */
   contextRefs?: readonly string[];
 }
 
@@ -115,7 +117,7 @@ export interface HandoffListCandidate {
 export interface LoadedHandoff {
   view: HandoffView;
   contentIntegrity: HandoffContentIntegrity;
-  /** Persisted correlation references loaded internally alongside the row (not exposed on HandoffView in TASK-190). */
+  /** Persisted correlation references loaded alongside the row. */
   contextRefs?: readonly string[];
 }
 

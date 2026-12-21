@@ -44,6 +44,7 @@ function view(id: string, updatedAtMs: number): HandoffView {
     pendingDeletionRequest: false,
     hasReviewNote: false,
     consecutiveNoChangeResolutions: 0,
+    context_refs: [],
   };
 }
 

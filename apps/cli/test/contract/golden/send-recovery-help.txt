@@ -17,6 +17,8 @@ Options:
                              keys; ordinary send may execute on a miss
   --replay-only              inspect the original send receipt without
                              executing; requires the original key and input
+  --context-ref <ref>        Aquarium correlation reference; repeat up to 16
+                             times (default: [])
   -h, --help                 display help for command
 
 For an unknown result, retain the original key, exact input/source bytes, Installation and sender context. Use only --replay-only with that material. A missing receipt leaves the outcome unknown; historical success does not establish current delivery or Artifact activation.

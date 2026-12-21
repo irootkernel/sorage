@@ -127,7 +127,7 @@ _sorage() {
   _describe -t commands 'command' commands
   case "$words[2] $words[3]" in
     'config set') _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--expected-revision'; return ;;
-    'memo add') _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--project' '--title' '--body' '--body-file' '--idempotency-key' '--replay-only'; return ;;
+    'memo add') _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--project' '--title' '--body' '--body-file' '--idempotency-key' '--replay-only' '--context-ref'; return ;;
     'memo list') _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--project' '--all-projects' '--state' '--query'; return ;;
     'memo show') _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--project'; return ;;
     'memo update') _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--project' '--title' '--body' '--body-file' '--idempotency-key' '--replay-only'; return ;;
@@ -190,7 +190,7 @@ _sorage() {
   case "$words[2]" in
     init) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--vault' '--non-interactive' '--reconfigure' '--initialize-git' '--port' '--install-service' '--start-daemon' '--enable-daily-backup' '--backup-at' '--timezone'; return ;;
     exchange) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--project'; return ;;
-    send) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--to' '--title' '--file' '--body' '--supersedes' '--allow-external-source' '--allow-unregistered' '--idempotency-key' '--replay-only'; return ;;
+    send) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--to' '--title' '--file' '--body' '--supersedes' '--allow-external-source' '--allow-unregistered' '--idempotency-key' '--replay-only' '--context-ref'; return ;;
     inbox) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--state' '--sender' '--recipient' '--updated-since' '--updated-until' '--include-archived' '--include-deleted' '--wait' '--interval' '--timeout'; return ;;
     outbox) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--current-workspace' '--state' '--sender' '--recipient' '--updated-since' '--updated-until' '--include-archived' '--include-deleted'; return ;;
     revise) _arguments '--as' '--as-user' '--confirm' '--expected-row-version' '--limit' '--cursor' '--json' '--body' '--file' '--no-change' '--reason' '--idempotency-key' '--allow-external-source'; return ;;

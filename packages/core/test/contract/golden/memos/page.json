@@ -4,6 +4,7 @@
       "bodyPreview": "Line one\r\n한글 é\n",
       "bodyPreviewTruncated": false,
       "closedAt": null,
+      "context_refs": [],
       "createdAt": "2026-09-27T00:00:00.000Z",
       "id": "ab000000-0000-4000-8000-000000000001",
       "projectDisplayName": "Sorage",
