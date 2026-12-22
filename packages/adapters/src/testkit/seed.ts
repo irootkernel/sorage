@@ -60,17 +60,20 @@ export function insertHandoffSeed(db: SorageSqlite, count = 10_000): number {
     const insertProject = db.prepare(
       "INSERT OR IGNORE INTO projects (id, slug, display_name, description, status, created_at, updated_at) VALUES (?, ?, ?, NULL, 'active', ?, ?)",
     );
-    const seenRecipients = new Set<string>();
+    const projectIds = new Map<string, string>();
+    const workspaceKeys = new Map<string, string>();
     for (const row of rows) {
-      if (seenRecipients.has(row.recipientSlug)) continue;
-      seenRecipients.add(row.recipientSlug);
-      insertProject.run(
-        stableUuidFrom(`project-${row.recipientSlug}`),
-        row.recipientSlug,
-        row.recipientSlug,
-        row.createdAt,
-        row.createdAt,
-      );
+      if (!projectIds.has(row.recipientSlug)) {
+        const projectId = stableUuidFrom(`project-${row.recipientSlug}`);
+        projectIds.set(row.recipientSlug, projectId);
+        insertProject.run(projectId, row.recipientSlug, row.recipientSlug, row.createdAt, row.createdAt);
+      }
+      if (!workspaceKeys.has(row.senderSlug)) {
+        workspaceKeys.set(
+          row.senderSlug,
+          createHash("sha256").update(`sorage-seed-workspace-${row.senderSlug}`).digest("hex"),
+        );
+      }
     }
     const insertHandoff = db.prepare(
       "INSERT INTO handoffs (id, dispatch_group_id, supersedes_handoff_id, title, sender_kind, sender_project_id, sender_workspace_key, sender_path_snapshot, recipient_project_id, current_artifact_id, revision, row_version, review_state, consecutive_no_change_resolutions, pinned, created_at, updated_at) VALUES (?, NULL, NULL, ?, 'unregistered_workspace', NULL, ?, ?, ?, ?, 1, 1, ?, 0, 0, ?, ?)",
@@ -83,19 +86,30 @@ export function insertHandoffSeed(db: SorageSqlite, count = 10_000): number {
     const insertArtifact = db.prepare(
       "INSERT INTO artifacts (id, handoff_id, original_name, stored_name, mime_type, imported_from_path, created_at, content_record_id) VALUES (?, ?, ?, ?, 'text/markdown', NULL, ?, ?)",
     );
-    for (const [index, row] of rows.entries()) {
+    // Insert content_records and artifacts before handoffs inside the same
+    // transaction: handoffs.current_artifact_id is an unindexed DEFERRABLE FK
+    // referencing artifacts(id), so inserting artifacts while handoffs is empty
+    // avoids an O(N^2) table scan on handoffs, and inserting handoffs afterward
+    // resolves artifacts.handoff_id in O(log N) via idx_artifacts_handoff.
+    const artifactIds: string[] = new Array(rows.length);
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index] as SeedHandoffRow;
       const artifactId = stableUuidFrom(`artifact-${index}`);
       const storageKey = `artifacts/${row.handoffId}/${artifactId}/seed.md`;
       const contentRecordId = stableUuidFrom(`content-${index}`);
+      artifactIds[index] = artifactId;
       insertContentRecord.run(contentRecordId, storageKey, row.contentSha256, row.createdAt);
       insertArtifact.run(artifactId, row.handoffId, "seed.md", "seed.md", row.createdAt, contentRecordId);
+    }
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index] as SeedHandoffRow;
       insertHandoff.run(
         row.handoffId,
         row.title,
-        createHash("sha256").update(`sorage-seed-workspace-${row.senderSlug}`).digest("hex"),
+        workspaceKeys.get(row.senderSlug) as string,
         `/virtual/seed/${row.senderSlug}`,
-        stableUuidFrom(`project-${row.recipientSlug}`),
-        artifactId,
+        projectIds.get(row.recipientSlug) as string,
+        artifactIds[index] as string,
         REVIEW_STATES[index % REVIEW_STATES.length],
         row.createdAt,
         row.createdAt,

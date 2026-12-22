@@ -296,6 +296,11 @@ describe("daemon event-loop responsiveness under slow git push and 64 MiB sweep 
   it("keeps GET /api/v1/health and Memo mutations responsive during a 64 MiB streaming sweep", async () => {
     const f = await setupFixture({ seedLargeArtifact: true, hookSleepSeconds: 0 });
 
+    // Warm up the first loopback health request before measuring sweep responsiveness
+    // so one-time connection/JIT setup does not distort the 30 ms sweep bound under parallel load.
+    const warmup = await httpJson(f.port, "/api/v1/health");
+    expect(warmup.status).toBe(200);
+
     let sweepDone = false;
     const sweepPromise = f.runSweep().then((res) => {
       sweepDone = true;
