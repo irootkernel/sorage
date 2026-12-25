@@ -582,7 +582,7 @@ A fetch of a Handoff whose current Artifact is not yet materialized returns `ART
 - Human-readable output is the default; `--json` emits the stable machine contract (CLI-001).
 - In JSON mode standard output carries JSON only, and every diagnostic goes to standard error (CLI-002, CLI-003).
 - Domain operations execute in the CLI process through the shared application layer, with no daemon required (RUN-003, CLI-018).
-- Only `sorage web` and `sorage daemon *` talk to the daemon, so `DAEMON_UNAVAILABLE` is meaningful only there.
+- Only `sorage daemon *` commands talk to the daemon (`sorage web` was retired in M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13)), so `DAEMON_UNAVAILABLE` is meaningful only there.
 - The working directory supplies actor provenance unless `--as` or `--as-user` overrides it.
 - Destructive User operations require `--confirm` or an interactive confirmation (CLI-014).
 - Every error carries a stable symbolic code and, where one exists, recovery guidance (CLI-004, NFR-010).
@@ -609,8 +609,8 @@ A fetch of a Handoff whose current Artifact is not yet materialized returns `ART
 | `sorage daemon stop` | M2 | Graceful drain before storage shutdown (SEC-015) |
 | `sorage daemon restart` | M2 | Required after a `server.host` or `server.port` change (RUN-008) |
 | `sorage daemon status` | M2 | Reads `run/daemon.json` and verifies `installationId` through `/api/v1/health` |
-| `sorage web` | M2 | Starts the daemon when it is not running and opens the browser with a one-time secret (RUN-012, SEC-019) |
-| `sorage token rotate --as-user` | M2 | Replaces the API token and invalidates every live browser session (SEC-020) |
+| `sorage web` | M2 | **[Retired in M13 by ADR-0043]** Formerly started the daemon and opened the browser with a one-time secret (RUN-012, SEC-019); removed under RET-002 (fails with CLI usage exit 2) |
+| `sorage token rotate --as-user` | M2 | Replaces the Installation API token (SEC-020; browser sessions were retired in M13 under ADR-0043) |
 
 ### 13.3 Configuration and Vault
 
@@ -916,14 +916,11 @@ Everything in this section is milestone M2, because it exists only once the daem
 
 ### 17.1 Authentication
 
-- Every loopback TCP request carries `Authorization: Bearer <token>`, and the token is either the Installation API token read from `~/.sorage/state/api-token` by the CLI or a browser session token (SEC-002, SEC-003). From milestone M12 ([ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12)), connections arriving on the owner-only local Unix domain socket (`<SORAGE_HOME>/run/daemon.sock`) form a third authenticated context, `client`, determined solely by transport with no bearer token and refused on every `local_only` operation ([section 43.2](#432-selected-uds-transport-and-recorded-loopback-credential-fallback-branch)).
+- Every loopback TCP request carries `Authorization: Bearer <token>`, presenting the Installation API token read from `~/.sorage/state/api-token` (`api-token`; browser session tokens under `SEC-003` were retired in M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13), `RET-002`). From milestone M12 ([ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12)), connections arriving on the owner-only local Unix domain socket (`<SORAGE_HOME>/run/daemon.sock`) form the transport-bound `client` authenticated context with no bearer token and are refused on every `local_only` operation ([section 43.2](#432-selected-uds-transport-and-recorded-loopback-credential-fallback-branch)).
 - The API token is at least 32 random bytes encoded base64url, stored `0600`, and compared in constant time; a request that presents no `Authorization` header at all is rejected with `UNAUTHENTICATED`, and a request that presents a token which is unknown, rotated, or expired is rejected with `TOKEN_INVALID` (SEC-020).
-- Sorage uses no cookies anywhere, so there is no ambient credential to forge and no CSRF token mechanism (SEC-019).
-- `sorage web` opens `http://127.0.0.1:<port>/#s=<one-time-secret>`; the SPA reads the fragment, immediately exchanges it at `POST /api/v1/session` for a session token held in `sessionStorage`, and clears the fragment from the address bar.
-- The one-time secret is single-use and short-lived, and because it lives in the URL fragment it is never sent in a request line and never lands in a server log.
-- A refused exchange at `POST /api/v1/session`, whether the secret is absent, already used, or expired, returns `UNAUTHENTICATED`.
-- Direct navigation to `http://127.0.0.1:<port>/` without a session renders a static page that tells the User to run `sorage web`; it never issues a session by itself.
-- `sorage token rotate --as-user` replaces the API token and invalidates every live session token.
+- Sorage uses no cookies anywhere, so there is no ambient credential to forge and no CSRF token mechanism.
+- **[Retired in M13 by ADR-0043, RET-002]** Prior to M13, `sorage web` opened `http://127.0.0.1:<port>/#s=<one-time-secret>` and exchanged the single-use fragment secret at `POST /api/v1/session` for a `sessionStorage` token while direct navigation to `/` rendered a static page; all of `sorage web`, `/`, `/assets/*`, `POST /api/v1/session`, and `WebSecretPort` are removed in M13 ([section 45.2](#452-removed-cli-command-static-routes-session-exchange-and-web-only-upload-routes)).
+- `sorage token rotate --as-user` replaces the Installation API token (with browser sessions retired in M13).
 - After a rotation the CLI retries once, and only for a read operation; a mutation that meets `TOKEN_INVALID` surfaces it without retrying, so a rotation can never cause a write to run twice.
 
 ### 17.2 Request handling order
@@ -965,7 +962,7 @@ The daemon writes `~/.sorage/run/daemon.json` atomically at bind time with `{pid
 
 The CLI discovers a running daemon by reading that file and confirming `installationId` through `GET /api/v1/health`; a file whose pid is dead or whose `installationId` does not match is treated as stale and ignored.
 
-Path-based imports are accepted only from the authenticated local CLI context, never from a browser request (API-004).
+Path-based imports are accepted only from loopback callers presenting the Installation API token (`api-token`), never from UDS `client` connections (or pre-M13 browser requests) (API-004, SVC-003, ADR-0043).
 
 ## 18. HTTP endpoint catalog
 
@@ -989,7 +986,7 @@ GET  /aquarium/v1/operations      # M12 (TASK-179, errors[] in TASK-180)
 
 `GET /api/v1/health` returns `installationId`, so a CLI that found a stale `daemon.json` can detect that the listener belongs to a different Installation; it also returns the daemon build `version`. `GET /api/v1/version` returns `{daemon, version}` and `GET /api/v1/readiness` returns `{ready}`, with `503` instead of `200` while the daemon reports not ready. Every `/api/v1` JSON success and failure response is wrapped in the versioned `sorage.envelope/v1` protocol envelope (preserving raw streamed `200`/`206` bodies and empty `416` responses on `GET /api/v1/handoffs/{id}/artifact/content`), whereas `GET /aquarium/v1/describe` and `GET /aquarium/v1/operations` return raw Aquarium discovery/manifest JSON documents on `200` (Interface Set v1 §§3.2, 5.1; [section 43.4](#434-describe-operation-manifest-openapi-31-and-digest-byte-rules-r1-19)) and standard `sorage.envelope/v1` error envelopes on failures; a request whose path is absent from this catalog or whose method the endpoint does not accept is answered with `NOT_FOUND` at `404` or `METHOD_NOT_ALLOWED` at `405` with an `Allow` header, before any later milestone's authentication middleware could matter.
 
-`GET /api/v1/diagnostics` returns the `doctor` check catalog of section 35 in the same JSON shape the CLI emits, which is what the Web Diagnostics screen renders; it is the API surface named by API-007.
+`GET /api/v1/diagnostics` returns the `doctor` check catalog of section 35 in the same JSON shape the CLI emits (`local_only`, loopback `api-token` only; the bundled Web Diagnostics screen was retired in M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13)); it is the API surface named by API-007.
 
 `POST /api/v1/session` was retired in M13 ([section 45.2](#452-removed-cli-command-static-routes-session-exchange-and-web-only-upload-routes)). `POST /api/v1/token/rotate` performs the same replacement as `sorage token rotate --as-user` and accepts only the Installation API token on the loopback listener (`local_only`).
 
@@ -1008,7 +1005,7 @@ POST /api/v1/vault/move
 
 `GET /api/v1/config` returns an `ETag` that is the SHA-256 of the canonical file bytes, and `PUT /api/v1/config` requires a matching `If-Match` (CFG-019). The `PUT` body names exactly one typed leaf, `{"key": "<dotted-key>", "value": "<raw value>"}` (plus an optional non-negative safe integer `expectedRevision` from M11 `TASK-148` for daemon-routed `--expected-revision` forwarding), applies the same parse and protection rules as `sorage config set`, and returns the new `ETag` with the typed `value` and advanced `configRevision`; a stale `If-Match` or stale `expectedRevision` returns `CONFIG_CONFLICT` at 409 before any write, and a malformed `expectedRevision` returns `CONFIG_INVALID` at 422. While the daemon runs it is the only writer of `config.yaml` (CFG-016): the CLI's `config set` routes through this endpoint, and `config edit` — which writes the file through an editor — is refused until the daemon stops. The bundled Web UI `/settings` page was retired in M13 (ADR-0043, RET-002); cockpit clients inspect and save typed settings leaf-by-leaf through `GET` / `PUT /api/v1/config`.
 
-`POST /api/v1/vault/move` exists for parity with the CLI; no MVP Web screen calls it, because Web relocation is deferred (WEB-016).
+`POST /api/v1/vault/move` exists for parity with the CLI (`local_only`, loopback `api-token` only; bundled Web relocation `WEB-016` was superseded in M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13)).
 
 Domain routes that resolve an actor from the request name it explicitly, because an HTTP request has no working directory to resolve: `as=<project-slug>` for a Project, or `asUser=true` for the User, as a query parameter or a body field; a request that names neither is `FORBIDDEN_ACTOR`. `POST /api/v1/projects/{projectId}/archive` and `/unarchive` are exceptions: they always use the implicit User actor and require neither field (CLI-024). Path-based imports additionally carry the CLI caller's working directory as `senderPath`, which defaults to the imported file's directory, and from M13 (ADR-0043) are accepted only from loopback callers presenting the Installation API token (`api-token`) and refused for a UDS `client` connection (API-004, SVC-003). The `Idempotency-Key` header on create, revise, and deletion approval replays the stored Core outcome before any Row Version precondition is evaluated (API-012). From M11 (`TASK-148`), non-empty malformed JSON syntax (or a non-object JSON payload) MUST be rejected rather than silently defaulting to `{}` and dropping optional fields such as `expectedRowVersion`: general `readJsonBody` routes return `CONFIG_INVALID` (HTTP 422), report routes (`PUT /api/v1/handoffs/{handoffId}/comment`, `POST /api/v1/handoffs/{handoffId}/processing/start`, and `POST /api/v1/handoffs/{handoffId}/processing/complete`) return `HANDOFF_INVALID_INPUT` (HTTP 422), and Memo routes retain `MEMO_INVALID_INPUT` (HTTP 422), while an empty request body continues to decode as `{}` on routes where body fields are optional.
 

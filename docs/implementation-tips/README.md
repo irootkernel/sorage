@@ -24,6 +24,8 @@ The [M11 qualification map](m11-qualification.md) records the reproducible `TASK
 
 The [M13 E2E assertion coverage map](m13-e2e-coverage-map.md) maps every retired Playwright test and assertion from `EPIC-027` `TASK-187` to its re-homed compiled-daemon HTTP/UDS/CLI E2E suite, its superseded requirement ID, or its published service-profile client obligation (`RET-004` / `RET-005`).
 
+The [M13 qualification record](m13-qualification.md) records the `TASK-188` two-baseline isolated upgrade drills (`v0.1.6` with isolated LaunchAgent and pre-retirement `main` `sorage-epic028`), exact predecessor and candidate digests, published `v0.2.0` Gul contract pins, cleanup verification, and qualification limits.
+
 ## 2. TypeScript and toolchain
 
 Required TypeScript posture:
