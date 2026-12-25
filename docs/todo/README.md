@@ -11,7 +11,7 @@ When a registered or adopted Epic closes, move lasting information to its role o
 
 ## Registered Epic dossiers
 
-- [Aquarium cockpit dossier](aquarium-cockpit-dossier.md) holds the approved scope, verified baseline and per-Task execution guidance for [TASK-176](../roadmap/README.md#task-176-api-token-gate-for-path-based-revise-imports), [EPIC-026](../roadmap/README.md#epic-026-aquarium-service-profile-and-gul-client-contract), [EPIC-027](../roadmap/README.md#epic-027-web-ui-retirement) and [EPIC-028](../roadmap/README.md#epic-028-aquarium-correlation-references). `EPIC-026` is adopted under [accepted ADR-0042](../architecture-decision-records/README.md#adr-0042-aquarium-service-profile-and-gul-client-contract-in-m12), `EPIC-027` is adopted under [accepted ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13), and `EPIC-028` is adopted under [accepted ADR-0044](../architecture-decision-records/README.md#adr-0044-aquarium-correlation-references-in-m14); retain the dossier until final `EPIC-027` closeout, while the roadmap alone owns delivery status.
+None. The temporary Aquarium cockpit dossier (`docs/todo/aquarium-cockpit-dossier.md`) was retired at `EPIC-027` closeout after `TASK-176`, `EPIC-026`, `EPIC-027`, and `EPIC-028` completed and moved all lasting outcomes to their canonical owners.
 
 ## Adopted design references
 
