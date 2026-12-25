@@ -22,6 +22,8 @@ The [copied-skill acceptance record](use-sorage-acceptance.md) records independe
 
 The [M11 qualification map](m11-qualification.md) records the reproducible `TASK-147` pre-work baselines captured on unmodified `HEAD` (`f842225`), the `SchemaSurface` `"exchange"` floor-16 rationale, and the before/after verification targets for `EPIC-022` through `EPIC-024`.
 
+The [M13 E2E assertion coverage map](m13-e2e-coverage-map.md) maps every retired Playwright test and assertion from `EPIC-027` `TASK-187` to its re-homed compiled-daemon HTTP/UDS/CLI E2E suite, its superseded requirement ID, or its published service-profile client obligation (`RET-004` / `RET-005`).
+
 ## 2. TypeScript and toolchain
 
 Required TypeScript posture:
@@ -39,7 +41,7 @@ The toolchain is fixed by ADR-0016 and is not a per-Task choice:
 
 - Exact Bun, development Node and TypeScript versions follow the [project toolchain guide](toolchains.md). Every supported command selects its managed runtime; metadata mirrors are synchronized explicitly, and missing or mismatched runtimes fail without system fallback (NFR-017). The shipped product version has one runtime source in `packages/core/src/version.ts`; preparation rejects workspace manifest or internal dependency drift, and CLI, daemon and packaging code consume that source directly (NFR-003, NFR-012).
 - `bun:sqlite` as the only SQLite driver; keep actual transaction callbacks synchronous, with strict typed results, behavior tests and review as described in section 5.
-- Vitest launched by the project runner under managed Node for unit, integration and contract tests; native Bun and compiled regressions retain production-engine coverage. Playwright drives Web end-to-end from milestone M2.
+- Vitest launched by the project runner under managed Node for unit, integration, contract, and compiled-binary/daemon E2E suites; native Bun and compiled regressions retain production-engine coverage. Playwright and `axe-core` were retired in M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) (`TASK-187`, `RET-007`).
 - `commander` as the single source of the CLI surface, so help text, JSON output, and shell completion stay in agreement.
 - The `yaml` package used through its Document API rather than `parse`/`stringify`, because only the document tree preserves existing comments and key order across a write (CFG-018).
 - Under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) (`TASK-185` and `TASK-186`, `RET-002`, `RET-006`), the bundled daemon Web UI, browser source tree, and Web-asset embedding pipeline are retired. The daemon runs headlessly over loopback TCP and the owner-only UDS socket serving `/api/v1` and `/aquarium/v1`, with Gul owning the human interface; `make test-prepare` retains read-only `bun run build:openapi -- --check` for the tracked OpenAPI document, while `make build` and `make package` compile `dist/sorage` directly with zero embedded Web assets.
@@ -276,21 +278,11 @@ The shipped skill's AJ-21-S functional review uses a frozen skill digest and fre
 
 The nine-case functional walkthrough observed storage without imperative-body execution, explicit verified work followed by a checked-version close, open state after failure or changed instructions, and no action from hostile text. Retained recovery returned a historical receipt; expired and restored receipt misses returned unavailable with identical Memo/event/receipt inventories before and after investigation. The observer made no execute fallback or replacement key, and work counters showed no repeated execution. Installation identity was read before new mutations. These observations qualify the exercised prompts and frozen skill; they are not a guarantee about every future model response or a substitute for the work's own authorization and verification.
 
-## 13. Web
+## 13. Web (retired in M13 under ADR-0043)
 
-Project Memo screens compose with the daemon-served browser application through `web/memos/`. Its leaf state module connects recovery and the renderer without a runtime cycle. They reuse the API helper and safe Markdown renderer. The tab's versioned `sorage-memo-recovery-v1` session-storage value contains one active original request and at most 32 passive abandoned notices. A verified replacement write precedes dispatch, settlement, and abandonment; failed or malformed storage blocks writes. Recovery uses the original material in replay-only mode, and callbacks check active key and Installation before changing state. Notices omit bodies and retry payloads and are removed only explicitly. Neither a same-Installation restore nor browser elapsed time establishes receipt continuity.
+The bundled browser Web UI (`apps/daemon/src/web/`), `sorage web`, `POST /api/v1/session`, and Web-only Handoff upload routes were retired in milestone M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) (`EPIC-027`, `TASK-185` through `TASK-187`). Interactive human workflows moved to Gul over the Aquarium service profile (`/aquarium/v1/*` and `/api/v1/*` over owner-only UDS), and the client recovery, conflict-draft preservation, Handoff reporting honesty, and safe untrusted rendering rules formerly owned by `MEM-014` and `HPR-014` now live normatively as published service-profile client obligations `RET-004` and `RET-005` in [interface section 43.7](../specs/interfaces-and-operations.md#437-idempotency-wire-recipe-and-memo-client-recovery-obligations-r1-14-r2-20) and [section 45.4](../specs/interfaces-and-operations.md#454-published-service-profile-client-obligations-replacing-mem-014-and-hpr-014).
 
-AJ-21-B drives the compiled daemon's actual assets with Chromium, including native CLI conflicts, exact CRLF preservation, browser composition events, slow/lost/malformed responses, local-storage failures, same-tab authentication after daemon restart, real restore with and without the original Memo, receipt expiry, explicit abandonment, notice capacity, and late-response isolation. Browser input automation exercises Korean text and composition guards; it is not a physical OS input-method qualification. Session storage can survive a same-tab reload but is not durable Memo storage and may disappear on tab closure, browser data removal, or browser restart. The separate AJ-21-S skill walkthrough belongs to its own delivery owner.
-
-- Shared protocol DTOs, never database types.
-- No cookies anywhere: the SPA reads the one-time secret from the URL fragment, exchanges it at `POST /api/v1/session`, keeps the session token in `sessionStorage`, and sends it in `Authorization: Bearer` (SEC-019).
-- Honor the daemon's Content Security Policy: no inline event handlers, no remote origins, and no `eval`.
-- Serve the SPA with a fallback route so a deep link reloads correctly, while `/api/v1` never falls back.
-- Serve hashed asset filenames with immutable caching and the entry document with no caching, so an upgraded daemon never serves a stale bundle against a new API.
-- Explicit server-state invalidation, and a reloadable path out of a Row Version conflict.
-- No optimistic destructive success.
-- Sanitized Markdown, no arbitrary file URLs, and no inline rendering of unsupported binary types.
-- Accessible dialogs, focus management, and status announcements.
+`AJ-21-B` and all 14 retired Playwright Web E2E suites plus `memo-browser-fixture.ts` were re-homed in `TASK-187` to pure compiled-daemon HTTP/UDS/CLI E2E journeys with zero Playwright or `axe-core` dependency; [the M13 E2E assertion coverage map](m13-e2e-coverage-map.md) maps every retired browser assertion to its re-homed test, superseded requirement ID, or published client obligation (`RET-004`/`RET-005`). The daemon retains `SEC-018` security response headers (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`) and zero cookies on every response, and the separate `AJ-21-S` skill walkthrough remains intact.
 
 ## 14. Git adapter
 
@@ -359,9 +351,7 @@ The runtime and verification dependency choices follow ADR-0016 and its amendmen
 | `bun:sqlite` | Ships with the pinned runtime, is synchronous, and embeds into a compiled binary with no native module |
 | `commander` | One declaration produces help text, parsing, and shell completion, which keeps CLI-001 and CLI-015 in agreement |
 | `yaml` | Its Document API is the only practical way to preserve comments and key order across a configuration write (CFG-018) |
-| `vitest` | The ecosystem-standard runner, launched under managed Node for unit, integration, and contract suites |
-| `playwright` | Web end-to-end coverage from milestone M2, including the browser session exchange |
-| `axe-core` | Accessibility checks inside `make test-e2e`, as engineering practice rather than a release gate (WEB-018) |
+| `vitest` | The ecosystem-standard runner, launched under managed Node for unit, integration, contract, and compiled-daemon E2E suites (`playwright` and `axe-core` were retired in M13 under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) / `RET-007`) |
 
 Any addition to this set is a material change and MUST satisfy: active maintenance, TypeScript support, a small runtime surface, deterministic behavior, a clean security history, streaming support where it handles Artifact bytes, testability, and no adapter type leaking into `core`.
 

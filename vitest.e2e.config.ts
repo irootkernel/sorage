@@ -22,8 +22,8 @@ export default defineConfig({
         new URL("./test/setup/cooperative-event-loop.ts", import.meta.url.replace(/vitest.[a-z]+.config.ts$/, "")),
       ),
     ],
-    // Journeys drive the compiled binary, a daemon, and a real browser; the
-    // five-second vitest default starves them under full-suite parallelism.
+    // Journeys drive the compiled binary and a real daemon over loopback TCP and
+    // UDS; the five-second vitest default starves them under full-suite parallelism.
     testTimeout: 60_000,
     hookTimeout: 30_000,
   },
