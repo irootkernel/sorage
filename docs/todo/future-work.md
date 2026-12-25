@@ -33,23 +33,17 @@ Notifications derive from events and never become a source of truth.
 
 ## Browser-only administrative actions
 
-Milestone M2 exposes the User-admin actions through both the CLI and the Web UI.
+**Disposition (M13, [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13), `TASK-184`):** Retired from Sorage and moved to Gul. Sorage retires its bundled Web UI in M13; destructive remote operations (`handoff.deletion_approve`, `handoff.deletion_reject`, `handoff.review_note.remove`) are governed by Gul's interactive step-up confirmation (D16) while the CLI retains `--as-user --confirm` (and `--confirm-pinned <id>`) under the same-OS-user honesty clause (`SEC-013`, `SEC-021`).
 
-An option worth revisiting afterwards is restricting the most destructive of them, deletion approval and Review Note removal, to the browser, so they require a human at a screen rather than a flag any local process can pass.
-
-The honesty clause applies either way: any process that can read the API token or run the CLI as this operating-system user can assert User context (SEC-013, SEC-021), so this is a friction control, not an isolation boundary.
+Milestone M2 originally exposed User-admin actions through both the CLI and the bundled Web UI. An option considered then was restricting deletion approval and Review Note removal to the browser so they required a human at a screen; the honesty clause applied either way because any process able to read the API token or run the CLI as this operating-system user can assert User context (SEC-013, SEC-021).
 
 ## Web YAML editor
 
-The MVP Web UI offers a read-only view of the canonical YAML file and typed configuration forms; a full editor is excluded (WEB-014).
-
-Adding one later requires comment-preserving round-trip editing, schema validation before write, and ETag conflict handling that matches the Config Service exactly, which is why it is not a screen but a contract change.
+**Disposition (M13, [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13), `TASK-184`):** Retired (obsolete). Sorage no longer ships a bundled Web UI (`WEB-012`–`WEB-014` superseded). Comment-preserving YAML editing remains on CLI (`sorage config edit --as-user` and `sorage config set --as-user`); any future graphical configuration interface belongs to Gul over `GET /api/v1/config` and Mac-local `admin_config` `PUT /api/v1/config` (`If-Match`).
 
 ## Web Vault relocation screen
 
-Vault relocation inside the MVP uses `sorage vault move --to <path>` (WEB-016).
-
-A dedicated Web screen would have to hold `vault-move.lock`, report progress on a long-running copy, and leave every other process failing cleanly with `SERVICE_PAUSED` while it runs.
+**Disposition (M13, [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13), `TASK-184`):** Retired (obsolete; `WEB-016` superseded). Sorage no longer ships a bundled Web UI; Vault relocation remains on CLI and loopback `local_only` HTTP (`sorage vault move --to <path> --as-user`, `CFG-014`, and loopback `POST /api/v1/vault/move`, which stays `local_only` / `remote: false` and refused on UDS `client` context under `ADR-0042`).
 
 ## Artifact bundles
 
