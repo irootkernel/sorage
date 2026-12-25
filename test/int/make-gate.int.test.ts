@@ -9,7 +9,6 @@ const preparation = [
   "run check:toolchain",
   "run check:version",
   "run format",
-  "run build:web -- --check",
   "run build:openapi -- --check",
   "run check:lint",
   "run check:typecheck",
@@ -71,7 +70,6 @@ describe("the single make test gate", () => {
   it.each([
     "run check:toolchain",
     "run format",
-    "run build:web -- --check",
     "run build:openapi -- --check",
     "run check:cycles",
     "run test:unit",

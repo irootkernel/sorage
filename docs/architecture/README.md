@@ -613,7 +613,7 @@ sorage/
 │   └── adapters/                 # SQLite, filesystem, git, macOS, HTTP, testkit
 ├── apps/
 │   ├── cli/
-│   └── daemon/                  # HTTP server and shipped Web assets
+│   └── daemon/                  # headless HTTP and UDS local service
 ├── migrations/
 └── scripts/
 ```
@@ -622,7 +622,7 @@ Dependency direction:
 
 ```mermaid
 flowchart TD
-    Apps[apps: cli, daemon; Web assets in daemon]
+    Apps[apps: cli, daemon]
     Adapters[adapters]
     Core[core: domain, application, protocol]
 
@@ -638,7 +638,7 @@ Rules:
 - `adapters` implements the ports declared in `core` and depends on `core` only.
 - `apps/*` import `core` application use cases and protocol DTOs and compose adapters at their entry point; they never import domain internals.
 - Database rows never leave `adapters`; public responses use protocol DTOs.
-- The daemon serves the framework-free SPA compiled from `apps/daemon/src/web/`. A deterministic Bun build embeds its HTML, CSS and script into the compiled binary. Browser modules consume public HTTP DTOs and are typechecked apart from daemon code.
+- Under [ADR-0043](../architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) (milestone M13, [section 33](#33-m13-web-ui-retirement-extension)), the daemon is a headless local service serving `/api/v1` and `/aquarium/v1` over loopback TCP and the owner-only UDS socket with zero embedded Web assets; Gul owns the human UI over the service profile with zero build, test, or runtime dependency from Sorage.
 
 ### 15.1 Ecosystem boundary
 

@@ -12,8 +12,6 @@ const failures: string[] = [];
 
 const projects = [
   ...enumerateWorkspaceDirectories(root).map((ws) => ({ name: ws.relDir, path: join(ws.relDir, "tsconfig.json") })),
-  { name: "daemon browser source", path: "apps/daemon/src/web/tsconfig.json" },
-  { name: "daemon browser tests", path: "apps/daemon/test/unit/web/tsconfig.json" },
   { name: "root", path: "tsconfig.json" },
 ];
 for (const project of projects) {

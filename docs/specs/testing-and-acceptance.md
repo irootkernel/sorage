@@ -15,15 +15,15 @@ The toolchain is normative, fixed by ADR-0016 in [../architecture-decision-recor
 
 | Target | Contents |
 |---|---|
-| `test-prepare` | Frozen dependency installation, automatic formatting with Biome, read-only Web embedding drift verification (`bun run build:web -- --check`, adopted under `ADR-0041` / implemented by `TASK-172`), lint and the real import/dependency-boundary and runtime cycle (`check:cycles`) checks (NFR-014), TypeScript strict typecheck (NFR-001), the assertion that the running Bun matches `.bun-version` (NFR-017), and the product-version consistency check across the runtime source, workspace manifests, and internal dependency declarations (NFR-003, NFR-012) |
+| `test-prepare` | Frozen dependency installation, automatic formatting with Biome, read-only OpenAPI drift verification (`bun run build:openapi -- --check`), lint and the real import/dependency-boundary and runtime cycle (`check:cycles`) checks (NFR-014), TypeScript strict typecheck (NFR-001), the assertion that the running Bun matches `.bun-version` (NFR-017), and the product-version consistency check across the runtime source, workspace manifests, and internal dependency declarations (NFR-003, NFR-012) |
 | `test-unit` | Pure domain and application tests with no filesystem and no database |
 | `test-int` | Build a current `dist/sorage`, then run SQLite, filesystem, config, Git, and platform adapters against temporary fixtures, including a run against a clean temporary `SORAGE_HOME` with no ecosystem tool installed (GEN-010) |
 | `test-contract` | CLI JSON envelopes, HTTP DTOs, error bodies, exit-code categories, the symbolic-error to HTTP-status matrix (API-011), pagination cursors, the `doctor` catalog (INIT-017), and the config schema |
 | `test-e2e` | Build a current `dist/sorage`, then ordinary compiled journeys including Playwright and axe-core; excludes only release-specific AJ-16 and performs no signing or reproducibility builds |
 | `test-release` | Run `package`, then AJ-16 against the exact signed versioned candidate and matching metadata; missing or mismatched artifacts fail rather than skip |
 | `test` | Serial preparation, unit, package once, integration, contract, ordinary E2E, then release AJ-16, even under `make -j`; raw test stages reuse the signed candidate without intermediate builds, and a failed stage stops the gate |
-| `build` | Generate the Web embedding, then run `bun build --compile` to produce `dist/sorage` |
-| `package` | Check the tracked Web embedding for drift, then produce the signed source-install binary plus the versioned `darwin-arm64` release candidate, checksum, and manifest |
+| `build` | Run `bun build --compile` to produce `dist/sorage` (no Web-asset embedding under `ADR-0043` / `RET-006`) |
+| `package` | Perform reproducible double compilation and produce the signed source-install binary plus the versioned `darwin-arm64` release candidate, checksum, and manifest (no Web-asset embedding under `ADR-0043` / `RET-006`) |
 
 The raw `bun run test:int`, `bun run test:e2e` and `bun run test:release` scripts run their selected suites without preparation. Prepare current-source outputs first: `make build` for focused integration or ordinary E2E, and `make package` for release qualification. The release script selects only AJ-16 and fails if no tests match; its candidate, signed digest, checksum and manifest must agree. A normal build deliberately withdraws release metadata, so do not run it between packaging and release qualification. Packaging compares two independent unsigned compilations with the same basename before signing; it removes its unique temporary reproducibility output and any owned staged/candidate files on failure. Successful `make package` retains the final distribution outputs.
 
