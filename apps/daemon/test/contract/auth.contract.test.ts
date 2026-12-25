@@ -3,24 +3,22 @@ import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ApiTokenStorePort, WebSecretPort } from "@sorage/core";
+import type { ApiTokenStorePort } from "@sorage/core";
 import { createSessionService } from "../../src/auth";
 import { createDaemonServer } from "../../src/server";
 
 /**
- * The TASK-043 contract over the authentication surface: with pinned request ids,
- * tokens, and secrets, the UNAUTHENTICATED and TOKEN_INVALID rejections, the one-time
- * session exchange with its replay refusal, and the CLI-only rotation are pinned
- * byte-for-byte against a golden. Refresh with SORAGE_UPDATE_GOLDENS=1.
+ * Contract over the loopback API-token authentication surface (SEC-002, SEC-020,
+ * RET-002): with pinned request ids and API token, UNAUTHENTICATED and TOKEN_INVALID
+ * rejections, retired `/api/v1/session` responses (401 unauthenticated, 404 authenticated),
+ * CLI token rotation, and public health are pinned byte-for-byte against a golden.
+ * Refresh with SORAGE_UPDATE_GOLDENS=1.
  */
 const REQUEST_ID = "2f0ac9a0-0000-4000-8000-0000000000ee";
 const API_TOKEN = "T".repeat(48);
-const SESSION_TOKEN = "K".repeat(48);
-const ONE_TIME_SECRET = "R".repeat(48);
 
 let port = 0;
 let closeServer: () => void = () => {};
-let pendingSecret: string | null = ONE_TIME_SECRET;
 
 beforeAll(async () => {
   port = await freePort();
@@ -30,20 +28,12 @@ beforeAll(async () => {
     ensure: () => ({ ok: true as const, value: { created: false } }),
     rotate: () => ({ ok: true as const, value: { rotated: true as const } }),
   };
-  const webSecret: WebSecretPort = {
-    issue: () => ({ ok: true as const, value: { secret: ONE_TIME_SECRET, expiresAt: "2026-08-30T00:05:00.000Z" } }),
-    consume: (candidate: string) => {
-      const matches = pendingSecret !== null && candidate === pendingSecret;
-      pendingSecret = null;
-      return matches;
-    },
-  };
   const server = createDaemonServer({
     host: "127.0.0.1",
     port,
     endpoints: { installationId: "1a2b3c4d-0000-4000-8000-000000000043", version: "0.1.0-contract" },
     idGenerator: { next: () => REQUEST_ID },
-    auth: createSessionService({ token, webSecret, entropy: { next: () => SESSION_TOKEN } }),
+    auth: createSessionService({ token }),
     tokenRotate: () => token.rotate(),
   });
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
@@ -101,14 +91,19 @@ function capture(path: string, init?: { method?: string; bearer?: string; body?:
 }
 
 describe("the authentication contract", () => {
-  it("pins the bearer rejections, the session exchange, and rotation", async () => {
-    const exchange = await capture("/api/v1/session", { method: "POST", body: { secret: ONE_TIME_SECRET } });
+  it("pins bearer rejections, retired session route outcomes, and API-token rotation", async () => {
     const captured = {
       unauthenticated: await capture("/api/v1/token/rotate", { method: "POST" }),
       tokenInvalid: await capture("/api/v1/token/rotate", { method: "POST", bearer: "A".repeat(48) }),
-      sessionExchange: exchange,
-      sessionReplay: await capture("/api/v1/session", { method: "POST", body: { secret: ONE_TIME_SECRET } }),
-      sessionOnCliOnlyRoute: await capture("/api/v1/token/rotate", { method: "POST", bearer: SESSION_TOKEN }),
+      retiredSessionUnauthenticated: await capture("/api/v1/session", {
+        method: "POST",
+        body: { secret: "R".repeat(48) },
+      }),
+      retiredSessionAuthenticated: await capture("/api/v1/session", {
+        method: "POST",
+        bearer: API_TOKEN,
+        body: { secret: "R".repeat(48) },
+      }),
       rotateWithApiToken: await capture("/api/v1/token/rotate", { method: "POST", bearer: API_TOKEN }),
       healthWithoutBearer: await capture("/api/v1/health"),
     };

@@ -11,7 +11,6 @@ import {
 import { bearerValue, type AuthenticatedContext, type SessionService } from "./auth";
 import { catalogRouteFlags, classifyContentType, classifyReviseJsonBody } from "./operation-catalog";
 import { serviceProfileRoutes } from "./service-profile-routes";
-import { WEB_APP_JS, WEB_CSS, WEB_INDEX_HTML } from "./web-assets.generated";
 import { compileRoutes, type RouteEntryInternal } from "./route-kit";
 import {
   localOnlyClientError,
@@ -21,7 +20,6 @@ import {
   responseErrorCodeOf,
   sendError,
   sendJson,
-  sendRaw,
   type DaemonRequestContext,
 } from "./http-kit";
 
@@ -90,10 +88,10 @@ export interface DaemonServerOptions {
   /** The configured port; part of the loopback `Host` allowlist. */
   port: number;
   /**
-   * Listener transport boundary: `"loopback"` (default) enforces port-bound `Host`,
-   * bearer auth (`api-token`/`session`), and Web shell routes; `"uds"` enforces
-   * portless `Host: localhost`, assigns `"client"` strictly from transport, omits
-   * Web shell routes, and refuses all `local_only` operations (SEC-002, SEC-017, SVC-003).
+   * Listener transport boundary: `"loopback"` (default) enforces port-bound `Host`
+   * and Installation API-token bearer auth (`api-token`); `"uds"` enforces
+   * portless `Host: localhost`, assigns `"client"` strictly from transport, and
+   * refuses all `local_only` operations (SEC-002, SEC-017, SVC-003, RET-002).
    */
   transport?: DaemonTransport | undefined;
   /** Optional shared in-flight idempotency key set across dual listeners. */
@@ -258,48 +256,15 @@ export function daemonRoutes(options: {
 }
 
 /**
- * The TASK-045 configuration and runtime routes plus the pre-SPA static shell: the
- * settings page is plain HTML with an external script so the daemon's own CSP holds,
- * and direct navigation without a session renders the run-`sorage web` refusal that
- * SEC-019 requires. TASK-048 replaces these assets with the real SPA.
+ * The configuration and runtime routes (CFG-016, CFG-019, RUN-008): while the
+ * daemon runs it is the sole writer of `config.yaml`.
  */
 export function configRoutes(options: {
   config?: DaemonConfigService | undefined;
   onRestartRequest?: (() => void) | undefined;
-  includeWebShell?: boolean | undefined;
 }): RouteEntry[] {
   const { config } = options;
-  const includeWebShell = options.includeWebShell ?? true;
-  const webShellRoutes: RouteEntry[] = includeWebShell
-    ? [
-        {
-          method: "GET",
-          path: "/",
-          passiveReadAllowed: true,
-          handler: (_request, response, context) => {
-            sendRaw(response, 200, context.requestId, "text/html; charset=utf-8", WEB_INDEX_HTML);
-          },
-        },
-        {
-          method: "GET",
-          path: "/assets/app.css",
-          passiveReadAllowed: true,
-          handler: (_request, response, context) => {
-            sendRaw(response, 200, context.requestId, "text/css; charset=utf-8", WEB_CSS);
-          },
-        },
-        {
-          method: "GET",
-          path: "/assets/app.js",
-          passiveReadAllowed: true,
-          handler: (_request, response, context) => {
-            sendRaw(response, 200, context.requestId, "text/javascript; charset=utf-8", WEB_APP_JS);
-          },
-        },
-      ]
-    : [];
   return [
-    ...webShellRoutes,
     {
       method: "GET",
       path: "/api/v1/config",
@@ -453,28 +418,12 @@ export type DaemonRequestHandler = (request: IncomingMessage, response: ServerRe
 
 /**
  * The paths the section 18.1 catalog exposes without a bearer token: the three meta
- * endpoints a daemon-discovery probe needs before any credential exists in context,
- * plus the static shell whose data loads only through the authenticated API.
+ * endpoints a daemon-discovery probe needs before any credential exists in context.
  */
-const LOOPBACK_PUBLIC_PATHS = new Set([
-  "/api/v1/health",
-  "/api/v1/readiness",
-  "/api/v1/version",
-  "/",
-  "/assets/app.css",
-  "/assets/app.js",
-]);
-
-/** On UDS, bundled Web shell routes stay loopback-only until EPIC-027 (§43.3). */
-const UDS_PUBLIC_PATHS = new Set(["/api/v1/health", "/api/v1/readiness", "/api/v1/version"]);
+const PUBLIC_PATHS = new Set(["/api/v1/health", "/api/v1/readiness", "/api/v1/version"]);
 
 /** Live catalog-derived metadata for auth control routes handled directly in `server.ts`. */
 export const SERVER_AUTH_ROUTE_METADATA = Object.freeze({
-  session: Object.freeze({
-    method: "POST" as const,
-    pattern: "/api/v1/session" as const,
-    ...catalogRouteFlags("POST", "/api/v1/session"),
-  }),
   tokenRotate: Object.freeze({
     method: "POST" as const,
     pattern: "/api/v1/token/rotate" as const,
@@ -485,13 +434,12 @@ export const SERVER_AUTH_ROUTE_METADATA = Object.freeze({
 /**
  * Builds the full request pipeline: request identifier, `Host` allowlist before routing
  * and before authentication (SEC-017), bearer or transport-bound authentication (SEC-002,
- * SEC-019, SEC-020, SVC-003), route dispatch, and the error middleware that renders an
+ * SEC-020, SVC-003, RET-002), route dispatch, and the error middleware that renders an
  * API-006 body for every failure.
  */
 export function createDaemonRequestHandler(options: DaemonServerOptions): DaemonRequestHandler {
   const transport: DaemonTransport = options.transport ?? "loopback";
   const isUds = transport === "uds";
-  const publicPaths = isUds ? UDS_PUBLIC_PATHS : LOOPBACK_PUBLIC_PATHS;
   const routes: RouteEntry[] = [
     ...daemonRoutes({
       endpoints: options.endpoints,
@@ -500,7 +448,6 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
     ...configRoutes({
       config: options.config,
       onRestartRequest: options.onRestartRequest,
-      includeWebShell: !isUds,
     }),
     ...serviceProfileRoutes({
       endpoints: options.endpoints,
@@ -508,11 +455,9 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
   ];
   const domainRoutes = compileRoutes(options.domainRoutes ?? []);
   const inFlightKeys = options.inFlightKeys ?? new Set<string>();
-  const sessionRoute = SERVER_AUTH_ROUTE_METADATA.session;
   const rotateRoute = SERVER_AUTH_ROUTE_METADATA.tokenRotate;
-  const sessionPath = sessionRoute.pattern;
   const rotatePath = rotateRoute.pattern;
-  const paths = new Set([...routes.map((route) => route.path), sessionPath, rotatePath]);
+  const paths = new Set([...routes.map((route) => route.path), rotatePath]);
 
   return async (request, response) => {
     const requestId = newRequestId(options.idGenerator ?? idGenerator);
@@ -568,7 +513,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
       const rawPathname = rawPathnameOf(request.url);
       const effectivePathname = effectivePathnameOf(rawPathname, url.pathname);
       requestPathname = effectivePathname;
-      const isPublicPath = publicPaths.has(effectivePathname);
+      const isPublicPath = PUBLIC_PATHS.has(effectivePathname);
       const route = routes.find((entry) => entry.path === effectivePathname && entry.method === method);
 
       // The public meta endpoints answer without a credential; their method rule is
@@ -610,62 +555,10 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
 
-      // The session exchange is the only endpoint that takes the one-time fragment
-      // secret instead of a bearer token (SEC-019); on UDS it is local_only and
-      // refused before reading any body or touching one-time secrets (SVC-003).
-      if (effectivePathname === sessionPath) {
-        if (method !== "POST") {
-          sendError(
-            response,
-            requestId,
-            appError("METHOD_NOT_ALLOWED", `${method} is not accepted by ${sessionPath}`, {
-              path: sessionPath,
-              allow: "POST",
-            }),
-          );
-          return;
-        }
-        if (sessionRoute.localOnly === true && isUds) {
-          sendError(response, requestId, localOnlyClientError());
-          return;
-        }
-        logOperation = sessionRoute.operationId;
-        shouldLog = true;
-        const parsedI2 = parseAquariumHeaders(request);
-        if (!parsedI2.ok) {
-          sendError(response, requestId, parsedI2.error);
-          return;
-        }
-        logClientContext = parsedI2.value;
-        const passiveCheck = validatePassiveRead(logClientContext, method, false);
-        if (!passiveCheck.ok) {
-          sendError(response, requestId, passiveCheck.error);
-          return;
-        }
-        if (options.auth === undefined) {
-          sendError(response, requestId, appError("NOT_FOUND", `no endpoint at ${sessionPath}`, { path: sessionPath }));
-          return;
-        }
-        const body = await readJsonBody(request, {
-          maxBytes: 8192,
-          code: "UNAUTHENTICATED",
-          message: "the session exchange body is too large",
-          invalidMessage: "the session exchange body must be a valid JSON object",
-        });
-        const secret = typeof body.secret === "string" ? body.secret : "";
-        const exchange = options.auth.exchange(secret);
-        if (!exchange.ok) {
-          sendError(response, requestId, exchange.error);
-          return;
-        }
-        sendJson(response, 200, requestId, successEnvelope({ token: exchange.token, tokenType: "session" }, requestId));
-        return;
-      }
-
       // Authentication precedes routing for every other path (section 17.2):
       // on UDS, the transport strictly assigns the bearer-free `client` context
       // (a stray Authorization header never elevates it); on loopback, bearer auth
-      // validates against the Installation API token and live browser sessions.
+      // validates against the Installation API token.
       let authContext: AuthenticatedContext;
       if (isUds) {
         authContext = { kind: "client" };
@@ -761,8 +654,8 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         }
         // Advisory I2 header intake & D9 contradiction refusal before any domain effect,
         // storage lookup, or UDS `inFlightKeys` reservation (SVC-009, SVC-010, §43.8),
-        // while preserving `403 FORBIDDEN_ACTOR` precedence for UDS `local_only` shapes
-        // (`ReviseUpload`, `ReviseByPath`) on mixed-class `POST /api/v1/handoffs/{id}/revise`.
+        // while preserving `403 FORBIDDEN_ACTOR` precedence for the UDS `local_only`
+        // `ReviseByPath` shape on mixed-class `POST /api/v1/handoffs/{id}/revise`.
         const parsedI2 = parseAquariumHeaders(request);
         if (parsedI2.ok) logClientContext = parsedI2.value;
         const queryAs = url.searchParams.get("as") ?? undefined;
@@ -770,11 +663,8 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
 
         let parsedJsonBody: Record<string, unknown> | undefined;
         if (matched.route.idempotencyScope === "revise" && authContext.kind === "client") {
-          const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
-          if (contentType.kind === "multipart") {
-            sendError(response, requestId, localOnlyClientError());
-            return;
-          }
+          const rawContentTypes = rawHeaderValues(request, "content-type");
+          const contentType = classifyContentType(rawContentTypes);
           if (contentType.kind === "json" || contentType.kind === "absent") {
             parsedJsonBody = await readJsonBody(request);
             if (Object.hasOwn(parsedJsonBody, "path") || Object.hasOwn(parsedJsonBody, "allowExternalSource")) {
@@ -791,15 +681,13 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
             sendError(response, requestId, passiveCheck.error);
             return;
           }
-          if (contentType.kind === "unsupported") {
+          if (contentType.kind !== "json" && contentType.kind !== "absent") {
             sendError(
               response,
               requestId,
-              appError(
-                "CONFIG_INVALID",
-                "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json or multipart/form-data",
-                { contentType: contentType.raw },
-              ),
+              appError("CONFIG_INVALID", "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json", {
+                contentType: contentType.kind === "unsupported" ? contentType.raw : rawContentTypes.join(", "),
+              }),
             );
             return;
           }
@@ -834,20 +722,19 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
               return;
             }
           }
-          // Synchronous Content-Type check before key reservation on loopback `revise` (SVC-006).
+          // Synchronous Content-Type check before key reservation on loopback `revise` (SVC-006, RET-002).
           // Loopback keyed requests reserve `inFlightKeys` BEFORE awaiting body ingestion so
           // overlapping slow/partial keyed requests serialize cleanly with 409.
           if (matched.route.idempotencyScope === "revise") {
-            const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
-            if (contentType.kind === "unsupported") {
+            const rawContentTypes = rawHeaderValues(request, "content-type");
+            const contentType = classifyContentType(rawContentTypes);
+            if (contentType.kind !== "json" && contentType.kind !== "absent") {
               sendError(
                 response,
                 requestId,
-                appError(
-                  "CONFIG_INVALID",
-                  "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json or multipart/form-data",
-                  { contentType: contentType.raw },
-                ),
+                appError("CONFIG_INVALID", "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json", {
+                  contentType: contentType.kind === "unsupported" ? contentType.raw : rawContentTypes.join(", "),
+                }),
               );
               return;
             }
@@ -965,10 +852,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         return;
       }
       if (paths.has(effectivePathname)) {
-        const allowed = routes
-          .filter((entry) => entry.path === effectivePathname)
-          .map((entry) => entry.method)
-          .concat(effectivePathname === sessionPath ? ["POST"] : []);
+        const allowed = routes.filter((entry) => entry.path === effectivePathname).map((entry) => entry.method);
         sendError(
           response,
           requestId,

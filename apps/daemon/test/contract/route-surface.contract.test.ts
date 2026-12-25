@@ -54,7 +54,6 @@ const routes: FlatRoute[] = [
     method: route.method,
     pattern: route.pattern,
   })),
-  { method: "POST", pattern: "/api/v1/session" },
   { method: "POST", pattern: "/api/v1/token/rotate" },
 ];
 
@@ -99,15 +98,7 @@ describe("the routing table against the endpoint catalog", () => {
     const catalog = parseCatalogEndpoints().map(({ method, path }) => `${method} ${path}`);
     const extra = routes
       .map((route) => `${route.method} ${route.pattern}`)
-      .filter(
-        (key) =>
-          !catalog.includes(key) &&
-          key !== "POST /api/v1/session" &&
-          key !== "POST /api/v1/token/rotate" &&
-          !key.startsWith("GET /settings") &&
-          !key.startsWith("GET /assets/") &&
-          key !== "GET /",
-      );
+      .filter((key) => !catalog.includes(key) && key !== "POST /api/v1/token/rotate");
     expect(extra).toEqual([]);
   });
 });

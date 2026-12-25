@@ -3,11 +3,7 @@ import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { memoCliFixture } from "../../../cli/test/fixtures/memo-cli";
 import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-ports";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import type { Clock, Envelope, MemoReceipt } from "@sorage/core";
 import { createSessionService } from "../../src/auth";
 import { createDomainRoutes } from "../../src/domain-routes";
@@ -37,11 +33,7 @@ export async function memoHttpFixture(clock?: Clock, cli = memoCliFixture()) {
   let db: ReturnType<typeof openNodeDaemonDatabase>;
   let server: ReturnType<typeof createDaemonServer>;
   let port = 0;
-  const auth = createSessionService({
-    token: tokenStore,
-    webSecret: createNodeWebSecretStore({ stateDir: join(cli.home, "state"), clock: { now: () => new Date() } }),
-    entropy: createNodeTokenEntropy(),
-  });
+  const auth = createSessionService({ token: tokenStore });
   async function start() {
     port = await new Promise<number>((resolve) => {
       const probe = createNetServer();

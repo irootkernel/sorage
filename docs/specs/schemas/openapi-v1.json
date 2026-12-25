@@ -495,69 +495,10 @@
         }
       }
     },
-    "/session": {
-      "post": {
-        "operationId": "session.exchange",
-        "summary": "Exchange one-time loopback Web secret for a browser session bearer token.",
-        "tags": [
-          "Auth"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SessionExchangeRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Issued browser session token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "data",
-                    "meta"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "ok": {
-                      "const": true,
-                      "x-aquarium-sensitivity": "remote_safe"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/SessionExchangeData"
-                    },
-                    "meta": {
-                      "$ref": "#/components/schemas/EnvelopeMeta"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Sorage error envelope (`sorage.envelope/v1`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/token/rotate": {
       "post": {
         "operationId": "token.rotate",
-        "summary": "Rotate the Installation API token and invalidate browser sessions.",
+        "summary": "Rotate the Installation API token.",
         "tags": [
           "Auth"
         ],
@@ -3105,77 +3046,6 @@
         }
       }
     },
-    "/handoffs/upload": {
-      "post": {
-        "operationId": "handoff.upload",
-        "summary": "Create one or more Handoffs via multipart upload (loopback browser session only; Item 14 Option A).",
-        "tags": [
-          "Handoffs"
-        ],
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "description": "Optional idempotency key (lowercase canonical UUID recommended).",
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/HandoffUploadRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Success response (`sorage.envelope/v1`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "data",
-                    "meta"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "ok": {
-                      "const": true,
-                      "x-aquarium-sensitivity": "remote_safe"
-                    },
-                    "data": {
-                      "type": "object"
-                    },
-                    "meta": {
-                      "$ref": "#/components/schemas/EnvelopeMeta"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Sorage error envelope (`sorage.envelope/v1`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/handoffs/{id}/artifact/reveal": {
       "post": {
         "operationId": "handoff.artifact.reveal",
@@ -3525,7 +3395,7 @@
     "/handoffs/{id}/revise": {
       "post": {
         "operationId": "handoff.revise",
-        "summary": "handoff.revise (ReviseUpload | ReviseByPath | ReviseNoChange)",
+        "summary": "handoff.revise (ReviseByPath | ReviseNoChange)",
         "tags": [
           "Handoffs"
         ],
@@ -3571,13 +3441,8 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Exactly one of three mutually exclusive shapes: `ReviseUpload` (multipart/form-data), `ReviseByPath` (application/json), or `ReviseNoChange` (application/json). Requests matching 0 or >1 shapes fail with 422 CONFIG_INVALID before any effect.",
+          "description": "Exactly one of two mutually exclusive JSON shapes: `ReviseByPath` (application/json) or `ReviseNoChange` (application/json). Requests matching 0 or >1 shapes or using a non-JSON Content-Type fail with 422 CONFIG_INVALID before any effect.",
           "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviseUpload"
-              }
-            },
             "application/json": {
               "schema": {
                 "oneOf": [
@@ -5712,33 +5577,6 @@
           }
         }
       },
-      "SessionExchangeRequest": {
-        "type": "object",
-        "required": [
-          "secret"
-        ],
-        "properties": {
-          "secret": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
-      "SessionExchangeData": {
-        "type": "object",
-        "required": [
-          "token",
-          "tokenType"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "tokenType": {
-            "const": "session"
-          }
-        }
-      },
       "TokenRotateData": {
         "type": "object",
         "required": [
@@ -7468,56 +7306,6 @@
           }
         }
       },
-      "ReviseUpload": {
-        "type": "object",
-        "description": "Multipart file upload revision (`handoff.revise.upload`). Mutually exclusive with ReviseByPath and ReviseNoChange.",
-        "required": [
-          "file"
-        ],
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary"
-          },
-          "as": {
-            "type": "string"
-          },
-          "asUser": {
-            "type": "string",
-            "enum": [
-              "true",
-              "false"
-            ]
-          },
-          "expectedRowVersion": {
-            "type": "string"
-          }
-        },
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "path"
-              ]
-            },
-            {
-              "required": [
-                "allowExternalSource"
-              ]
-            },
-            {
-              "required": [
-                "noChange"
-              ]
-            },
-            {
-              "required": [
-                "reason"
-              ]
-            }
-          ]
-        }
-      },
       "ReviseByPath": {
         "type": "object",
         "description": "Local filesystem path revision (`handoff.revise.path`, CLI token only). Requires `path` and forbids `noChange` and `reason`.",
@@ -7707,28 +7495,6 @@
               "pattern": "^aq:[a-z][a-z0-9]{0,31}:[a-z][a-z0-9-]{0,31}:[A-Za-z0-9][A-Za-z0-9._-]{0,186}$"
             },
             "description": "Optional explicit Aquarium correlation references (at most 16 pre-dedup, each <=256 UTF-8 bytes matching CTX-001; empty array allowed)."
-          }
-        }
-      },
-      "HandoffUploadRequest": {
-        "type": "object",
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary"
-          },
-          "body": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "context_refs": {
-            "type": "string",
-            "description": "Optional JSON-encoded array of at most 16 Aquarium correlation references (each <=256 UTF-8 bytes matching CTX-001; must appear at most once)."
           }
         }
       },

@@ -34,7 +34,7 @@ const REF_HEADER_ONLY = "aq:podway:run:header-audit-only";
 const REF_AMBIENT = "aq:podway:run:daemon-ambient-must-strip";
 const OVERSIZED_REF = `aq:podway:run:${"z".repeat(250)}`;
 const SEVENTEEN_DUP = Array.from({ length: 17 }, () => REF_FOREIGN);
-const K6_OPERATIONS_SHA256 = "81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922";
+const M13_OPERATIONS_SHA256 = "5644910baa010837319ebb32a2a210182fa54da79a061eba766bc9e99dbe7d27";
 
 const trackedOpenApiPath = fileURLToPath(new URL("../../../../docs/specs/schemas/openapi-v1.json", import.meta.url));
 const tmpRoot = existsSync("/private/tmp") ? "/private/tmp" : "/tmp";
@@ -414,7 +414,7 @@ describe("TASK-192 POST /api/v1/memos explicit context_refs across UDS client an
   }
 });
 
-describe("TASK-192 loopback POST /api/v1/handoffs/import-path and /upload explicit context_refs", () => {
+describe("TASK-192 loopback POST /api/v1/handoffs/import-path explicit context_refs and retired /upload", () => {
   it("POST /api/v1/handoffs/import-path persists context_refs, ignores Aquarium-Context header, preserves D11 replay, and fails closed 422 before source checks", async () => {
     const auth = { authorization: `Bearer ${apiToken}`, "content-type": "application/json" };
     const docPath = join(alphaDir, "import-doc.md");
@@ -500,110 +500,45 @@ describe("TASK-192 loopback POST /api/v1/handoffs/import-path and /upload explic
     }
   });
 
-  it("POST /api/v1/handoffs/upload persists JSON-array context_refs field, rejects duplicates/invalid with 422, ignores Aquarium-Context header, and preserves D11 replay", async () => {
+  it("retired POST /api/v1/handoffs/upload returns 401 unauthenticated on loopback and 405 METHOD_NOT_ALLOWED authenticated or over UDS (RET-002, CTX-009)", async () => {
     const boundary = "----SorageUploadT192Boundary";
-    const uploadKey = "99999999-9999-4999-8999-999999999991";
-
-    // 1. Valid upload with context_refs text field + Aquarium-Context header (header ignored).
     const validForm = buildMultipart(boundary, [
       { name: "to", value: "beta" },
-      { name: "title", value: "Upload explicit refs" },
-      { name: "context_refs", value: JSON.stringify([REF_FOREIGN, REF_GIT, REF_FOREIGN]) },
+      { name: "title", value: "Retired upload" },
+      { name: "context_refs", value: JSON.stringify([REF_FOREIGN]) },
       { name: "file", filename: "upload.md", contentType: "text/markdown", value: "# Uploaded\n" },
     ]);
-    const uploaded = await sendHttp(loopbackTarget(), "/api/v1/handoffs/upload", {
+    const unauth = await sendHttp(loopbackTarget(), "/api/v1/handoffs/upload", {
+      method: "POST",
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      body: validForm,
+    });
+    expect(unauth.status).toBe(401);
+    expect((unauth.body.error as { code?: string }).code).toBe("UNAUTHENTICATED");
+
+    const authed = await sendHttp(loopbackTarget(), "/api/v1/handoffs/upload", {
       method: "POST",
       headers: {
         authorization: `Bearer ${apiToken}`,
         "content-type": `multipart/form-data; boundary=${boundary}`,
-        "idempotency-key": uploadKey,
-        "aquarium-context": REF_HEADER_ONLY,
       },
       body: validForm,
     });
-    expect(uploaded.status).toBe(201);
-    const handoffId = (uploaded.body.data as { handoffs: Array<{ handoffId: string }> }).handoffs[0]
-      ?.handoffId as string;
-    const got = await sendHttp(loopbackTarget(), `/api/v1/handoffs/${handoffId}?asUser=true`, {
-      headers: { authorization: `Bearer ${apiToken}` },
-    });
-    expect((got.body.data as HandoffView).context_refs).toEqual([REF_FOREIGN, REF_GIT]);
+    expect(authed.status).toBe(405);
+    expect((authed.body.error as { code?: string }).code).toBe("METHOD_NOT_ALLOWED");
 
-    // 2. Keyed replay with altered valid context_refs preserves first-recorded refs.
-    const replayForm = buildMultipart(boundary, [
-      { name: "to", value: "beta" },
-      { name: "title", value: "Upload explicit refs" },
-      { name: "context_refs", value: JSON.stringify([REF_ALT]) },
-      { name: "file", filename: "upload.md", contentType: "text/markdown", value: "# Uploaded\n" },
-    ]);
-    const replayed = await sendHttp(loopbackTarget(), "/api/v1/handoffs/upload", {
+    const onUds = await sendHttp(udsTarget(), "/api/v1/handoffs/upload", {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${apiToken}`,
-        "content-type": `multipart/form-data; boundary=${boundary}`,
-        "idempotency-key": uploadKey,
-      },
-      body: replayForm,
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      body: validForm,
     });
-    expect(replayed.status).toBe(201);
-    expect((replayed.body.data as { replayed: boolean }).replayed).toBe(true);
-    const afterReplay = await sendHttp(loopbackTarget(), `/api/v1/handoffs/${handoffId}?asUser=true`, {
-      headers: { authorization: `Bearer ${apiToken}` },
-    });
-    expect((afterReplay.body.data as HandoffView).context_refs).toEqual([REF_FOREIGN, REF_GIT]);
-
-    // 3. Duplicate context_refs parts fail closed 422 HANDOFF_INVALID_INPUT.
-    const dupPartsForm = buildMultipart(boundary, [
-      { name: "to", value: "beta" },
-      { name: "title", value: "Duplicate parts" },
-      { name: "context_refs", value: JSON.stringify([REF_FOREIGN]) },
-      { name: "context_refs", value: JSON.stringify([REF_GIT]) },
-      { name: "body", value: "inline body" },
-    ]);
-    const dupRes = await sendHttp(loopbackTarget(), "/api/v1/handoffs/upload", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${apiToken}`,
-        "content-type": `multipart/form-data; boundary=${boundary}`,
-      },
-      body: dupPartsForm,
-    });
-    expect(dupRes.status).toBe(422);
-    expect((dupRes.body.error as { code?: string }).code).toBe("HANDOFF_INVALID_INPUT");
-
-    // 4. Malformed JSON, non-array, non-string, invalid ref, >256B, >16 pre-dedup all fail closed 422 HANDOFF_INVALID_INPUT.
-    for (const rawValue of [
-      "{not-json",
-      "",
-      "{}",
-      JSON.stringify(REF_FOREIGN),
-      JSON.stringify([123]),
-      JSON.stringify(["bad-ref"]),
-      JSON.stringify([OVERSIZED_REF]),
-      JSON.stringify(SEVENTEEN_DUP),
-    ]) {
-      const badForm = buildMultipart(boundary, [
-        { name: "to", value: "beta" },
-        { name: "title", value: "Bad upload" },
-        { name: "context_refs", value: rawValue },
-        { name: "body", value: "inline body" },
-      ]);
-      const badRes = await sendHttp(loopbackTarget(), "/api/v1/handoffs/upload", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${apiToken}`,
-          "content-type": `multipart/form-data; boundary=${boundary}`,
-        },
-        body: badForm,
-      });
-      expect(badRes.status, `rawValue=${rawValue}`).toBe(422);
-      expect((badRes.body.error as { code?: string }).code).toBe("HANDOFF_INVALID_INPUT");
-    }
+    expect(onUds.status).toBe(405);
+    expect((onUds.body.error as { code?: string }).code).toBe("METHOD_NOT_ALLOWED");
   });
 });
 
-describe("TASK-192 describe.capabilities, OpenAPI digest, and unchanged K6 operations manifest", () => {
-  it("exposes context_refs capability, matches tracked openapi-v1.json digest, and keeps /aquarium/v1/operations SHA-256 unchanged", async () => {
+describe("TASK-192 describe.capabilities, OpenAPI digest, and M13 71-op operations manifest", () => {
+  it("exposes context_refs capability, matches tracked openapi-v1.json digest, and pins 71 operations / 76 errors", async () => {
     const descRes = await sendHttp(udsTarget(), "/aquarium/v1/describe");
     expect(descRes.status).toBe(200);
     const describeDoc = descRes.body as unknown as DescribeDocument;
@@ -615,8 +550,8 @@ describe("TASK-192 describe.capabilities, OpenAPI digest, and unchanged K6 opera
     const opsRes = await sendHttp(udsTarget(), "/aquarium/v1/operations");
     expect(opsRes.status).toBe(200);
     const opsSha = createHash("sha256").update(Buffer.from(opsRes.rawBody, "utf8")).digest("hex");
-    expect(opsSha).toBe(K6_OPERATIONS_SHA256);
-    expect((opsRes.body.operations as unknown[]).length).toBe(74);
+    expect(opsSha).toBe(M13_OPERATIONS_SHA256);
+    expect((opsRes.body.operations as unknown[]).length).toBe(71);
     expect((opsRes.body.errors as unknown[]).length).toBe(76);
   });
 });

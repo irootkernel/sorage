@@ -1,23 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import {
-  isWellFormedToken,
-  tokensEqual,
-  WEB_SECRET_TTL_MS,
-  type ApiTokenStorePort,
-  type TokenEntropyPort,
-  type WebSecretPort,
-} from "@sorage/core";
-import type { Clock } from "@sorage/core";
+import { isWellFormedToken, type ApiTokenStorePort, type TokenEntropyPort } from "@sorage/core";
 import { writeFileAtomic } from "./fs-atomic";
 
 /**
- * The file-backed API token and one-time web secret stores (SEC-002, SEC-019,
- * SEC-020): the Installation token lives at `<stateDir>/api-token` with owner-only
- * permissions and is replaced atomically on rotation, and the pending browser secret
- * lives at `<stateDir>/web-secret` as a single single-use record whose file deletion
- * is the use-once guarantee shared between the `web` CLI process and the daemon.
+ * The file-backed API token store (SEC-002, SEC-020): the Installation token lives
+ * at `<stateDir>/api-token` with owner-only permissions and is replaced atomically
+ * on rotation.
  */
 
 const TOKEN_MODE = 0o600;
@@ -72,50 +62,6 @@ export function createNodeApiTokenStore(options: NodeApiTokenStoreOptions): ApiT
     rotate: () => {
       write(entropy.next());
       return { ok: true as const, value: { rotated: true as const } };
-    },
-  };
-}
-
-interface WebSecretRecord {
-  secret: string;
-  expiresAt: string;
-}
-
-export interface NodeWebSecretStoreOptions {
-  stateDir: string;
-  clock: Clock;
-  entropy?: TokenEntropyPort;
-}
-
-/** The single-use browser secret file behind `sorage web` (SEC-019, RUN-012). */
-export function createNodeWebSecretStore(options: NodeWebSecretStoreOptions): WebSecretPort {
-  const path = join(options.stateDir, "web-secret");
-  const entropy = options.entropy ?? createNodeTokenEntropy();
-  return {
-    issue: () => {
-      mkdirSync(options.stateDir, { recursive: true });
-      const secret = entropy.next();
-      const expiresAt = new Date(options.clock.now().getTime() + WEB_SECRET_TTL_MS).toISOString();
-      atomicWrite(path, `${JSON.stringify({ secret, expiresAt } satisfies WebSecretRecord)}\n`);
-      return { ok: true as const, value: { secret, expiresAt } };
-    },
-    consume: (candidate: string) => {
-      let record: WebSecretRecord;
-      try {
-        record = JSON.parse(readFileSync(path, "utf8")) as WebSecretRecord;
-      } catch {
-        return false;
-      }
-      // The read is the use: a matching or expired record is deleted before the
-      // comparison result is known, so a replay can never succeed twice.
-      try {
-        unlinkSync(path);
-      } catch {
-        // Another consumer won the race; the record is gone either way.
-      }
-      const expiresAt = Date.parse(record.expiresAt);
-      if (Number.isNaN(expiresAt) || options.clock.now().getTime() > expiresAt) return false;
-      return tokensEqual(record.secret, candidate);
     },
   };
 }

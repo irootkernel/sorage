@@ -10,7 +10,7 @@
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-0000000000ee",
         "keep-alive": "timeout=5",
-        "content-length": "320"
+        "content-length": "423"
       },
       "body": {
         "ok": false,
@@ -21,7 +21,7 @@
             "path": "/api/v1/token/rotate"
           },
           "recovery": {
-            "suggestedCommand": "sorage web"
+            "suggestedCommand": "Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock"
           }
         },
         "meta": {
@@ -38,7 +38,7 @@
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-0000000000ee",
         "keep-alive": "timeout=5",
-        "content-length": "290"
+        "content-length": "384"
       },
       "body": {
         "ok": false,
@@ -47,7 +47,7 @@
           "message": "the presented token is unknown, rotated, or expired",
           "details": {},
           "recovery": {
-            "suggestedCommand": "sorage web"
+            "suggestedCommand": "Re-read the Installation API token from state/api-token, or rotate it with sorage token rotate --as-user"
           }
         },
         "meta": {
@@ -55,29 +55,7 @@
         }
       }
     },
-    "sessionExchange": {
-      "status": 200,
-      "headers": {
-        "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-        "x-content-type-options": "nosniff",
-        "referrer-policy": "no-referrer",
-        "content-type": "application/json; charset=utf-8",
-        "x-request-id": "2f0ac9a0-0000-4000-8000-0000000000ee",
-        "keep-alive": "timeout=5",
-        "content-length": "199"
-      },
-      "body": {
-        "ok": true,
-        "data": {
-          "token": "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
-          "tokenType": "session"
-        },
-        "meta": {
-          "requestId": "2f0ac9a0-0000-4000-8000-0000000000ee"
-        }
-      }
-    },
-    "sessionReplay": {
+    "retiredSessionUnauthenticated": {
       "status": 401,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -86,16 +64,18 @@
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-0000000000ee",
         "keep-alive": "timeout=5",
-        "content-length": "304"
+        "content-length": "418"
       },
       "body": {
         "ok": false,
         "error": {
           "code": "UNAUTHENTICATED",
-          "message": "the one-time browser secret is absent, expired, or already used",
-          "details": {},
+          "message": "no Authorization header was presented",
+          "details": {
+            "path": "/api/v1/session"
+          },
           "recovery": {
-            "suggestedCommand": "sorage web"
+            "suggestedCommand": "Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock"
           }
         },
         "meta": {
@@ -103,8 +83,8 @@
         }
       }
     },
-    "sessionOnCliOnlyRoute": {
-      "status": 401,
+    "retiredSessionAuthenticated": {
+      "status": 404,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "x-content-type-options": "nosniff",
@@ -112,16 +92,18 @@
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-0000000000ee",
         "keep-alive": "timeout=5",
-        "content-length": "312"
+        "content-length": "371"
       },
       "body": {
         "ok": false,
         "error": {
-          "code": "TOKEN_INVALID",
-          "message": "token rotation is a CLI operation and requires the Installation API token",
-          "details": {},
+          "code": "NOT_FOUND",
+          "message": "no endpoint at /api/v1/session",
+          "details": {
+            "path": "/api/v1/session"
+          },
           "recovery": {
-            "suggestedCommand": "sorage web"
+            "suggestedCommand": "Check the endpoint path against the API catalog of interfaces-and-operations.md"
           }
         },
         "meta": {

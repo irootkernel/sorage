@@ -83,15 +83,6 @@
       "response": "json"
     },
     {
-      "id": "session.exchange",
-      "method": "POST",
-      "path": "/session",
-      "class": "local_only",
-      "remote": false,
-      "body": "json",
-      "response": "json"
-    },
-    {
       "id": "token.rotate",
       "method": "POST",
       "path": "/token/rotate",
@@ -454,20 +445,6 @@
       ]
     },
     {
-      "id": "handoff.upload",
-      "method": "POST",
-      "path": "/handoffs/upload",
-      "class": "local_only",
-      "remote": false,
-      "actor": "user",
-      "idempotency": "key-optional",
-      "body": "stream",
-      "response": "json",
-      "request_headers": [
-        "Idempotency-Key"
-      ]
-    },
-    {
       "id": "handoff.artifact.reveal",
       "method": "POST",
       "path": "/handoffs/{id}/artifact/reveal",
@@ -593,31 +570,6 @@
       ],
       "body": "json",
       "response": "json"
-    },
-    {
-      "id": "handoff.revise.upload",
-      "operation": "handoff.revise",
-      "method": "POST",
-      "path": "/handoffs/{id}/revise",
-      "shape": {
-        "content_type": "multipart/form-data",
-        "variant": "ReviseUpload"
-      },
-      "class": "local_only",
-      "remote": false,
-      "actor": "either",
-      "idempotency": "key-optional",
-      "preconditions": [
-        {
-          "in": "body",
-          "name": "expectedRowVersion"
-        }
-      ],
-      "body": "stream",
-      "response": "json",
-      "request_headers": [
-        "Idempotency-Key"
-      ]
     },
     {
       "id": "handoff.revise.path",

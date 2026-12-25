@@ -144,8 +144,10 @@ const RECOVERY: Partial<Record<ErrorCode, string>> = {
   HOST_NOT_ALLOWED: "Reach the daemon as 127.0.0.1, localhost, or [::1] on the configured port",
   NOT_FOUND: "Check the endpoint path against the API catalog of interfaces-and-operations.md",
   METHOD_NOT_ALLOWED: "Use the documented method for this endpoint",
-  UNAUTHENTICATED: "sorage web",
-  TOKEN_INVALID: "sorage web",
+  UNAUTHENTICATED:
+    "Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock",
+  TOKEN_INVALID:
+    "Re-read the Installation API token from state/api-token, or rotate it with sorage token rotate --as-user",
   ROW_VERSION_CONFLICT: "Re-read the Handoff and retry with the new Row Version",
   REVISION_CONFLICT: "Re-read the current Revision",
   HANDOFF_INVALID_INPUT:

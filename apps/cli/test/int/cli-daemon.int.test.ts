@@ -96,7 +96,7 @@ describe("sorage daemon lifecycle (RUN-006, RUN-013)", () => {
     );
   });
 
-  it("refuses the lifecycle and web commands before initialization with NOT_INITIALIZED", () => {
+  it("refuses daemon lifecycle before initialization with NOT_INITIALIZED and retired web with usage exit 2", () => {
     tempHome("sorage-cli-daemon-uninit-");
     const daemonSink = capture();
     expect(runCli(["daemon", "start", "--json"], daemonSink.ports)).toBe(78);
@@ -106,11 +106,9 @@ describe("sorage daemon lifecycle (RUN-006, RUN-013)", () => {
     expect(daemonErr.error.details.expectedConfigPath).toBeTypeOf("string");
 
     const webSink = capture();
-    expect(runCli(["web", "--json"], webSink.ports)).toBe(78);
+    expect(runCli(["web", "--json"], webSink.ports)).toBe(2);
     expect(webSink.outText()).toBe("");
-    const webErr = JSON.parse(webSink.errText());
-    expect(webErr.error.code).toBe("NOT_INITIALIZED");
-    expect(webErr.meta.requestId).toMatch(UUID_RE);
+    expect(webSink.errText()).toContain("unknown command 'web'");
   });
 
   it("propagates CONFIG_INVALID and recovery on both daemon start and daemon serve for 0755 run/ and overlong SORAGE_HOME (TASK-178)", () => {

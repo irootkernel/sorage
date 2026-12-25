@@ -4,17 +4,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { createSessionService } from "../../src/auth";
 import { createDaemonServer } from "../../src/server";
 
 /**
- * The TASK-043 authentication surface over a real socket: bearer rules of SEC-020,
- * the one-time session exchange of SEC-019, and rotation invalidating every session.
+ * The authentication surface over a real socket (SEC-002, SEC-020, RET-002):
+ * bearer rules, retired `/api/v1/session` responses (401 unauthenticated, 404
+ * authenticated), draining refusal, and rotation invalidating the prior API token.
  */
 const installationId = "0f0e0d0c-0b0a-4000-8000-000000000002";
 const version = "9.9.99-auth";
@@ -41,11 +38,7 @@ beforeAll(async () => {
   port = await freePort();
   tokenStore = createNodeApiTokenStore({ stateDir });
   tokenStore.ensure();
-  session = createSessionService({
-    token: tokenStore,
-    webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-    entropy: createNodeTokenEntropy(),
-  });
+  session = createSessionService({ token: tokenStore });
   const server = createDaemonServer({
     host: "127.0.0.1",
     port,
@@ -114,12 +107,6 @@ describe("bearer rules on a protected route (SEC-020)", () => {
     expect(response.status).toBe(401);
     expect(json(response)).toMatchObject({ ok: false, error: { code: "TOKEN_INVALID" } });
   });
-
-  it("answers GET on the exchange path with METHOD_NOT_ALLOWED, not a session", async () => {
-    const response = await request("/api/v1/session");
-    expect(response.status).toBe(405);
-    expect(json(response)).toMatchObject({ error: { code: "METHOD_NOT_ALLOWED" } });
-  });
 });
 
 describe("the public meta endpoints stay unauthenticated", () => {
@@ -129,53 +116,25 @@ describe("the public meta endpoints stay unauthenticated", () => {
   });
 });
 
-describe("the session exchange (SEC-019)", () => {
-  it("exchanges the one-time secret exactly once and the session token authorizes", async () => {
-    const issued = createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }).issue();
-    expect(issued.ok).toBe(true);
-    if (!issued.ok) return;
-    const exchange = await request("/api/v1/session", { method: "POST", body: { secret: issued.value.secret } });
-    expect(exchange.status).toBe(200);
-    const body = json(exchange);
-    expect(body.ok).toBe(true);
-    expect(typeof body.data.token).toBe("string");
-    expect(body.data.tokenType).toBe("session");
-    expect(exchange.headers["set-cookie"]).toBeUndefined();
+describe("retired /api/v1/session route (RET-002, TASK-185)", () => {
+  it("returns 401 UNAUTHENTICATED unauthenticated and 404 NOT_FOUND authenticated with no cookies", async () => {
+    const unauthPost = await request("/api/v1/session", { method: "POST", body: { secret: "S".repeat(48) } });
+    expect(unauthPost.status).toBe(401);
+    expect(json(unauthPost)).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
+    expect(unauthPost.headers["set-cookie"]).toBeUndefined();
 
-    const used = await request("/api/v1/token/rotate", { method: "POST", bearer: body.data.token });
-    // A session token is not the Installation token; rotation is CLI-only.
-    expect(used.status).toBe(401);
-    expect(json(used)).toMatchObject({ error: { code: "TOKEN_INVALID" } });
-  });
+    const unauthGet = await request("/api/v1/session");
+    expect(unauthGet.status).toBe(401);
+    expect(json(unauthGet)).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
 
-  it("refuses a replayed secret with UNAUTHENTICATED at 401", async () => {
-    const store = createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } });
-    const issued = store.issue();
-    expect(issued.ok).toBe(true);
-    if (!issued.ok) return;
-    const first = await request("/api/v1/session", { method: "POST", body: { secret: issued.value.secret } });
-    expect(first.status).toBe(200);
-    const replay = await request("/api/v1/session", { method: "POST", body: { secret: issued.value.secret } });
-    expect(replay.status).toBe(401);
-    expect(json(replay)).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
-    expect(replay.headers["set-cookie"]).toBeUndefined();
-  });
-
-  it("refuses an absent secret the same documented way", async () => {
-    const response = await request("/api/v1/session", { method: "POST", body: {} });
-    expect(response.status).toBe(401);
-    expect(json(response)).toMatchObject({ error: { code: "UNAUTHENTICATED" } });
-  });
-
-  it("rejects malformed and non-object JSON on POST /api/v1/session with UNAUTHENTICATED 401 (TASK-148 #11)", async () => {
-    for (const rawBody of ["{bad", "   ", "null", "[]", '"secret"', "42"]) {
-      const response = await request("/api/v1/session", { method: "POST", rawBody });
-      expect(response.status, rawBody).toBe(401);
-      const parsed = json(response);
-      expect(parsed, rawBody).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
-      expect(parsed.error.message, rawBody).toContain("valid JSON object");
-      expect(parsed.error.message, rawBody).not.toContain("too large");
-    }
+    const authedPost = await request("/api/v1/session", {
+      method: "POST",
+      bearer: tokenStore.read(),
+      body: { secret: "S".repeat(48) },
+    });
+    expect(authedPost.status).toBe(404);
+    expect(json(authedPost)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    expect(authedPost.headers["set-cookie"]).toBeUndefined();
   });
 });
 
@@ -197,7 +156,7 @@ describe("a draining daemon refuses new mutations (SEC-015)", () => {
         {
           host: "127.0.0.1",
           port: drainPort,
-          path: "/api/v1/session",
+          path: "/api/v1/token/rotate",
           method: "POST",
           headers: { host: `127.0.0.1:${drainPort}` },
         },
@@ -220,38 +179,16 @@ describe("a draining daemon refuses new mutations (SEC-015)", () => {
   });
 });
 
-describe("rotation invalidates every live session (SEC-020)", () => {
-  it("rotates for the Installation token, kills pre-rotation material, and prunes live sessions immediately", async () => {
-    const store = createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } });
-    const issued = store.issue();
-    expect(issued.ok).toBe(true);
-    if (!issued.ok) return;
-    const exchange = await request("/api/v1/session", { method: "POST", body: { secret: issued.value.secret } });
-    expect(exchange.status).toBe(200);
-    const sessionToken = json(exchange).data.token as string;
-    expect(session.activeSessionCount?.()).toBeGreaterThan(0);
-
+describe("rotation invalidates the previous Installation API token (SEC-020)", () => {
+  it("rotates for the Installation token and rejects pre-rotation material immediately", async () => {
     const stale = tokenStore.read() as string;
-    const rotated = await request("/api/v1/token/rotate", { method: "POST", bearer: tokenStore.read() });
+    const rotated = await request("/api/v1/token/rotate", { method: "POST", bearer: stale });
     expect(rotated.status).toBe(200);
     expect(json(rotated)).toMatchObject({ ok: true, data: { rotated: true } });
-    expect(tokenStore.read()).not.toBe(stale);
+    const fresh = tokenStore.read() as string;
+    expect(fresh).not.toBe(stale);
     expect(rotated.headers["set-cookie"]).toBeUndefined();
-    expect(session.activeSessionCount?.()).toBe(0);
-    expect(session.authenticate(sessionToken)).toMatchObject({ ok: false, error: { code: "TOKEN_INVALID" } });
-  });
-
-  it("leaves a session token unusable for CLI-only operations but recognized until rotation", async () => {
-    // The session service itself proves the live-session path; the HTTP surface pins
-    // the negative here because token rotation is the only protected route so far.
-    const store = createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } });
-    const issued = store.issue();
-    expect(issued.ok).toBe(true);
-    if (!issued.ok) return;
-    const exchange = await request("/api/v1/session", { method: "POST", body: { secret: issued.value.secret } });
-    const token = json(exchange).data.token as string;
-    const attempt = await request("/api/v1/token/rotate", { method: "POST", bearer: token });
-    expect(attempt.status).toBe(401);
-    expect(json(attempt)).toMatchObject({ error: { code: "TOKEN_INVALID" } });
+    expect(session.authenticate(stale)).toMatchObject({ ok: false, error: { code: "TOKEN_INVALID" } });
+    expect(session.authenticate(fresh)).toMatchObject({ ok: true, context: { kind: "api-token" } });
   });
 });

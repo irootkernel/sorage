@@ -17,7 +17,6 @@ import { join, resolve } from "node:path";
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import { createNodeDaemonPorts } from "@sorage/adapters/src/daemon-command-ports";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import { createNodeWebSecretStore } from "@sorage/adapters/src/token-store";
 import { initializeInstallation } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RunningDaemon, serveDaemon } from "../../src/runtime";
@@ -523,23 +522,20 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
     expect((await tcpRequest(port, "/api/v1/health", { host: "localhost" })).status).toBe(421);
     expect((await tcpRequest(port, "/api/v1/health", { host: `localhost:${port}` })).status).toBe(200);
 
-    // 2. Web shell routes are loopback-only (404 on UDS, 200 on loopback).
+    // 2. Retired Web shell routes return 404 on UDS, 401 unauthenticated on loopback, and 404 authenticated on loopback.
     for (const asset of ["/", "/assets/app.css", "/assets/app.js"]) {
       expect((await udsRequest(sock, asset)).status).toBe(404);
-      expect((await tcpRequest(port, asset)).status).toBe(200);
+      expect((await tcpRequest(port, asset)).status).toBe(401);
+      expect((await tcpRequest(port, asset, { bearer: apiToken })).status).toBe(404);
     }
 
     // 3. Loopback never grants client context without bearer token.
     expect((await tcpRequest(port, "/api/v1/projects")).status).toBe(401);
 
-    // 4. Issue a real one-time web secret to prove POST /api/v1/session over UDS does not consume it.
-    const webSecrets = createNodeWebSecretStore({ stateDir: join(home, "state"), clock: { now: () => new Date() } });
-    const issuedSecret = webSecrets.issue();
-    expect(issuedSecret.ok).toBe(true);
-    if (!issuedSecret.ok) return;
-
-    // 5. All 12 local_only operations MUST fail with 403 FORBIDDEN_ACTOR on UDS
-    //    even when presenting a stray `Authorization: Bearer <real-api-token>`!
+    // 4. Retired Web routes return exact real router outcomes on UDS and loopback (RET-002):
+    //    - POST /api/v1/session -> 404 on UDS & authenticated loopback, 401 unauthenticated loopback
+    //    - POST /api/v1/handoffs/upload -> 405 on UDS & authenticated loopback, 401 unauthenticated loopback
+    //    - multipart POST /api/v1/handoffs/{id}/revise -> 422 CONFIG_INVALID on UDS & authenticated loopback
     const boundary = "uds-test-boundary";
     const uploadPayload = multipartUploadBody(
       boundary,
@@ -551,7 +547,53 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
       { as: "sender", expectedRowVersion: "2" },
       { name: "v2.md", text: "# v2\n" },
     );
+    expect(
+      (await udsRequest(sock, "/api/v1/session", { method: "POST", bearer: apiToken, body: { secret: "x" } })).status,
+    ).toBe(404);
+    expect((await tcpRequest(port, "/api/v1/session", { method: "POST", body: { secret: "x" } })).status).toBe(401);
+    expect(
+      (await tcpRequest(port, "/api/v1/session", { method: "POST", bearer: apiToken, body: { secret: "x" } })).status,
+    ).toBe(404);
+    expect(
+      (
+        await udsRequest(sock, "/api/v1/handoffs/upload", {
+          method: "POST",
+          bearer: apiToken,
+          contentType: `multipart/form-data; boundary=${boundary}`,
+          rawBody: uploadPayload,
+        })
+      ).status,
+    ).toBe(405);
+    expect(
+      (
+        await tcpRequest(port, "/api/v1/handoffs/upload", {
+          method: "POST",
+          contentType: `multipart/form-data; boundary=${boundary}`,
+          rawBody: uploadPayload,
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await tcpRequest(port, "/api/v1/handoffs/upload", {
+          method: "POST",
+          bearer: apiToken,
+          contentType: `multipart/form-data; boundary=${boundary}`,
+          rawBody: uploadPayload,
+        })
+      ).status,
+    ).toBe(405);
+    const udsReviseMultipart = await udsRequest(sock, `/api/v1/handoffs/${handoffId}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      contentType: `Multipart/Form-Data; boundary=${boundary}`,
+      rawBody: reviseUploadPayload,
+    });
+    expect(udsReviseMultipart.status).toBe(422);
+    expect(jsonOf(udsReviseMultipart)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
 
+    // 5. All remaining local_only operations MUST fail with 403 FORBIDDEN_ACTOR on UDS
+    //    even when presenting a stray `Authorization: Bearer <real-api-token>`!
     const localOnlyCases: Array<{ name: string; req: () => Promise<HttpResult> }> = [
       {
         name: "1. POST /api/v1/handoffs/import-path",
@@ -563,17 +605,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "2. POST /api/v1/handoffs/upload",
-        req: () =>
-          udsRequest(sock, "/api/v1/handoffs/upload", {
-            method: "POST",
-            bearer: apiToken,
-            contentType: `multipart/form-data; boundary=${boundary}`,
-            rawBody: uploadPayload,
-          }),
-      },
-      {
-        name: "3a. POST /api/v1/handoffs/{id}/revise (ReviseByPath)",
+        name: "2a. POST /api/v1/handoffs/{id}/revise (ReviseByPath)",
         req: () =>
           udsRequest(sock, `/api/v1/handoffs/${handoffId}/revise`, {
             method: "POST",
@@ -582,7 +614,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "3b. POST /api/v1/handoffs/{id}/revise (ReviseByPath allowExternalSource)",
+        name: "2b. POST /api/v1/handoffs/{id}/revise (ReviseByPath allowExternalSource)",
         req: () =>
           udsRequest(sock, `/api/v1/handoffs/${handoffId}/revise`, {
             method: "POST",
@@ -591,17 +623,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "3c. POST /api/v1/handoffs/{id}/revise (ReviseUpload multipart)",
-        req: () =>
-          udsRequest(sock, `/api/v1/handoffs/${handoffId}/revise`, {
-            method: "POST",
-            bearer: apiToken,
-            contentType: `Multipart/Form-Data; boundary=${boundary}`,
-            rawBody: reviseUploadPayload,
-          }),
-      },
-      {
-        name: "4. POST /api/v1/handoffs/{id}/artifact/reveal",
+        name: "3. POST /api/v1/handoffs/{id}/artifact/reveal",
         req: () =>
           udsRequest(sock, `/api/v1/handoffs/${handoffId}/artifact/reveal?asUser=true`, {
             method: "POST",
@@ -609,7 +631,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "5. POST /api/v1/vault/move",
+        name: "4. POST /api/v1/vault/move",
         req: () =>
           udsRequest(sock, "/api/v1/vault/move", {
             method: "POST",
@@ -618,7 +640,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "6. POST /api/v1/token/rotate",
+        name: "5. POST /api/v1/token/rotate",
         req: () =>
           udsRequest(sock, "/api/v1/token/rotate", {
             method: "POST",
@@ -626,16 +648,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "7. POST /api/v1/session",
-        req: () =>
-          udsRequest(sock, "/api/v1/session", {
-            method: "POST",
-            bearer: apiToken,
-            body: { secret: issuedSecret.value.secret },
-          }),
-      },
-      {
-        name: "8. POST /api/v1/projects",
+        name: "6. POST /api/v1/projects",
         req: () =>
           udsRequest(sock, "/api/v1/projects", {
             method: "POST",
@@ -644,7 +657,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "9. POST /api/v1/projects/{id}/bindings",
+        name: "7. POST /api/v1/projects/{id}/bindings",
         req: () =>
           udsRequest(sock, `/api/v1/projects/${senderId}/bindings`, {
             method: "POST",
@@ -653,7 +666,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "10. DELETE /api/v1/projects/{id}/bindings/{bindingId}",
+        name: "8. DELETE /api/v1/projects/{id}/bindings/{bindingId}",
         req: () =>
           udsRequest(sock, `/api/v1/projects/${senderId}/bindings/${senderBindingId}`, {
             method: "DELETE",
@@ -662,7 +675,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "11. POST /api/v1/projects/resolve",
+        name: "9. POST /api/v1/projects/resolve",
         req: () =>
           udsRequest(sock, "/api/v1/projects/resolve", {
             method: "POST",
@@ -671,7 +684,7 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
           }),
       },
       {
-        name: "12. GET /api/v1/diagnostics",
+        name: "10. GET /api/v1/diagnostics",
         req: () => udsRequest(sock, "/api/v1/diagnostics", { bearer: apiToken }),
       },
     ];
@@ -691,13 +704,6 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
     expect(existsSync(uploadsDir) ? readdirSync(uploadsDir) : []).toEqual([]);
     // - Vault not moved
     expect(existsSync(movedVault)).toBe(false);
-    // - One-time secret NOT consumed (still exchanges cleanly on loopback!)
-    const loopbackSession = await tcpRequest(port, "/api/v1/session", {
-      method: "POST",
-      body: { secret: issuedSecret.value.secret },
-    });
-    expect(loopbackSession.status).toBe(200);
-    const sessionToken = (jsonOf(loopbackSession).data as { token: string }).token;
 
     // 6. Allowed client operations succeed bearer-free over UDS with explicit actor rules preserved:
     const projectsUds = await udsRequest(sock, "/api/v1/projects");
@@ -734,10 +740,10 @@ describe("UDS portless Host gate, bearer-free client context, and all 12 local_o
     });
     expect(memoAdd.status).toBe(200);
 
-    // Rotating state/api-token on loopback kills browser sessions without disrupting UDS client reads (SEC-020).
+    // Rotating state/api-token on loopback invalidates the old API token without disrupting UDS client reads (SEC-020).
     const rotated = await tcpRequest(port, "/api/v1/token/rotate", { method: "POST", bearer: apiToken });
     expect(rotated.status).toBe(200);
-    expect((await tcpRequest(port, "/api/v1/projects", { bearer: sessionToken })).status).toBe(401);
+    expect((await tcpRequest(port, "/api/v1/projects", { bearer: apiToken })).status).toBe(401);
     expect((await udsRequest(sock, "/api/v1/projects")).status).toBe(200);
   });
 });
@@ -1038,14 +1044,13 @@ describe("TASK-178 round-2 hardening regressions (relative SORAGE_HOME, revise p
       });
 
     try {
-      // Both ReviseUpload (with leading whitespace + mixed case Content-Type) and ReviseByPath
-      // MUST return 403 FORBIDDEN_ACTOR rather than 409 IDEMPOTENCY_CONFLICT!
+      // Retired multipart revise returns 422 CONFIG_INVALID (not 409) and ReviseByPath returns 403 FORBIDDEN_ACTOR (not 409).
       const udsUpload = await sendUdsWithKey(key, {
         contentType: `  Multipart/Form-Data; boundary=${boundary}`,
         rawBody: multipartBody,
       });
-      expect(udsUpload.status).toBe(403);
-      expect(jsonOf(udsUpload)).toMatchObject({ ok: false, error: { code: "FORBIDDEN_ACTOR" } });
+      expect(udsUpload.status).toBe(422);
+      expect(jsonOf(udsUpload)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
 
       const udsPath = await sendUdsWithKey(key, {
         body: { path: "/etc/hosts", as: "sender", expectedRowVersion: 1 },

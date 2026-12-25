@@ -1,32 +1,27 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
 import { initializeInstallation } from "@sorage/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSessionService } from "../../src/auth";
-import { createDomainRoutes } from "../../src/domain-routes";
-import { createDaemonConfigService } from "../../src/runtime";
+import { type RunningDaemon, serveDaemon } from "../../src/runtime";
 import { createDaemonServer } from "../../src/server";
 
 /**
- * TASK-176 contract over the per-shape API-004 gate on POST /api/v1/handoffs/{id}/revise:
- * pins the exact FORBIDDEN_ACTOR refusal envelopes for browser-session JSON path and
- * allowExternalSource requests beside POST /api/v1/handoffs/import-path, and confirms
- * browser-session JSON no-change revisions remain accepted. Refresh with SORAGE_UPDATE_GOLDENS=1.
+ * Contract over the per-shape API-004 / SVC-003 / RET-002 gate on
+ * POST /api/v1/handoffs/{id}/revise: pins the exact FORBIDDEN_ACTOR refusal envelopes
+ * for UDS `client` JSON path and allowExternalSource requests beside
+ * POST /api/v1/handoffs/import-path, confirms UDS `client` JSON no-change revisions
+ * remain accepted, and verifies loopback `api-token` ReviseByPath still succeeds.
+ * Refresh with SORAGE_UPDATE_GOLDENS=1.
  */
 const REQUEST_ID = "2f0ac9a0-0000-4000-8000-000000000176";
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
-const home = mkdtempSync(join(tmpdir(), "sorage-revise-gate-contract-"));
+const tmpRoot = existsSync("/private/tmp") ? "/private/tmp" : "/tmp";
+const home = mkdtempSync(join(tmpRoot, "sr185rg-"));
 const senderDir = join(home, "sender");
 const recipientDir = join(home, "recipient");
 const externalDir = join(home, "external");
@@ -40,11 +35,11 @@ writeFileSync(initialFile, "# Initial brief\n", "utf8");
 writeFileSync(replacementFile, "# Revised brief\n", "utf8");
 writeFileSync(externalFile, "# External file\n", "utf8");
 
+let running: RunningDaemon | null = null;
 let port = 0;
 let apiToken = "";
-let sessionToken = "";
 let handoffId = "";
-const closer: Array<() => void> = [];
+const savedHome = process.env.SORAGE_HOME;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -63,16 +58,20 @@ interface Captured {
   body: unknown;
 }
 
-function capture(path: string, init: { method?: string; bearer?: string; body?: unknown }): Promise<Captured> {
+function capture(
+  target: { socketPath: string } | { host: string; port: number },
+  path: string,
+  init: { method?: string; bearer?: string; body?: unknown } = {},
+): Promise<Captured> {
   return new Promise((resolve, reject) => {
     const payload = init.body === undefined ? null : JSON.stringify(init.body);
     const headers: Record<string, string> = {
-      host: `127.0.0.1:${port}`,
+      host: "socketPath" in target ? "localhost" : `127.0.0.1:${target.port}`,
       ...(init.bearer !== undefined ? { authorization: `Bearer ${init.bearer}` } : {}),
       ...(payload !== null ? { "content-type": "application/json" } : {}),
     };
     const outgoing = httpRequest(
-      { host: "127.0.0.1", port, path, method: init.method ?? "GET", headers, agent: false },
+      { ...target, path, method: init.method ?? "GET", headers, agent: false },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -108,39 +107,39 @@ function normalize(value: unknown): unknown {
 
 beforeAll(async () => {
   process.env.SORAGE_HOME = home;
-  const init = initializeInstallation(createNodeInitPorts(), { vaultPath: join(home, "vault") });
-  expect(init.ok).toBe(true);
   port = await freePort();
-  const stateDir = join(home, "state");
-  const tokenStore = createNodeApiTokenStore({ stateDir });
-  tokenStore.ensure();
-  apiToken = tokenStore.read() as string;
-  const webSecret = createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } });
-  const server = createDaemonServer({
-    host: "127.0.0.1",
-    port,
-    endpoints: { installationId: init.ok ? init.value.installationId : "x", version: "0.1.7-contract" },
-    idGenerator: { next: () => REQUEST_ID },
-    auth: createSessionService({ token: tokenStore, webSecret, entropy: createNodeTokenEntropy() }),
-    tokenRotate: () => tokenStore.rotate(),
-    config: createDaemonConfigService({ host: "127.0.0.1", port, startedAt: "2026-11-29T00:00:00.000Z" }),
-    domainRoutes: createDomainRoutes({}),
+  const init = initializeInstallation(createNodeInitPorts(), {
+    vaultPath: join(home, "vault"),
+    serverPort: port,
   });
-  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
-  closer.push(() => server.close());
+  expect(init.ok).toBe(true);
+  apiToken = readFileSync(join(home, "state", "api-token"), "utf8").trim();
 
+  running = await serveDaemon({
+    serverFactory: (opts) =>
+      createDaemonServer({
+        ...opts,
+        endpoints: { installationId: opts.endpoints.installationId, version: "0.1.7-contract" },
+        idGenerator: { next: () => REQUEST_ID },
+      }),
+    scheduleSweep: () => () => {},
+    scheduleBackup: () => () => {},
+    armSignals: () => {},
+  });
+
+  const loopback = { host: "127.0.0.1", port };
   for (const [name, dir] of [
     ["Revise Sender", senderDir],
     ["Revise Recipient", recipientDir],
   ] as const) {
-    const added = await capture("/api/v1/projects", {
+    const added = await capture(loopback, "/api/v1/projects", {
       method: "POST",
       bearer: apiToken,
       body: { name, dir, asUser: true },
     });
     expect(added.status).toBe(201);
   }
-  const created = await capture("/api/v1/handoffs/import-path", {
+  const created = await capture(loopback, "/api/v1/handoffs/import-path", {
     method: "POST",
     bearer: apiToken,
     body: {
@@ -156,70 +155,71 @@ beforeAll(async () => {
     "") as string;
   expect(handoffId).not.toBe("");
 
-  const noted = await capture(`/api/v1/handoffs/${handoffId}/review-note`, {
+  const noted = await capture(loopback, `/api/v1/handoffs/${handoffId}/review-note`, {
     method: "PUT",
     bearer: apiToken,
     body: { text: "Needs update", as: "revise-recipient", targetRevision: 1, expectedRowVersion: 1 },
   });
   expect(noted.status).toBe(200);
-
-  const issued = webSecret.issue();
-  expect(issued.ok).toBe(true);
-  if (!issued.ok) return;
-  const exchanged = await capture("/api/v1/session", { method: "POST", body: { secret: issued.value.secret } });
-  expect(exchanged.status).toBe(200);
-  sessionToken = (exchanged.body as { data: { token: string } }).data.token;
 });
 
-afterAll(() => {
-  for (const close of closer) close();
-  delete process.env.SORAGE_HOME;
+afterAll(async () => {
+  if (running !== null) await running.drain();
+  if (savedHome === undefined) delete process.env.SORAGE_HOME;
+  else process.env.SORAGE_HOME = savedHome;
   rmSync(home, { recursive: true, force: true });
 });
 
-describe("path-based revise API-token gate contract (API-004, TASK-176)", () => {
-  it("pins identical FORBIDDEN_ACTOR refusals beside import-path and preserves session no-change revise", async () => {
-    const importPathWithSession = await capture("/api/v1/handoffs/import-path", {
+describe("path-based revise API-token gate contract (API-004, SVC-003, TASK-185)", () => {
+  it("pins identical FORBIDDEN_ACTOR refusals on UDS client beside import-path, preserves UDS no-change, and allows loopback api-token ReviseByPath", async () => {
+    if (running === null) throw new Error("daemon did not start");
+    const uds = { socketPath: running.socketPath };
+    const loopback = { host: "127.0.0.1", port };
+
+    const importPathOnUds = await capture(uds, "/api/v1/handoffs/import-path", {
       method: "POST",
-      bearer: sessionToken,
+      bearer: apiToken,
       body: { to: ["revise-recipient"], title: "Blocked", path: initialFile, asUser: true },
     });
-    const revisePathWithSession = await capture(`/api/v1/handoffs/${handoffId}/revise`, {
+    const revisePathOnUds = await capture(uds, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
-      bearer: sessionToken,
+      bearer: apiToken,
       body: { path: replacementFile, as: "revise-sender", expectedRowVersion: 2 },
     });
-    const revisePathExternalOverrideWithSession = await capture(`/api/v1/handoffs/${handoffId}/revise`, {
+    const revisePathExternalOverrideOnUds = await capture(uds, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
-      bearer: sessionToken,
+      bearer: apiToken,
       body: { path: externalFile, allowExternalSource: true, asUser: true, expectedRowVersion: 2 },
     });
-    const reviseAllowExternalOnlyWithSession = await capture(`/api/v1/handoffs/${handoffId}/revise`, {
+    const reviseAllowExternalOnlyOnUds = await capture(uds, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
-      bearer: sessionToken,
+      bearer: apiToken,
       body: { noChange: true, reason: "Keep current", allowExternalSource: false, asUser: true, expectedRowVersion: 2 },
     });
-    const reviseNoChangeWithSession = await capture(`/api/v1/handoffs/${handoffId}/revise`, {
+    const reviseNoChangeOnUds = await capture(uds, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
-      bearer: sessionToken,
       body: { noChange: true, reason: "Keep current", asUser: true, expectedRowVersion: 2 },
     });
 
-    // Exact parity between POST /api/v1/handoffs/import-path and every gated JSON revise refusal.
-    for (const refused of [
-      revisePathWithSession,
-      revisePathExternalOverrideWithSession,
-      reviseAllowExternalOnlyWithSession,
-    ]) {
-      expect(refused).toEqual(importPathWithSession);
+    // Exact parity between POST /api/v1/handoffs/import-path and every gated JSON revise refusal on UDS.
+    for (const refused of [revisePathOnUds, revisePathExternalOverrideOnUds, reviseAllowExternalOnlyOnUds]) {
+      expect(refused).toEqual(importPathOnUds);
     }
 
+    // Loopback api-token ReviseByPath remains accepted.
+    const revisePathWithApiToken = await capture(loopback, `/api/v1/handoffs/${handoffId}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      body: { path: replacementFile, as: "revise-sender", expectedRowVersion: 3 },
+    });
+    expect(revisePathWithApiToken.status).toBe(200);
+
     const captured = normalize({
-      importPathWithSession,
-      revisePathWithSession,
-      revisePathExternalOverrideWithSession,
-      reviseAllowExternalOnlyWithSession,
-      reviseNoChangeWithSession,
+      importPathOnUds,
+      revisePathOnUds,
+      revisePathExternalOverrideOnUds,
+      reviseAllowExternalOnlyOnUds,
+      reviseNoChangeOnUds,
     });
     const serialized = `${JSON.stringify({ responses: captured }, null, 2)}\n`;
     const goldenPath = fileURLToPath(new URL("./golden/daemon-revise-path-gate.json", import.meta.url));

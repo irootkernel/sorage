@@ -59,27 +59,13 @@ describe("AJ-11 daemon lifecycle", () => {
     expect(statusEnv.meta.requestId).toMatch(UUID_RE);
     expect(statusEnv.meta.requestId).not.toBe(startEnv.meta.requestId);
 
-    // Real web --json and human default outputs against the live daemon.
-    const webJson = sorage(["web", "--json"], { home, env: { SORAGE_WEB_SUPPRESS_OPEN: "1" } });
-    expect(webJson.status, webJson.stderr).toBe(0);
-    const webEnv = JSON.parse(webJson.stdout) as {
-      ok: true;
-      data: { url: string; daemonStarted: boolean; expiresAt: string; note: string };
-      meta: { requestId: string };
-    };
-    expect(webEnv.ok).toBe(true);
-    expect(webEnv.data.url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/#s=`));
-    expect(webEnv.data.daemonStarted).toBe(false);
-    expect(webEnv.meta.requestId).toMatch(UUID_RE);
-    expect(webEnv.meta.requestId).not.toBe(statusEnv.meta.requestId);
-
-    const webHuman = sorage(["web"], { home, env: { SORAGE_WEB_SUPPRESS_OPEN: "1" } });
-    expect(webHuman.status, webHuman.stderr).toBe(0);
-    expect(webHuman.stdout).toMatch(
-      new RegExp(
-        `^Web control plane: http://127\\.0\\.0\\.1:${port}/#s=[^\\n]+\\nDaemon: already running\\nExpires: [^\\n]+\\nNote: the fragment secret is single-use and expires; run sorage web again for a fresh one\\n$`,
-      ),
-    );
+    // Retired `sorage web` fails with CLI usage exit 2 (RET-002, TASK-185).
+    for (const webArgs of [["web"], ["web", "--json"]]) {
+      const retiredWeb = sorage(webArgs, { home });
+      expect(retiredWeb.status, webArgs.join(" ")).toBe(2);
+      expect(retiredWeb.stdout).toBe("");
+      expect(retiredWeb.stderr).toContain("unknown command 'web'");
+    }
 
     // A second start on the same port fails with PORT_IN_USE.
     const second = sorage(["daemon", "start", "--json"], { home });

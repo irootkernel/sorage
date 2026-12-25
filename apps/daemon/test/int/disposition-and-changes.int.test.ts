@@ -25,7 +25,6 @@ import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
 import { captureMemoBodyText } from "@sorage/adapters/src/memo-body-file";
 import { createNodeMemoPorts } from "@sorage/adapters/src/memo-command-ports";
 import { createNodeProjectPorts } from "@sorage/adapters/src/project-command-ports";
-import { createNodeWebSecretStore } from "@sorage/adapters/src/token-store";
 import { createNodeVaultCommandPorts } from "@sorage/adapters/src/vault-command-ports";
 import {
   ackMessages,
@@ -42,7 +41,6 @@ import {
   removeParticipant,
   sendHandoffs,
   setConfigurationValue,
-  SystemClock,
   USER_ACTOR,
 } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
@@ -286,23 +284,10 @@ async function startFixture(options: { logLevel?: "info" | "warn"; seedBeforeSta
   });
   activeDaemons.push(running);
 
-  // Mint one browser session token via loopback session exchange.
-  const secretStore = createNodeWebSecretStore({ stateDir: join(home, "state"), clock: new SystemClock() });
-  const issued = secretStore.issue();
-  expect(issued.ok).toBe(true);
-  if (!issued.ok) throw new Error(issued.error.message);
-  const exchanged = await sendHttp({ host: "127.0.0.1", port }, "/api/v1/session", {
-    method: "POST",
-    body: { secret: issued.value.secret },
-  });
-  expect(exchanged.status).toBe(200);
-  const sessionToken = (jsonOf(exchanged).data as { token: string }).token;
-
   return {
     home,
     port,
     apiToken,
-    sessionToken,
     installationId: init.value.installationId,
     senderDir,
     recipientDir,
@@ -422,7 +407,7 @@ describe("TASK-182 Part A: ?disposition=attachment on GET /api/v1/handoffs/{id}/
     const txt206 = await sendHttp(
       fx.loopback,
       `/api/v1/handoffs/${txtId}/artifact/content?as=recipient&disposition=attachment`,
-      { bearer: fx.sessionToken, headers: { range: "bytes=0-9" } },
+      { bearer: fx.apiToken, headers: { range: "bytes=0-9" } },
     );
     expect(txt206.status).toBe(206);
     expect(txt206.headers["content-type"]).toBe("text/plain; charset=utf-8");
@@ -457,58 +442,26 @@ describe("TASK-182 Part A: ?disposition=attachment on GET /api/v1/handoffs/{id}/
   it("sanitizes path-bearing, control-character, and Unicode filenames in Content-Disposition across 200/206/416 and honors If-Range (B1, B3)", async () => {
     const fx = await startFixture();
 
-    const uploadMultipart = (filename: string, title: string, content: string): Promise<HttpResult> => {
-      const boundary = "----sorage182r2boundary";
-      const body = Buffer.concat([
-        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="to"\r\n\r\nrecipient\r\n`),
-        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\n${title}\r\n`),
-        Buffer.from(
-          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
-        ),
-        Buffer.from(content, "utf8"),
-        Buffer.from(`\r\n--${boundary}--\r\n`),
-      ]);
-      return new Promise((resolve, reject) => {
-        const outgoing = httpRequest(
-          {
-            host: "127.0.0.1",
-            port: fx.port,
-            path: "/api/v1/handoffs/upload",
-            method: "POST",
-            headers: {
-              host: `127.0.0.1:${fx.port}`,
-              authorization: `Bearer ${fx.sessionToken}`,
-              "content-type": `multipart/form-data; boundary=${boundary}`,
-              "content-length": String(body.byteLength),
-            },
-            agent: false,
-          },
-          (response) => {
-            const chunks: Buffer[] = [];
-            response.on("data", (chunk: Buffer) => chunks.push(chunk));
-            response.on("end", () => {
-              const rawBytes = Buffer.concat(chunks);
-              resolve({
-                status: response.statusCode ?? 0,
-                headers: response.headers,
-                body: rawBytes.toString("utf8"),
-                rawBytes,
-              });
-            });
-          },
-        );
-        outgoing.on("error", reject);
-        outgoing.write(body);
-        outgoing.end();
-      });
-    };
-
-    // 1. B1: Path-bearing multipart filename `nested/dir/report.md` -> basename-only `report.md` (no path leak!).
+    // 1. B1: Historical/path-bearing originalName `nested/dir/report.md` -> basename-only `report.md` (no path leak!).
     const pathContent = "# Nested Report\nBody line for range and If-Range tests.\n";
-    const pathUpload = await uploadMultipart("nested/dir/report.md", "Nested Path Doc", pathContent);
+    const reportFile = join(fx.senderDir, "report.md");
+    writeFileSync(reportFile, pathContent, "utf8");
+    const pathUpload = await sendHttp(fx.loopback, "/api/v1/handoffs/import-path", {
+      method: "POST",
+      bearer: fx.apiToken,
+      body: { as: "sender", to: "recipient", title: "Nested Path Doc", path: reportFile },
+    });
     expect(pathUpload.status, pathUpload.body).toBe(201);
     const pathHandoffId =
       (jsonOf(pathUpload).data as { handoffs: Array<{ handoffId: string }> }).handoffs[0]?.handoffId ?? "";
+    const dbPath = openNodeDaemonDatabase(join(fx.home, "state"));
+    try {
+      dbPath
+        .prepare("UPDATE artifacts SET original_name = ? WHERE handoff_id = ?")
+        .run("nested/dir/report.md", pathHandoffId);
+    } finally {
+      dbPath.close();
+    }
 
     // Unsatisfiable Range on path-bearing filename -> 416 with basename-only filename and NO settlement.
     const path416 = await sendHttp(
@@ -646,9 +599,21 @@ describe("TASK-182 Part A: ?disposition=attachment on GET /api/v1/handoffs/{id}/
     expect(binUniRes.rawBytes).toEqual(unicodeBinBytes);
 
     // 4. B1: Control-character filename (tab / vertical tab) -> sanitized to printable ASCII, never throws ERR_INVALID_CHAR.
-    const ctrlUpload = await uploadMultipart("ctrl\tname.md", "Control Filename", "# Ctrl\n");
+    const ctrlFile = join(fx.senderDir, "ctrl-name.md");
+    writeFileSync(ctrlFile, "# Ctrl\n", "utf8");
+    const ctrlUpload = await sendHttp(fx.loopback, "/api/v1/handoffs/import-path", {
+      method: "POST",
+      bearer: fx.apiToken,
+      body: { as: "sender", to: "recipient", title: "Control Filename", path: ctrlFile },
+    });
     expect(ctrlUpload.status, ctrlUpload.body).toBe(201);
     const ctrlId = (jsonOf(ctrlUpload).data as { handoffs: Array<{ handoffId: string }> }).handoffs[0]?.handoffId ?? "";
+    const dbCtrl = openNodeDaemonDatabase(join(fx.home, "state"));
+    try {
+      dbCtrl.prepare("UPDATE artifacts SET original_name = ? WHERE handoff_id = ?").run("ctrl\tname.md", ctrlId);
+    } finally {
+      dbCtrl.close();
+    }
     const ctrlRes = await sendHttp(
       fx.uds,
       `/api/v1/handoffs/${ctrlId}/artifact/content?as=recipient&disposition=attachment`,
@@ -793,14 +758,12 @@ describe("TASK-182 Part B: Zero-write GET /api/v1/changes (SVC-013, RDR-001, RDR
       return { data: parsed.data, requestId: parsed.meta.requestId, rawBody: res.body };
     };
 
-    // 1. Repeated unchanged reads across UDS client, loopback api-token, and loopback session return identical data
+    // 1. Repeated unchanged reads across UDS client and loopback api-token return identical data
     //    independently of fresh meta.requestId.
     const r1 = await readChanges(fx.uds);
     const r2 = await readChanges(fx.loopback, fx.apiToken);
-    const r3 = await readChanges(fx.loopback, fx.sessionToken);
     expect(r2.data).toEqual(r1.data);
-    expect(r3.data).toEqual(r1.data);
-    expect(new Set([r1.requestId, r2.requestId, r3.requestId]).size).toBe(3);
+    expect(r1.requestId).not.toBe(r2.requestId);
 
     const expectDomainChanged = async (
       prev: ChangesData,

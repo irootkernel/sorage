@@ -1,17 +1,12 @@
-import { basename, dirname, join } from "node:path";
-import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
+import { basename, dirname } from "node:path";
 import {
   acceptHandoff,
-  type AppError,
   appError,
   approveDeletion,
   archiveHandoff,
   declineHandoff,
-  err,
-  ok,
   pinHandoff,
   readRecipientComment,
-  type Result,
   setRecipientComment,
   startProcessing,
   completeProcessing,
@@ -41,13 +36,11 @@ import {
 import { type RouteContext, numericExpectations } from "./context";
 import { catalogRouteFlags, classifyContentType, classifyReviseJsonBody, type HttpMethod } from "../operation-catalog";
 import type { RouteEntryInternal } from "../route-kit";
-import { consumeMultipartUpload } from "../upload";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 export function createHandoffMutationRoutes(context: RouteContext): RouteEntryInternal[] {
   const {
     userHome,
-    homeOf,
     withPorts,
     createNodeSendPorts,
     withHandoffRead,
@@ -61,72 +54,6 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
   const routes: RouteEntryInternal[] = [];
   const add = (entry: Omit<RouteEntryInternal, "method"> & { method: HttpMethod }) =>
     routes.push({ ...catalogRouteFlags(entry.method, entry.pattern), ...entry });
-
-  // ---- Browser streaming upload (API-003, NFR-005; local_only per Item 14 Option A) --
-  add({
-    method: "POST",
-    pattern: "/api/v1/handoffs/upload",
-    handler: async (request, response, context) => {
-      const configPorts = createNodeConfigCommandPorts();
-      const current = configPorts.store.read();
-      if (!current.ok || current.value === null) {
-        return void respondError(response, context, appError("NOT_INITIALIZED", "Sorage has not been initialized."));
-      }
-      const maxBytes = current.value.config.artifact.maxBytes;
-      const upload = await consumeMultipartUpload(request, { maxBytes, spoolDir: join(homeOf(), "state", "uploads") });
-      if (!upload.ok) return void respondError(response, context, upload.error);
-      try {
-        const file = upload.value.file;
-        const bodyPart = upload.value.body;
-        if (file !== null && bodyPart !== null) {
-          return void respondError(
-            response,
-            context,
-            appError("CONFIG_INVALID", "the upload carries both a file part and a body field"),
-          );
-        }
-        if (file === null && bodyPart === null) {
-          return void respondError(
-            response,
-            context,
-            appError("CONFIG_INVALID", "the upload must carry a file part or a body field"),
-          );
-        }
-        const contextRefsResult = parseMultipartContextRefs(upload.value.fields.context_refs);
-        if (!contextRefsResult.ok) {
-          return void respondError(response, context, contextRefsResult.error);
-        }
-        const to = upload.value.fields.to ?? [];
-        const title = (upload.value.fields.title ?? (file !== null ? [file.filename] : []))[0] ?? file?.filename ?? "";
-        const result = withPorts(createNodeSendPorts(), (ports) =>
-          sendHandoffs(ports, {
-            to,
-            title,
-            ...(file !== null
-              ? {
-                  file: file.path,
-                  // The spool path is an opaque UUID, so the browser's filename is the
-                  // original name the Artifact must record (VLT-007), and the source is
-                  // an authenticated upload rather than a workspace path import (API-003).
-                  originalName: file.filename,
-                  fileSourceKind: "authenticated-spool" as const,
-                }
-              : { bodyFile: bodyPart?.path }),
-            ...(contextRefsResult.value !== undefined ? { contextRefs: contextRefsResult.value } : {}),
-            allowExternalSource: true, // the browser upload is already the authenticated source
-            allowUnregistered: false,
-            ...(context.idempotencyKey !== undefined ? { idempotencyKey: context.idempotencyKey } : {}),
-            path: "",
-            userHome,
-            asUser: true,
-          }),
-        );
-        return void respond(response, context, result, 201);
-      } finally {
-        upload.value.cleanup();
-      }
-    },
-  });
 
   // ---- Handoff creation from a path (CLI token only, API-004, local_only) --
   add({
@@ -301,102 +228,20 @@ export function createHandoffMutationRoutes(context: RouteContext): RouteEntryIn
     method: "POST",
     pattern: "/api/v1/handoffs/{id}/revise",
     handler: async (request, response, context) => {
-      // Section 18.5 & §43.3 (SVC-006): revise accepts three mutually exclusive
-      // declared shapes: ReviseUpload (multipart/form-data with file part),
-      // ReviseByPath (application/json with path, CLI token only), and
-      // ReviseNoChange (application/json with noChange: true and reason).
-      const contentType = classifyContentType(rawHeaderValues(request, "content-type"));
-      if (contentType.kind === "unsupported") {
+      // Section 18.5 & §45.2 (SVC-006, RET-002): revise accepts two mutually
+      // exclusive JSON shapes: ReviseByPath (application/json with path, CLI
+      // token only) and ReviseNoChange (application/json with noChange: true and
+      // reason). Multipart and any non-JSON Content-Type fail 422 CONFIG_INVALID.
+      const rawContentTypes = rawHeaderValues(request, "content-type");
+      const contentType = classifyContentType(rawContentTypes);
+      if (contentType.kind !== "json" && contentType.kind !== "absent") {
         return void respondError(
           response,
           context,
-          appError(
-            "CONFIG_INVALID",
-            "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json or multipart/form-data",
-            { contentType: contentType.raw },
-          ),
+          appError("CONFIG_INVALID", "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json", {
+            contentType: contentType.kind === "unsupported" ? contentType.raw : rawContentTypes.join(", "),
+          }),
         );
-      }
-      if (contentType.kind === "multipart") {
-        if (context.auth?.kind === "client") {
-          return void respondError(response, context, localOnlyClientError());
-        }
-        const configPorts = createNodeConfigCommandPorts();
-        const current = configPorts.store.read();
-        if (!current.ok || current.value === null) {
-          return void respondError(response, context, appError("NOT_INITIALIZED", "Sorage has not been initialized."));
-        }
-        const upload = await consumeMultipartUpload(request, {
-          maxBytes: current.value.config.artifact.maxBytes,
-          spoolDir: join(homeOf(), "state", "uploads"),
-        });
-        if (!upload.ok) return void respondError(response, context, upload.error);
-        try {
-          const fields = upload.value.fields;
-          const forbidden = ["path", "allowExternalSource", "noChange", "reason"].filter(
-            (name) => (fields[name]?.length ?? 0) > 0,
-          );
-          if (forbidden.length > 0) {
-            return void respondError(
-              response,
-              context,
-              appError(
-                "CONFIG_INVALID",
-                "the ReviseUpload multipart request must not mix ReviseByPath or ReviseNoChange fields",
-                { forbiddenFields: forbidden },
-              ),
-            );
-          }
-          const file = upload.value.file;
-          if (upload.value.body !== null || file === null) {
-            return void respondError(
-              response,
-              context,
-              appError("CONFIG_INVALID", "the revise upload carried no file part"),
-            );
-          }
-          if (file.field !== "file") {
-            return void respondError(
-              response,
-              context,
-              appError("CONFIG_INVALID", "the ReviseUpload multipart request requires a file part named 'file'", {
-                field: file.field,
-              }),
-            );
-          }
-          const query = new URL(request.url ?? "/", "http://127.0.0.1").searchParams;
-          const asField = fields.as?.[0];
-          const asUserField = fields.asUser?.[0] === "true";
-          const actor = actorInputOf(
-            query,
-            {
-              ...(typeof asField === "string" ? { as: asField } : {}),
-              ...(asUserField ? { asUser: true } : {}),
-            },
-            context.clientContext,
-          );
-          if (!actor.ok) {
-            return void respondError(response, context, actor.error);
-          }
-          const rowVersionField = fields.expectedRowVersion?.[0];
-          const result = withPorts(createNodeRevisionPorts(), (ports) =>
-            reviseHandoff(ports, {
-              ...actor.value,
-              handoffId: (context.params?.id ?? "") as string,
-              file: file.path,
-              // The spool path is an opaque UUID, so the browser's filename is the
-              // original name the replacement Artifact must record (VLT-007).
-              originalName: file.filename,
-              fileSourceKind: "authenticated-spool",
-              allowExternalSource: true, // the browser upload is already the authenticated source
-              ...(context.idempotencyKey !== undefined ? { idempotencyKey: context.idempotencyKey } : {}),
-              ...(rowVersionField !== undefined ? { expectedRowVersion: Number(rowVersionField) } : {}),
-            }),
-          );
-          return void respond(response, context, result);
-        } finally {
-          upload.value.cleanup();
-        }
       }
       const body = context.parsedJsonBody ?? (await readJsonBody(request));
       const isApiToken = context.auth?.kind === "api-token";
@@ -631,24 +476,4 @@ function readIdempotencyKey(body: Record<string, unknown>, headerKey: string | u
     throw appError("CONFIG_INVALID", "Idempotency-Key header and body must match");
   }
   return headerKey ?? bodyKey;
-}
-
-/**
- * Parses the optional multipart `context_refs` text form field on
- * `POST /api/v1/handoffs/upload` (CTX-002, CTX-009, §44.7): duplicate parts,
- * malformed JSON, non-arrays, or invalid/oversized/>16 elements fail closed
- * with `422 HANDOFF_INVALID_INPUT`.
- */
-function parseMultipartContextRefs(values: readonly string[] | undefined): Result<string[] | undefined, AppError> {
-  if (values === undefined) return ok(undefined);
-  if (values.length > 1) {
-    return err(appError("HANDOFF_INVALID_INPUT", "context_refs multipart field must appear at most once"));
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(values[0] ?? "") as unknown;
-  } catch {
-    return err(appError("HANDOFF_INVALID_INPUT", "context_refs multipart field must be a JSON-encoded string array"));
-  }
-  return validateExplicitContextRefs(parsed, "HANDOFF_INVALID_INPUT");
 }

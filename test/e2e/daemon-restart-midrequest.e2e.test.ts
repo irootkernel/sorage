@@ -1,15 +1,17 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { type AddressInfo, createServer as createNetServer } from "node:net";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeTempDir, registerCleanup, runCleanups, sorage, writeDocument } from "./helpers";
 
 /**
- * The daemon-restart row of the section 4 failure matrix (TASK-061): the daemon
- * is killed while a multipart upload is still streaming, the client sees a
- * transport failure, the next start drains and leaves no half-created Handoff,
- * and a retry with the same `Idempotency-Key` produces exactly one Handoff
- * (RUN-002, SEC-008, SEC-009).
+ * The daemon-restart row of the section 4 failure matrix (TASK-061, updated in
+ * TASK-185 / RET-002 after Web Handoff upload retirement): the daemon is killed
+ * while a multipart Memo upload is still streaming, the client sees a transport
+ * failure, the next start drains and leaves no half-created Memo, and a retry
+ * with the same `Idempotency-Key` produces exactly one Memo (RUN-002, SEC-008,
+ * SEC-009, API-003).
  */
 const home = makeTempDir("sorage-restart-midrequest-");
 const boundary = "sorage-restart-boundary-9c31aa";
@@ -26,14 +28,14 @@ function freePort(): Promise<number> {
   });
 }
 
-function multipartBody(): Buffer {
+function multipartMemoBody(projectId: string): Buffer {
   const filler = Buffer.alloc(bodySize, 0x62);
+  const meta = JSON.stringify({ projectId, title: "Interrupted Memo" });
   return Buffer.concat([
-    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\nInterrupted\r\n`),
-    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="to"\r\n\r\nalpha\r\n`),
     Buffer.from(
-      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="big.md"\r\nContent-Type: text/markdown\r\n\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="meta"\r\nContent-Type: application/json\r\n\r\n${meta}\r\n`,
     ),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="body"\r\nContent-Type: text/plain\r\n\r\n`),
     filler,
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ]);
@@ -45,19 +47,56 @@ interface UploadOutcome {
   body: string;
 }
 
-/** Starts an upload and streams it slowly; `killMidStream` runs during the pause. */
-function slowUpload(
+/** Lists active spool files under `<home>/state/memo-input`. */
+function memoSpools(homeDir: string): string[] {
+  const dir = join(homeDir, "state", "memo-input");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((entry) => entry.endsWith(".spool"))
+    .sort();
+}
+
+/** Polls until at least one partial spool file owned by `ownerPid` exists on disk. */
+async function waitForSpoolFile(homeDir: string, ownerPid: number, timeoutMs = 5_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  const suffix = `.${String(ownerPid)}.spool`;
+  while (Date.now() < deadline) {
+    const found = memoSpools(homeDir).find((entry) => entry.endsWith(suffix));
+    if (found !== undefined) return found;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`expected a partial memo-input/*${suffix} file on disk before SIGKILL`);
+}
+
+/** Polls until a killed daemon PID is no longer alive so startup maintenance sees it as dead. */
+async function waitForPidExit(pid: number, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** Starts a Memo multipart upload, waits until a partial spool exists on disk, then invokes `killMidStream`. */
+function slowMemoUpload(
   port: number,
   token: string,
+  projectId: string,
   idempotencyKey: string,
-  killMidStream: () => void,
+  onSpoolReady: () => Promise<void>,
 ): Promise<UploadOutcome> {
-  const body = multipartBody();
+  const body = multipartMemoBody(projectId);
+  // Exceed the 65,536-byte inline capture cap so the daemon spills into state/memo-input/*.spool.
+  const initialChunkBytes = 80 * 1024;
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest({
       host: "127.0.0.1",
       port,
-      path: "/api/v1/handoffs/upload",
+      path: "/api/v1/memos",
       method: "POST",
       headers: {
         host: `127.0.0.1:${port}`,
@@ -79,28 +118,37 @@ function slowUpload(
       );
     });
     outgoing.on("error", () => resolve({ settled: "transport-failure", status: 0, body: "" }));
-    // Write the head, pause so the daemon is mid-spool, then kill and finish.
-    outgoing.write(body.subarray(0, 32 * 1024), () => {
-      setTimeout(() => {
-        killMidStream();
-        outgoing.end(body.subarray(32 * 1024));
-      }, 250);
+    outgoing.write(body.subarray(0, initialChunkBytes), () => {
+      onSpoolReady().then(
+        () => {
+          outgoing.end(body.subarray(initialChunkBytes));
+        },
+        (error) => {
+          outgoing.destroy();
+          reject(error);
+        },
+      );
     });
     const guard = setTimeout(() => reject(new Error("the interrupted upload never settled")), 10_000);
     void guard.unref?.();
   });
 }
 
-/** A complete upload used for the retry after the restart. */
-function fullUpload(port: number, token: string, idempotencyKey: string): Promise<UploadOutcome> {
-  const body = multipartBody();
+/** A complete Memo multipart upload used for the retry after the restart. */
+function fullMemoUpload(
+  port: number,
+  token: string,
+  projectId: string,
+  idempotencyKey: string,
+): Promise<UploadOutcome> {
+  const body = multipartMemoBody(projectId);
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(
       {
         host: "127.0.0.1",
         port,
         agent: false,
-        path: "/api/v1/handoffs/upload",
+        path: "/api/v1/memos",
         method: "POST",
         headers: {
           host: `127.0.0.1:${port}`,
@@ -134,55 +182,68 @@ afterAll(() => {
 });
 
 describe("a daemon killed mid-request", () => {
-  it("drains cleanly and an idempotent retry creates exactly one Handoff", async () => {
+  it("drains cleanly and an idempotent retry creates exactly one Memo", async () => {
     const port = await freePort();
     const work = makeTempDir("sorage-restart-workdir-");
     expect(sorage(["init", "--non-interactive", "--port", String(port)], { home }).status).toBe(0);
-    expect(sorage(["project", "add", "--name", "Alpha", "--dir", work], { home }).status).toBe(0);
+    const added = sorage(["project", "add", "--name", "Alpha", "--dir", work, "--json"], { home });
+    expect(added.status, added.stderr).toBe(0);
+    const projectId = (JSON.parse(added.stdout).data as { project: { id: string } }).project.id;
     expect(sorage(["daemon", "start", "--json"], { home }).status).toBe(0);
     const token = readFileSync(`${home}/state/api-token`, "utf8").trim();
     registerCleanup(() => {
       sorage(["daemon", "stop"], { home });
     });
 
-    const key = "restart-midrequest-key-1";
+    const key = "11111111-1111-4111-8111-111111111111";
     const record = JSON.parse(readFileSync(`${home}/run/daemon.json`, "utf8")) as { pid: number };
-    const interrupted = await slowUpload(port, token, key, () => {
+    let observedSpool = "";
+    const interrupted = await slowMemoUpload(port, token, projectId, key, async () => {
+      observedSpool = await waitForSpoolFile(home, record.pid);
       try {
         process.kill(record.pid, "SIGKILL");
       } catch {
         // The daemon already died on its own; the transport failure this case
         // asserts is then already on its way, and the kill must not throw
-        // uncaught inside the timer callback.
+        // uncaught inside the callback.
       }
     });
     expect(interrupted.settled).toBe("transport-failure");
+    expect(observedSpool).toMatch(new RegExp(`\\.${String(record.pid)}\\.spool$`));
+    await waitForPidExit(record.pid);
+    const orphanSpoolPath = join(home, "state", "memo-input", observedSpool);
+    expect(existsSync(orphanSpoolPath)).toBe(true);
 
-    // The kill left no half-created Handoff behind.
-    const inbox = sorage(["inbox", "--json", "--as", "alpha"], { home });
-    expect(inbox.status).toBe(0);
-    expect(JSON.parse(inbox.stdout).data.handoffs).toHaveLength(0);
+    // The kill left no half-created Memo behind.
+    const listed = sorage(["memo", "list", "--project", "alpha", "--json"], { home });
+    expect(listed.status).toBe(0);
+    expect(JSON.parse(listed.stdout).data.items).toHaveLength(0);
 
-    // The next start drains and recovers the stale record.
+    // Backdate the orphan spool past the 24h gc.graceHours window so startup maintenance reaps it.
+    const expiredAt = new Date(Date.now() - 25 * 3_600_000);
+    utimesSync(orphanSpoolPath, expiredAt, expiredAt);
+
+    // The next start drains, reaps the orphan spool, and recovers the stale record.
     expect(sorage(["daemon", "start", "--json"], { home }).status).toBe(0);
+    expect(memoSpools(home)).toEqual([]);
 
-    const retried = await fullUpload(port, token, key);
+    const retried = await fullMemoUpload(port, token, projectId, key);
     expect(retried.settled).toBe("response");
-    expect(retried.status).toBe(201);
+    expect(retried.status).toBe(200);
     const created = JSON.parse(retried.body) as {
-      data: { handoffs: Array<{ handoffId: string }> };
+      data: { memo: { id: string }; replayed: boolean };
       meta: { requestId: string };
     };
-    expect(created.data.handoffs).toHaveLength(1);
+    expect(created.data.replayed).toBe(false);
 
     expect(sorage(["daemon", "stop", "--json"], { home }).status).toBe(0);
     expect(sorage(["daemon", "start", "--json"], { home }).status).toBe(0);
-    const replay = await fullUpload(port, token, key);
-    expect(replay.status).toBe(201);
+    const replay = await fullMemoUpload(port, token, projectId, key);
+    expect(replay.status).toBe(200);
     const replayed = JSON.parse(replay.body);
     expect(replayed.data.replayed).toBe(true);
     expect(replayed.meta.requestId).not.toBe(created.meta.requestId);
-    expect(replayed.data.handoffs[0]?.handoffId).toBe(created.data.handoffs[0]?.handoffId);
+    expect(replayed.data.memo.id).toBe(created.data.memo.id);
 
     const doctor = sorage(["doctor", "--json"], { home });
     expect(doctor.status).toBe(0);
@@ -194,7 +255,7 @@ describe("a daemon killed mid-request", () => {
 });
 
 describe("CLI receipts survive across daemon lifetimes", () => {
-  it("reuses the same receipt in both directions for all six HTTP operations", async () => {
+  it("reuses the same receipt in both directions for all five shared HTTP operations", async () => {
     const testHome = makeTempDir("sorage-cross-receipt-");
     const port = await freePort();
     const alpha = makeTempDir("sorage-cross-alpha-");
@@ -227,20 +288,6 @@ describe("CLI receipts survive across daemon lifetimes", () => {
       ]);
     const create = send("CLI Create", "create", ["alpha"]);
     const fanout = send("CLI Fanout", "fanout", ["alpha", "beta"]);
-    const uploadFile = writeDocument(testHome, "upload.md", "uploaded document");
-    const upload = command([
-      "send",
-      "--as-user",
-      "--title",
-      "CLI Upload",
-      "--file",
-      uploadFile,
-      "--to",
-      "alpha",
-      "--allow-external-source",
-      "--idempotency-key",
-      "upload",
-    ]);
     const reviseId = create.handoffs[0].handoffId as string;
     const reviseFile = writeDocument(testHome, "revise.md", "revised document");
     const revised = command([
@@ -282,26 +329,12 @@ describe("CLI receipts survive across daemon lifetimes", () => {
       body: JSON.stringify(data),
       contentType: "application/json",
     });
-    const uploadForm = (title = "CLI Upload") => {
-      const form = new FormData();
-      form.set("title", title);
-      form.append("to", "alpha");
-      form.set("file", new Blob(["uploaded document"], { type: "text/markdown" }), "upload.md");
-      return form;
-    };
-    const reviseForm = (version = "1", text = "revised document") => {
-      const form = new FormData();
-      form.set("asUser", "true");
-      form.set("expectedRowVersion", version);
-      form.set("file", new Blob([text], { type: "text/markdown" }), "revise.md");
-      return form;
-    };
     const importPath = "/api/v1/handoffs/import-path";
     const execute = async (scenario: {
       path: string;
       key: string;
       status: number;
-      body?: string | FormData;
+      body?: string;
       contentType?: string;
     }) => {
       const response = await fetch(`http://127.0.0.1:${port}${scenario.path}`, {
@@ -332,18 +365,12 @@ describe("CLI receipts survive across daemon lifetimes", () => {
           data: { handoffs: fanout.handoffs },
         },
         {
-          path: "/api/v1/handoffs/upload",
-          key: "upload",
-          method: "POST",
-          body: uploadForm(),
-          status: 201,
-          data: { handoffs: upload.handoffs },
-        },
-        {
-          path: `/api/v1/handoffs/${reviseId}/revise`,
-          key: "revise",
-          method: "POST",
-          body: reviseForm(),
+          ...fresh(`/api/v1/handoffs/${reviseId}/revise`, "revise", {
+            asUser: true,
+            path: reviseFile,
+            allowExternalSource: true,
+            expectedRowVersion: 1,
+          }),
           status: 200,
           data: { handoffId: reviseId, revision: revised.revision, rowVersion: revised.rowVersion },
         },
@@ -373,7 +400,7 @@ describe("CLI receipts survive across daemon lifetimes", () => {
     command(["daemon", "stop"]);
     command(["daemon", "start"]);
     const secondRequestIds = await replay();
-    expect(new Set([...firstRequestIds, ...secondRequestIds]).size).toBe(12);
+    expect(new Set([...firstRequestIds, ...secondRequestIds]).size).toBe(10);
 
     const replacement = "HTTP revision bytes";
     const replacementFile = writeDocument(testHome, "replacement.md", replacement);
@@ -394,29 +421,12 @@ describe("CLI receipts survive across daemon lifetimes", () => {
         run: () => send("HTTP Fanout", "http-fanout", ["alpha", "beta"]),
       },
       {
-        path: "/api/v1/handoffs/upload",
-        key: "http-upload",
-        body: uploadForm("HTTP Upload"),
-        status: 201,
-        run: () =>
-          command([
-            "send",
-            "--as-user",
-            "--title",
-            "HTTP Upload",
-            "--file",
-            uploadFile,
-            "--to",
-            "alpha",
-            "--allow-external-source",
-            "--idempotency-key",
-            "http-upload",
-          ]),
-      },
-      {
-        path: `/api/v1/handoffs/${reviseId}/revise`,
-        key: "http-revise",
-        body: reviseForm("2", replacement),
+        ...fresh(`/api/v1/handoffs/${reviseId}/revise`, "http-revise", {
+          asUser: true,
+          path: replacementFile,
+          allowExternalSource: true,
+          expectedRowVersion: 2,
+        }),
         status: 200,
         run: () =>
           command([

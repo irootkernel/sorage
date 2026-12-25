@@ -115,11 +115,6 @@ describe("the WEB-003 date bounds across surfaces", () => {
           ensure: () => ({ ok: true, value: { created: false } }),
           rotate: () => ({ ok: true, value: { rotated: true } }),
         },
-        webSecret: {
-          issue: () => ({ ok: true, value: { secret: "s", expiresAt: "2999-01-01T00:00:00.000Z" } }),
-          consume: () => true,
-        },
-        entropy: { next: () => "e".repeat(64) },
       }),
       domainRoutes: createDomainRoutes({}),
     });
@@ -137,12 +132,6 @@ describe("the WEB-003 date bounds across surfaces", () => {
       bearer: apiToken,
     });
     expect((JSON.parse(empty.body).data.handoffs as unknown[]).length).toBe(0);
-
-    // The Web list view builds its URL from the same bound, so the
-    // URL-addressable state a reload reproduces is the bounded listing.
-    const script = await call("/assets/app.js", {});
-    expect(script.body).toContain("updatedSince");
-    expect(script.body).toContain('next.set("updatedSince"');
 
     expect(httpIds.length).toBe(2);
   });

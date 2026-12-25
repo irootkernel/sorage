@@ -137,8 +137,7 @@ describe("per-server in-flight keys", () => {
       port: testPort,
       endpoints: { installationId, version },
       auth: {
-        exchange: () => ({ ok: true, context: { kind: "session" }, token: "unused" }),
-        authenticate: (token) => ({ ok: true, context: { kind: token === "cli" ? "api-token" : "session" } }),
+        authenticate: (token) => ({ ok: true, context: { kind: token === "cli" ? "api-token" : "client" } }),
       },
       domainRoutes: [
         {
@@ -206,7 +205,6 @@ describe("per-server in-flight keys", () => {
       port: testPort,
       endpoints: { installationId, version },
       auth: {
-        exchange: () => ({ ok: true, context: { kind: "session" }, token: "unused" }),
         authenticate: () => ({ ok: true, context: { kind: "api-token" } }),
       },
       domainRoutes: [

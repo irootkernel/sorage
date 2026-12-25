@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-ports";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import { createNodeApiTokenStore, createNodeWebSecretStore } from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { initializeInstallation, setConfigurationValue } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RunningDaemon, serveDaemon } from "../../src/runtime";
@@ -188,7 +188,6 @@ async function startFixture(options: { logLevel?: "debug" | "info" | "warn" | "e
   home: string;
   port: number;
   apiToken: string;
-  sessionToken: string;
   running: RunningDaemon;
   senderDir: string;
   recipientDir: string;
@@ -217,16 +216,6 @@ async function startFixture(options: { logLevel?: "debug" | "info" | "warn" | "e
     armSignals: () => {},
   });
   activeDaemons.push(running);
-
-  const webSecrets = createNodeWebSecretStore({ stateDir: join(home, "state"), clock: { now: () => new Date() } });
-  const issued = webSecrets.issue();
-  if (!issued.ok) throw new Error(issued.error.message);
-  const exchanged = await sendHttp({ host: "127.0.0.1", port }, "/api/v1/session", {
-    method: "POST",
-    body: { secret: issued.value.secret },
-  });
-  expect(exchanged.status).toBe(200);
-  const sessionToken = (jsonOf(exchanged).data as { token: string }).token;
 
   const loopback = { host: "127.0.0.1", port };
   const senderDir = join(home, "sender");
@@ -264,7 +253,7 @@ async function startFixture(options: { logLevel?: "debug" | "info" | "warn" | "e
   const handoffId = (jsonOf(sent).data as { handoffs: Array<{ handoffId: string }> }).handoffs[0]?.handoffId ?? "";
   expect(handoffId).not.toBe("");
 
-  return { home, port, apiToken, sessionToken, running, senderDir, recipientDir, handoffId };
+  return { home, port, apiToken, running, senderDir, recipientDir, handoffId };
 }
 
 describe("Zero-write log suppression with I2 header validation (SVC-009, SVC-010)", () => {
@@ -346,7 +335,7 @@ describe("Zero-write log suppression with I2 header validation (SVC-009, SVC-010
 
 describe("Advisory I2 header intake, structured logging, and non-leakage (SVC-009, SEC-010)", () => {
   it("logs all 11 validated I2 headers under clientContext beside requestId, omits clientContext for local callers, and leaks nothing to responses, events, or tokens", async () => {
-    const { home, port, apiToken, sessionToken, running, handoffId } = await startFixture({ logLevel: "info" });
+    const { home, port, apiToken, running, handoffId } = await startFixture({ logLevel: "info" });
     const uds = { socketPath: running.socketPath };
     const loopback = { host: "127.0.0.1", port };
 
@@ -372,13 +361,13 @@ describe("Advisory I2 header intake, structured logging, and non-leakage (SVC-00
     expect(pinRes.status).toBe(200);
     const pinRequestId = (jsonOf(pinRes).meta as { requestId: string }).requestId;
 
-    // 4. SEC-010: even if a caller echoes the API token or session token inside a syntactically
+    // 4. SEC-010: even if a caller echoes the API token inside a syntactically
     //    valid Aquarium-Request-Id or Aquarium-Principal-Ref, the log file must scrub all token material.
     const tokenEchoRes = await sendHttp(loopback, "/api/v1/projects", {
       bearer: apiToken,
       headers: {
         "Aquarium-Request-Id": apiToken.slice(0, 32),
-        "Aquarium-Principal-Ref": `local:${sessionToken}`,
+        "Aquarium-Principal-Ref": `local:${apiToken}`,
       },
     });
     expect(tokenEchoRes.status).toBe(200);
@@ -387,8 +376,6 @@ describe("Advisory I2 header intake, structured logging, and non-leakage (SVC-00
     const rawLog = readFileSync(join(home, "logs", "sorage.log"), "utf8");
     expect(rawLog).not.toContain(apiToken);
     expect(rawLog).not.toContain(apiToken.slice(0, 12));
-    expect(rawLog).not.toContain(sessionToken);
-    expect(rawLog).not.toContain(sessionToken.slice(0, 12));
 
     const lines = readLogLines(home);
     const udsEntry = lines.find((line) => line.requestId === udsRequestId && line.event === "daemon.http_request");
@@ -460,50 +447,35 @@ describe("Advisory I2 header intake, structured logging, and non-leakage (SVC-00
     expect(statSync(join(home, "logs", "sorage.log")).size).toBe(sizeBefore);
   });
 
-  it("synchronizes SEC-010 scrubbing with live sessions and out-of-band token rotation without failed-exchange poisoning (B4)", async () => {
-    const { home, port, sessionToken: firstSession, running } = await startFixture({ logLevel: "info" });
+  it("synchronizes SEC-010 scrubbing with out-of-band and HTTP token rotation without failed-auth poisoning (B4)", async () => {
+    const { home, port, apiToken: firstApiToken, running } = await startFixture({ logLevel: "info" });
     const uds = { socketPath: running.socketPath };
     const loopback = { host: "127.0.0.1", port };
     const stateDir = join(home, "state");
-    const webSecrets = createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } });
 
-    // (a) 70 failed unauthenticated POST /api/v1/session exchanges (including an unrelated
-    //     legitimate I2 value `gul-cockpit`) must neither evict live session scrubbing
-    //     nor poison unrelated log fields.
-    const poisonProbe = await sendHttp(loopback, "/api/v1/session", {
-      method: "POST",
-      body: { secret: "gul-cockpit" },
+    // (a) Failed unauthenticated / wrong-bearer probes (including an unrelated legitimate I2
+    //     value `gul-cockpit`) must neither evict live token scrubbing nor poison unrelated log fields.
+    const poisonProbe = await sendHttp(loopback, "/api/v1/projects", {
+      bearer: "gul-cockpit",
     });
     expect(poisonProbe.status).toBe(401);
-    for (let i = 0; i < 69; i += 1) {
-      const failed = await sendHttp(loopback, "/api/v1/session", {
-        method: "POST",
-        body: { secret: `failed-secret-attempt-${String(i).padStart(4, "0")}` },
+    for (let i = 0; i < 10; i += 1) {
+      const failed = await sendHttp(loopback, "/api/v1/projects", {
+        bearer: `failed-token-attempt-${String(i).padStart(4, "0")}`,
       });
       expect(failed.status).toBe(401);
     }
 
-    // (b) 36 additional valid live session exchanges must NEVER evict the 1st live session token.
-    for (let i = 0; i < 36; i += 1) {
-      const issued = webSecrets.issue();
-      if (!issued.ok) throw new Error(issued.error.message);
-      const exchanged = await sendHttp(loopback, "/api/v1/session", {
-        method: "POST",
-        body: { secret: issued.value.secret },
-      });
-      expect(exchanged.status).toBe(200);
-    }
-
-    const sessionEcho = await sendHttp(uds, "/api/v1/projects", {
+    const tokenEcho = await sendHttp(uds, "/api/v1/projects", {
       headers: {
         "Aquarium-Actor-Via": "gul-cockpit",
-        "Aquarium-Principal-Ref": `local:${firstSession}`,
+        "Aquarium-Principal-Ref": `local:${firstApiToken}`,
       },
     });
-    expect(sessionEcho.status).toBe(200);
-    const sessionEchoId = (jsonOf(sessionEcho).meta as { requestId: string }).requestId;
+    expect(tokenEcho.status).toBe(200);
+    const tokenEchoId = (jsonOf(tokenEcho).meta as { requestId: string }).requestId;
 
-    // (c) Out-of-band CLI token rotation must immediately scrub the new API token on the next log line.
+    // (b) Out-of-band CLI token rotation must immediately scrub the new API token on the next log line.
     const tokenStore = createNodeApiTokenStore({ stateDir });
     const rotated = tokenStore.rotate();
     expect(rotated.ok).toBe(true);
@@ -520,14 +492,14 @@ describe("Advisory I2 header intake, structured logging, and non-leakage (SVC-00
     const rotatedEchoId = (jsonOf(rotatedEcho).meta as { requestId: string }).requestId;
 
     const rawLog = readFileSync(join(home, "logs", "sorage.log"), "utf8");
-    expect(rawLog).not.toContain(firstSession);
-    expect(rawLog).not.toContain(firstSession.slice(0, 12));
+    expect(rawLog).not.toContain(firstApiToken);
+    expect(rawLog).not.toContain(firstApiToken.slice(0, 12));
     expect(rawLog).not.toContain(newToken);
     expect(rawLog).not.toContain(newToken.slice(0, 12));
 
     const lines = readLogLines(home);
-    const sessionLine = lines.find((line) => line.requestId === sessionEchoId);
-    expect(sessionLine?.clientContext).toMatchObject({
+    const tokenLine = lines.find((line) => line.requestId === tokenEchoId);
+    expect(tokenLine?.clientContext).toMatchObject({
       actorVia: "gul-cockpit",
       principalRef: "local:[redacted]",
     });
@@ -536,32 +508,23 @@ describe("Advisory I2 header intake, structured logging, and non-leakage (SVC-00
       requestId: "[redacted]",
     });
 
-    // (d) R3-1: POST /api/v1/token/rotate invalidates live sessions before finally logs
-    //     `daemon.http_request`; an invalidated session token placed in Aquarium-Principal-Ref
+    // (c) R3-1: POST /api/v1/token/rotate invalidates the previous API token before finally logs
+    //     `daemon.http_request`; the invalidated API token placed in Aquarium-Principal-Ref
     //     on that very rotate request must STILL be scrubbed from logs/sorage.log.
-    const preRotateIssued = webSecrets.issue();
-    if (!preRotateIssued.ok) throw new Error(preRotateIssued.error.message);
-    const preRotateExchanged = await sendHttp(loopback, "/api/v1/session", {
-      method: "POST",
-      body: { secret: preRotateIssued.value.secret },
-    });
-    expect(preRotateExchanged.status).toBe(200);
-    const invalidatedSession = (jsonOf(preRotateExchanged).data as { token: string }).token;
-
     const rotateRes = await sendHttp(loopback, "/api/v1/token/rotate", {
       method: "POST",
       bearer: newToken,
       headers: {
-        "Aquarium-Principal-Ref": `local:${invalidatedSession}`,
+        "Aquarium-Principal-Ref": `local:${newToken}`,
       },
     });
     expect(rotateRes.status).toBe(200);
     const rotateRequestId = (jsonOf(rotateRes).meta as { requestId: string }).requestId;
 
     const rawLogAfterRotate = readFileSync(join(home, "logs", "sorage.log"), "utf8");
-    expect(rawLogAfterRotate).not.toContain(invalidatedSession);
-    expect(rawLogAfterRotate).not.toContain(invalidatedSession.slice(0, 8));
-    expect(rawLogAfterRotate).not.toContain(invalidatedSession.slice(8, 16));
+    expect(rawLogAfterRotate).not.toContain(newToken);
+    expect(rawLogAfterRotate).not.toContain(newToken.slice(0, 8));
+    expect(rawLogAfterRotate).not.toContain(newToken.slice(8, 16));
     const rotateLine = readLogLines(home).find((line) => line.requestId === rotateRequestId);
     expect(rotateLine).toMatchObject({
       operation: "token.rotate",
@@ -746,7 +709,7 @@ describe("D9 contradictions, malformation refusals, and error precedence (SVC-01
   });
 
   it("preserves Host (421), Auth (401), and UDS local_only (403) precedence before I2 validation (422) and refuses malformed/duplicate I2 headers without logging raw junk", async () => {
-    const { home, port, apiToken, sessionToken, running, handoffId } = await startFixture({ logLevel: "info" });
+    const { home, port, apiToken, running, handoffId } = await startFixture({ logLevel: "info" });
     const uds = { socketPath: running.socketPath };
     const loopback = { host: "127.0.0.1", port };
     const badHeaders = {
@@ -769,11 +732,10 @@ describe("D9 contradictions, malformation refusals, and error precedence (SVC-01
     ).toBe(401);
 
     // 3. UDS local_only (403 FORBIDDEN_ACTOR) precedes I2 (422), including mixed-class
-    //    revise local_only shapes ReviseUpload and ReviseByPath (B1).
+    //    revise local_only shape ReviseByPath (B1).
     for (const [method, path] of [
       ["GET", "/api/v1/diagnostics"],
       ["POST", "/api/v1/projects"],
-      ["POST", "/api/v1/session"],
       ["POST", "/api/v1/token/rotate"],
       ["POST", "/api/v1/handoffs/import-path"],
       ["POST", `/api/v1/handoffs/${handoffId}/artifact/reveal`],
@@ -788,14 +750,15 @@ describe("D9 contradictions, malformation refusals, and error precedence (SVC-01
       `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v2.md"\r\nContent-Type: text/markdown\r\n\r\n# v2\r\n--${boundary}--\r\n`,
     );
     for (const i2Case of [{ "Aquarium-Client": "MALFORMED" }, { "Aquarium-Passive-Read": "1" }] as const) {
+      // Retired multipart /revise fails 422 CONFIG_INVALID on UDS.
       const udsUpload = await sendHttp(uds, `/api/v1/handoffs/${handoffId}/revise`, {
         method: "POST",
         contentType: `multipart/form-data; boundary=${boundary}`,
         rawBody: multipartBody,
         headers: i2Case,
       });
-      expect(udsUpload.status, `UDS ReviseUpload ${JSON.stringify(i2Case)}`).toBe(403);
-      expect(jsonOf(udsUpload)).toMatchObject({ ok: false, error: { code: "FORBIDDEN_ACTOR" } });
+      expect(udsUpload.status, `UDS retired multipart revise ${JSON.stringify(i2Case)}`).toBe(422);
+      expect(jsonOf(udsUpload)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
 
       for (const pathBody of [{ path: "/tmp/doc.md", as: "sender" }, { allowExternalSource: true }]) {
         const udsByPath = await sendHttp(uds, `/api/v1/handoffs/${handoffId}/revise`, {
@@ -836,14 +799,13 @@ describe("D9 contradictions, malformation refusals, and error precedence (SVC-01
     });
     expect(resolveValid.status).toBe(200);
 
-    // B3 / TE NB: Loopback multipart revise with Aquarium-Actor: user + form field as=sender
-    // refuses with 422 CONFIG_INVALID, zero domain effect, and cleans up spooled upload.
+    // Loopback retired multipart revise returns 422 CONFIG_INVALID before effect with zero spools.
     const multipartWithAs = Buffer.from(
       `--${boundary}\r\nContent-Disposition: form-data; name="as"\r\n\r\nsender\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v2.md"\r\nContent-Type: text/markdown\r\n\r\n# blocked\r\n--${boundary}--\r\n`,
     );
     const multipartContradiction = await sendHttp(loopback, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
-      bearer: sessionToken,
+      bearer: apiToken,
       contentType: `multipart/form-data; boundary=${boundary}`,
       rawBody: multipartWithAs,
       headers: { "Aquarium-Actor": "user" },

@@ -103,7 +103,7 @@
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-0000000000dd",
         "keep-alive": "timeout=5",
-        "content-length": "312"
+        "content-length": "415"
       },
       "body": {
         "ok": false,
@@ -114,7 +114,7 @@
             "path": "/api/v1/nope"
           },
           "recovery": {
-            "suggestedCommand": "sorage web"
+            "suggestedCommand": "Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock"
           }
         },
         "meta": {

@@ -1,16 +1,16 @@
 import { type BigIntStats, statSync } from "node:fs";
 import { appError, tokensEqual, type AppError } from "@sorage/core";
-import type { ApiTokenStorePort, TokenEntropyPort, WebSecretPort } from "@sorage/core";
+import type { ApiTokenStorePort } from "@sorage/core";
 
 /**
- * The bearer authentication layer of section 17 (SEC-002, SEC-003, SEC-019,
- * SEC-020): a request with no `Authorization` header is `UNAUTHENTICATED`, a
- * presented token that is neither the Installation API token nor a live browser
- * session is `TOKEN_INVALID`, and every live session dies the moment the API token
- * file changes, which is what `sorage token rotate` invalidates them through.
+ * The bearer authentication layer of section 17 (SEC-002, SEC-020, RET-002):
+ * a loopback request with no `Authorization` header is `UNAUTHENTICATED`, a
+ * presented token that does not match the current Installation API token in
+ * `state/api-token` is `TOKEN_INVALID`, and every UDS connection carries the
+ * transport-bound `client` context without a bearer token.
  */
 
-export type AuthenticatedKind = "api-token" | "session" | "client";
+export type AuthenticatedKind = "api-token" | "client";
 
 export interface AuthenticatedContext {
   kind: AuthenticatedKind;
@@ -19,25 +19,16 @@ export interface AuthenticatedContext {
 export type AuthResult = { ok: true; context: AuthenticatedContext } | { ok: false; error: AppError };
 
 export interface SessionService {
-  /**
-   * Consumes the one-time browser secret and returns a fresh session token, or an
-   * `UNAUTHENTICATED` failure for an absent, expired, already-used, or wrong secret.
-   */
-  exchange(secret: string): AuthResult & { token?: string };
-  /** Evaluates a presented bearer token against the API token and live sessions. */
+  /** Evaluates a presented bearer token against the Installation API token. */
   authenticate(presented: string): AuthResult;
-  /** Clears cached token state and prunes every live browser session immediately. */
+  /** Clears cached token state immediately after rotation. */
   invalidate?(): void;
-  /** Returns the count of currently retained browser sessions. */
-  activeSessionCount?(): number;
-  /** Returns all live credential material that must be scrubbed from structured logs (SEC-010). */
+  /** Returns all live and rotated API token material that must be scrubbed from structured logs (SEC-010). */
   activeSecrets?(): readonly string[];
 }
 
 export interface SessionServiceOptions {
   token: ApiTokenStorePort;
-  webSecret: WebSecretPort;
-  entropy: TokenEntropyPort;
 }
 
 interface CachedTokenStat {
@@ -51,13 +42,9 @@ interface CachedTokenStat {
 }
 
 export function createSessionService(options: SessionServiceOptions): SessionService {
-  // Sessions carry the API-token material they were issued under; a rotation writes a
-  // different token file and immediately prunes every stale session entry.
-  const sessions = new Map<string, string>();
-  // Redaction-only set of every genuine credential ever observed or issued by this
-  // daemon instance (live/rotated API tokens, live/invalidated session tokens, and
-  // validly consumed one-time browser secrets). Failed unauthenticated inputs never
-  // enter this set (SEC-010).
+  // Redaction-only set of every genuine API token ever observed by this daemon
+  // instance (live and rotated). Failed unauthenticated inputs never enter this
+  // set (SEC-010).
   const redactedSecrets = new Set<string>();
   let cachedStat: CachedTokenStat | null = null;
   let lastToken: string | null = null;
@@ -65,14 +52,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const updateObservedToken = (next: string | null): string | null => {
     if (next === null) {
       if (lastToken !== null) redactedSecrets.add(lastToken);
-      sessions.clear();
       lastToken = null;
       return null;
     }
     redactedSecrets.add(next);
     if (lastToken !== null && !tokensEqual(lastToken, next)) {
       redactedSecrets.add(lastToken);
-      sessions.clear();
     }
     lastToken = next;
     return next;
@@ -123,26 +108,6 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   return {
-    exchange: (secret: string) => {
-      if (!options.webSecret.consume(secret)) {
-        return {
-          ok: false,
-          error: appError("UNAUTHENTICATED", "the one-time browser secret is absent, expired, or already used"),
-        };
-      }
-      redactedSecrets.add(secret);
-      const token = options.entropy.next();
-      const current = readCurrentToken();
-      if (current === null) {
-        return {
-          ok: false,
-          error: appError("UNAUTHENTICATED", "this installation has no API token to anchor a session"),
-        };
-      }
-      sessions.set(token, current);
-      redactedSecrets.add(token);
-      return { ok: true, context: { kind: "session" }, token };
-    },
     authenticate: (presented: string) => {
       const current = readCurrentToken();
       if (current === null) {
@@ -151,23 +116,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       if (tokensEqual(current, presented)) {
         return { ok: true, context: { kind: "api-token" } };
       }
-      const anchored = sessions.get(presented);
-      if (anchored !== undefined) {
-        if (tokensEqual(current, anchored)) {
-          return { ok: true, context: { kind: "session" } };
-        }
-        sessions.delete(presented);
-      }
       return { ok: false, error: appError("TOKEN_INVALID", "the presented token is unknown, rotated, or expired") };
     },
     invalidate: () => {
       if (lastToken !== null) redactedSecrets.add(lastToken);
-      for (const sessionToken of sessions.keys()) redactedSecrets.add(sessionToken);
       cachedStat = null;
       lastToken = null;
-      sessions.clear();
     },
-    activeSessionCount: () => sessions.size,
     activeSecrets: () => {
       readCurrentToken();
       return [...redactedSecrets];

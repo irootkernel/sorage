@@ -23,7 +23,6 @@ import {
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-ports";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import { createNodeWebSecretStore } from "@sorage/adapters/src/token-store";
 import {
   ackMessages,
   addParticipant,
@@ -339,21 +338,10 @@ async function startChannelFixture(options: { logLevel?: "info" | "warn" } = {})
   });
   activeDaemons.push(running);
 
-  const webSecrets = createNodeWebSecretStore({ stateDir: join(home, "state"), clock: { now: () => new Date() } });
-  const issued = webSecrets.issue();
-  if (!issued.ok) throw new Error(issued.error.message);
-  const exchanged = await sendHttp({ host: "127.0.0.1", port }, "/api/v1/session", {
-    method: "POST",
-    body: { secret: issued.value.secret },
-  });
-  expect(exchanged.status).toBe(200);
-  const sessionToken = (jsonOf(exchanged).data as { token: string }).token;
-
   return {
     home,
     port,
     apiToken,
-    sessionToken,
     running,
     channels: {
       alpha: cAlpha.value.channel,
@@ -375,13 +363,10 @@ describe("Zero-write read-only Channel HTTP routes parity (SVC-011, CHN-010, CHN
     const cliListAll = runCliJson(fixture.home, ["channel", "list"]).data as { items: Array<{ id: string }> };
     const httpListUds = await sendHttp(uds, "/api/v1/channels");
     const httpListApi = await sendHttp(loopback, "/api/v1/channels", { bearer: fixture.apiToken });
-    const httpListSession = await sendHttp(loopback, "/api/v1/channels", { bearer: fixture.sessionToken });
     expect(httpListUds.status).toBe(200);
     expect(httpListApi.status).toBe(200);
-    expect(httpListSession.status).toBe(200);
     expect(jsonOf(httpListUds).data).toEqual({ items: cliListAll.items, nextCursor: null });
     expect(jsonOf(httpListApi).data).toEqual(jsonOf(httpListUds).data);
-    expect(jsonOf(httpListSession).data).toEqual(jsonOf(httpListUds).data);
 
     // State filter parity (`open`, `closed`, `all`).
     for (const state of ["open", "closed", "all"] as const) {

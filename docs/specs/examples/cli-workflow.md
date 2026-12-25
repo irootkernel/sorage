@@ -406,11 +406,12 @@ Approved deletion removes the current Artifact and the current Review Note and l
 
 Deletion never claims to purge Git history, and a Revision replaced between two backups is not preserved anywhere (LIFE-015, BKP-019).
 
-## Web UI, milestone M2
+## Headless daemon and cockpit service surface
 
 ```bash
 sorage daemon start
-sorage web
+sorage daemon status
+sorage daemon stop
 ```
 
-`sorage web` starts the daemon when it is not already running and opens the browser at `http://127.0.0.1:46321/#s=<one-time-secret>`, which the SPA exchanges for a session token; navigating to the port directly without a session shows a page telling you to run `sorage web` (RUN-012, SEC-019).
+`sorage daemon start` runs the headless local daemon serving the Installation API over loopback (`127.0.0.1:46321` with the `api-token` bearer credential) and the Aquarium service-profile surface (`GET /aquarium/v1/describe`, `GET /aquarium/v1/operations`, and `/api/v1/*`) over the owner-only Unix domain socket at `<SORAGE_HOME>/run/daemon.sock` for cockpit clients such as Gul (RUN-006, SVC-001, RET-002). The bundled Web UI and `sorage web` command were retired in M13 (ADR-0043).

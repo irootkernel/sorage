@@ -10,11 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-ports";
 import { productionMigrationPlan } from "@sorage/adapters";
 import { openAndMigrate } from "@sorage/adapters/src/sqlite/migrator";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSessionService } from "../../src/auth";
 import { createDomainRoutes } from "../../src/domain-routes";
@@ -136,11 +132,7 @@ beforeAll(async () => {
     host: "127.0.0.1",
     port,
     endpoints: { installationId: "reporting-test", version: "test" },
-    auth: createSessionService({
-      token: store,
-      webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-      entropy: createNodeTokenEntropy(),
-    }),
+    auth: createSessionService({ token: store }),
     domainRoutes: createDomainRoutes({ database }),
   });
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));

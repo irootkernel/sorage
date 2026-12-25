@@ -7,15 +7,14 @@ import type { DaemonRunRecord } from "@sorage/adapters/src/daemon-command-ports"
 import { appError, defaultConfiguration, err, ok } from "@sorage/core";
 import { afterAll, describe, expect, it } from "vitest";
 import type { DaemonRuntimePorts } from "../../src/daemon-commands";
-import type { WebRuntimePorts } from "../../src/web";
 
 /**
- * The TASK-174 (ADR-0041) contract goldens for `sorage web` and `sorage daemon
- * start|stop|restart|status` across both `--json` and default human outputs,
- * pinned byte-for-byte with a deterministic request ID plus real subprocess
- * checks verifying distinct per-invocation UUIDs when `SORAGE_TEST_REQUEST_ID`
- * is unset. Refresh the golden by running once with `SORAGE_UPDATE_GOLDENS=1`
- * and reviewing the diff.
+ * Contract goldens for `sorage daemon start|stop|restart|status` across both
+ * `--json` and default human outputs (ADR-0041, TASK-174; `sorage web` retired
+ * in TASK-185 / RET-002), pinned byte-for-byte with a deterministic request ID
+ * plus real subprocess checks verifying distinct per-invocation UUIDs when
+ * `SORAGE_TEST_REQUEST_ID` is unset and CLI usage exit 2 for removed `sorage web`.
+ * Refresh the golden by running once with `SORAGE_UPDATE_GOLDENS=1` and reviewing the diff.
  */
 const DETERMINISTIC_REQUEST_ID = "2f0ac9a0-0000-4000-8000-0000000000aa";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +25,6 @@ const previousReqId = process.env.SORAGE_TEST_REQUEST_ID;
 process.env.SORAGE_HOME = isolatedHome;
 process.env.SORAGE_TEST_REQUEST_ID = DETERMINISTIC_REQUEST_ID;
 
-const { runWebCommand } = await import("../../src/web");
 const { daemonRestart, daemonStart, daemonStatus, daemonStop } = await import("../../src/daemon-commands");
 
 const entry = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
@@ -42,8 +40,6 @@ afterAll(() => {
 });
 
 const INSTALLATION = "1f0ac9a0-0000-4000-8000-0000000000cc";
-const SECRET = "S".repeat(48);
-const EXPIRES_AT = "2026-11-26T12:05:00.000Z";
 const RECORD: DaemonRunRecord = {
   pid: 4242,
   host: "127.0.0.1",
@@ -52,17 +48,6 @@ const RECORD: DaemonRunRecord = {
   version: "0.1.5",
   installationId: INSTALLATION,
 };
-
-function webPorts(overrides: Partial<WebRuntimePorts> = {}): WebRuntimePorts {
-  return {
-    probeDaemon: () => true,
-    spawnDaemon: () => {},
-    openBrowser: () => {},
-    readConfig: () => ok(defaultConfiguration(INSTALLATION)),
-    issueSecret: () => ok({ secret: SECRET, expiresAt: EXPIRES_AT }),
-    ...overrides,
-  };
-}
 
 function daemonPorts(
   overrides: Partial<DaemonRuntimePorts> & { dieOnSignal?: boolean; initialAlive?: boolean } = {},
@@ -93,65 +78,7 @@ function captureRun(fn: (ports: { out: (t: string) => void; err: (t: string) => 
 }
 
 function buildSnapshots(): Record<string, { exitCode: number; stdout: string; stderr: string }> {
-  let startProbes = 0;
   return {
-    webSuccessAlreadyRunningJson: captureRun((p) => runWebCommand(webPorts(), p, { openBrowser: false, json: true })),
-    webSuccessAlreadyRunningHuman: captureRun((p) => runWebCommand(webPorts(), p, { openBrowser: false, json: false })),
-    webSuccessStartedDaemonJson: captureRun((p) =>
-      runWebCommand(
-        webPorts({
-          probeDaemon: () => {
-            startProbes += 1;
-            return startProbes > 1;
-          },
-        }),
-        p,
-        { openBrowser: false, json: true },
-      ),
-    ),
-    webSuccessStartedDaemonHuman: captureRun((p) => {
-      let n = 0;
-      return runWebCommand(
-        webPorts({
-          probeDaemon: () => {
-            n += 1;
-            return n > 1;
-          },
-        }),
-        p,
-        { openBrowser: false, json: false },
-      );
-    }),
-    webFailureDaemonUnavailableJson: captureRun((p) =>
-      runWebCommand(webPorts({ probeDaemon: () => false }), p, {
-        openBrowser: false,
-        json: true,
-        startTimeoutMs: 0,
-        now: () => 0,
-        sleepMs: () => {},
-      }),
-    ),
-    webFailureDaemonUnavailableHuman: captureRun((p) =>
-      runWebCommand(webPorts({ probeDaemon: () => false }), p, {
-        openBrowser: false,
-        json: false,
-        startTimeoutMs: 0,
-        now: () => 0,
-        sleepMs: () => {},
-      }),
-    ),
-    webFailureConfigInvalidJson: captureRun((p) =>
-      runWebCommand(webPorts({ readConfig: () => err(appError("CONFIG_INVALID", "invalid server.port")) }), p, {
-        openBrowser: false,
-        json: true,
-      }),
-    ),
-    webFailureInternalErrorJson: captureRun((p) =>
-      runWebCommand(webPorts({ issueSecret: () => err(appError("INTERNAL_ERROR", "failed to issue web secret")) }), p, {
-        openBrowser: false,
-        json: true,
-      }),
-    ),
     daemonStartSuccessJson: captureRun((p) => daemonStart(daemonPorts(), p, { json: true })),
     daemonStartSuccessHumanWithRecord: captureRun((p) => daemonStart(daemonPorts(), p, { json: false })),
     daemonStartSuccessHumanWithoutRecord: captureRun((p) =>
@@ -328,6 +255,12 @@ describe("web and daemon CLI contract goldens (ADR-0041, TASK-174)", () => {
       const fixed = runSubprocess(["daemon", "status", "--json"], tempHome, DETERMINISTIC_REQUEST_ID);
       const golden = JSON.parse(readFileSync(goldenPath, "utf8")) as Record<string, { stderr: string }>;
       expect(fixed.stderr).toBe(golden.daemonStatusFailureNoRecordJson?.stderr);
+
+      // Retired `sorage web` command fails with CLI usage exit 2 (RET-002, TASK-185).
+      const retiredWeb = runSubprocess(["web"], tempHome);
+      expect(retiredWeb.status).toBe(2);
+      expect(retiredWeb.stdout).toBe("");
+      expect(retiredWeb.stderr).toContain("unknown command 'web'");
     } finally {
       rmSync(tempHome, { recursive: true, force: true });
     }

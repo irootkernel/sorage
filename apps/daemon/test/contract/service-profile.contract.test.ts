@@ -409,7 +409,7 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     }
     expect(uds.rawBody).toBe(readFileSync(operationsGoldenPath, "utf8"));
     expect(createHash("sha256").update(Buffer.from(uds.rawBody, "utf8")).digest("hex")).toBe(
-      "81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922",
+      "5644910baa010837319ebb32a2a210182fa54da79a061eba766bc9e99dbe7d27",
     );
   });
 
@@ -467,15 +467,16 @@ describe("D16 remote-scope ceiling and multi-shape parity (SVC-005, SVC-006, SVC
     expect(actualRemote).toHaveLength(39);
     expect(actualRemote).toEqual([...APPROVED_REMOTE_OPERATIONS_T182].sort());
 
-    // Explicit regressions for R3-11 and Item 14 Option A.
-    for (const localOnlyId of [
-      "diagnostics.get",
-      "handoff.upload",
-      "handoff.revise.upload",
-      "handoff.revise.path",
-      "handoff.import_path",
-      "backup.restore",
-    ]) {
+    expect(manifest.operations).toHaveLength(71);
+
+    // Explicit regressions for R3-11 and M13 retired Web-only ops.
+    for (const retiredId of ["session.exchange", "handoff.upload", "handoff.revise.upload"]) {
+      expect(
+        manifest.operations.find((op) => op.id === retiredId),
+        retiredId,
+      ).toBeUndefined();
+    }
+    for (const localOnlyId of ["diagnostics.get", "handoff.revise.path", "handoff.import_path", "backup.restore"]) {
       const entry = manifest.operations.find((op) => op.id === localOnlyId);
       expect(entry, localOnlyId).toBeDefined();
       expect(entry?.class, localOnlyId).toBe("local_only");
@@ -483,17 +484,12 @@ describe("D16 remote-scope ceiling and multi-shape parity (SVC-005, SVC-006, SVC
     }
   });
 
-  it("declares 3 distinct revise shapes and 2 shapes each for memo add/update sharing one operationId", () => {
+  it("declares 2 distinct JSON revise shapes and 2 shapes each for memo add/update sharing one operationId", () => {
     const manifest = buildOperationManifest();
     const reviseEntries = manifest.operations.filter(
       (op) => op.method === "POST" && op.path === "/handoffs/{id}/revise",
     );
     expect(reviseEntries.map((op) => ({ id: op.id, operation: op.operation, shape: op.shape }))).toEqual([
-      {
-        id: "handoff.revise.upload",
-        operation: "handoff.revise",
-        shape: { content_type: "multipart/form-data", variant: "ReviseUpload" },
-      },
       {
         id: "handoff.revise.path",
         operation: "handoff.revise",
@@ -543,7 +539,7 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
       ...daemonRoutes({ endpoints: { installationId: "i", version: "v" }, readiness: () => ({ ready: true }) }).map(
         (route) => `${route.method} ${route.path}`,
       ),
-      ...configRoutes({ includeWebShell: false }).map((route) => `${route.method} ${route.path}`),
+      ...configRoutes({}).map((route) => `${route.method} ${route.path}`),
       ...createDomainRoutes({}).map((route) => `${route.method} ${route.pattern}`),
       ...authRoutes.map((route) => `${route.method} ${route.pattern}`),
     ].sort();
@@ -700,7 +696,10 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
       { properties: { meta: { required: ["title"] } } },
       { required: ["body"] },
     ]);
-    expect(schemas.ReviseUpload?.required).toEqual(["file"]);
+    expect(schemas.ReviseUpload).toBeUndefined();
+    expect(schemas.HandoffUploadRequest).toBeUndefined();
+    expect(schemas.SessionExchangeRequest).toBeUndefined();
+    expect(schemas.SessionExchangeData).toBeUndefined();
     expect(schemas.ReviseByPath?.required).toEqual(["path"]);
     expect(schemas.ReviseNoChange?.required).toEqual(["noChange", "reason"]);
 
@@ -780,7 +779,6 @@ describe("Zero-drift parity across daemon routes, manifest, and tracked OpenAPI 
     expect(memoAddMultipartMeta?.properties?.context_refs).toMatchObject({ type: "array", maxItems: 16 });
     expect(schemas.HandoffImportPathRequest?.required).not.toContain("context_refs");
     expect(schemas.HandoffImportPathRequest?.properties?.context_refs).toMatchObject({ type: "array", maxItems: 16 });
-    expect(schemas.HandoffUploadRequest?.properties?.context_refs).toMatchObject({ type: "string" });
     expect(schemas.HandoffArtifactSummary?.properties?.storageKey?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.ConfigSnapshotData?.properties?.configFile?.["x-aquarium-sensitivity"]).toBe("mac_only");
     expect(schemas.ConfigSnapshotData?.properties?.yaml?.["x-aquarium-sensitivity"]).toBe("mac_only");

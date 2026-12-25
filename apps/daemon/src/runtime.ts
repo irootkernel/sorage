@@ -29,11 +29,7 @@ import type { Configuration } from "@sorage/core";
 import { createNodeConfigCommandPorts } from "@sorage/adapters/src/config-command-ports";
 import { ensureRunDir } from "@sorage/adapters/src/home";
 import { createLogger } from "@sorage/adapters/src/logging";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { createSessionService, type SessionService } from "./auth";
 import { createDomainRoutes } from "./domain-routes";
 import { createDaemonServer, type DaemonConfigService, type DaemonServerOptions } from "./server";
@@ -42,8 +38,8 @@ import { createHash } from "node:crypto";
 export { inspectPreExistingSocket, type SocketStatLike, validateRunDirectory, validateSocketPathLength };
 
 /**
- * The in-process daemon runtime behind `daemon serve`, `sorage daemon start`, and
- * `sorage web`'s spawned child (RUN-005, RUN-013, SEC-015): the lifetime
+ * The in-process daemon runtime behind `daemon serve` and `sorage daemon start`
+ * (RUN-005, RUN-013, SEC-015): the lifetime
  * `daemon.lock`, the atomically written `run/daemon.json` record at bind, the
  * graceful drain that refuses new mutations before closing, and the periodic
  * Artifact checksum sweep bounded to 64 MiB per garbage-collection tick.
@@ -301,11 +297,7 @@ export function serveDaemon(options: ServeDaemonOptions = {}): Promise<RunningDa
   try {
     token = createNodeApiTokenStore({ stateDir });
     token.ensure();
-    auth = createSessionService({
-      token,
-      webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-      entropy: createNodeTokenEntropy(),
-    });
+    auth = createSessionService({ token });
 
     const serverFactory = options.serverFactory ?? createDaemonServer;
     const configService = createDaemonConfigService({

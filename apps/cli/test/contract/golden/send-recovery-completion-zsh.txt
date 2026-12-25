@@ -119,10 +119,9 @@ _sorage() {
     'daemon stop:stop the daemon after a graceful drain of in-flight requests'
     'daemon restart:stop and start again; required after a server.host or server.port change'
     'daemon status:read run/daemon.json and verify installationId through health'
-    'web:start the daemon when needed and open the Web control plane with a one-time session secret'
     'mcp:serve the STDIO MCP adapter whose tools mirror the messaging CLI (interface section 39)'
     'token:manage the Installation API token'
-    'token rotate:replace the Installation API token, invalidating every live browser session'
+    'token rotate:replace the Installation API token'
   )
   _describe -t commands 'command' commands
   case "$words[2] $words[3]" in

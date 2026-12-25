@@ -6,11 +6,7 @@ import { request as httpRequest } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { initializeInstallation, VAULT_OPEN_RECOVERY } from "@sorage/core";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { createSessionService } from "../../src/auth";
 import { createDomainRoutes } from "../../src/domain-routes";
 import { createDaemonConfigService } from "../../src/runtime";
@@ -74,11 +70,7 @@ beforeAll(async () => {
     host: "127.0.0.1",
     port,
     endpoints: { installationId: init.ok ? init.value.installationId : "x", version: "9.9.99-vault-open" },
-    auth: createSessionService({
-      token: tokenStore,
-      webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-      entropy: createNodeTokenEntropy(),
-    }),
+    auth: createSessionService({ token: tokenStore }),
     tokenRotate: () => tokenStore.rotate(),
     config: createDaemonConfigService({ host: "127.0.0.1", port, startedAt: "2026-10-22T00:00:00.000Z" }),
     domainRoutes: createDomainRoutes({}),

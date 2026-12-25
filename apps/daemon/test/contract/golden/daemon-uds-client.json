@@ -84,24 +84,26 @@
         }
       }
     },
-    "sessionRefusedOnUds": {
-      "status": 403,
+    "sessionRetiredNotFoundOnUds": {
+      "status": 404,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
-        "content-length": "342"
+        "content-length": "371"
       },
       "body": {
         "ok": false,
         "error": {
-          "code": "FORBIDDEN_ACTOR",
-          "message": "local-only operations are refused on the client context",
-          "details": {},
+          "code": "NOT_FOUND",
+          "message": "no endpoint at /api/v1/session",
+          "details": {
+            "path": "/api/v1/session"
+          },
           "recovery": {
-            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+            "suggestedCommand": "Check the endpoint path against the API catalog of interfaces-and-operations.md"
           }
         },
         "meta": {
@@ -159,24 +161,28 @@
         }
       }
     },
-    "uploadRefusedOnUds": {
-      "status": 403,
+    "uploadRetiredMethodNotAllowedOnUds": {
+      "status": 405,
       "headers": {
+        "allow": "GET",
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
-        "content-length": "342"
+        "content-length": "391"
       },
       "body": {
         "ok": false,
         "error": {
-          "code": "FORBIDDEN_ACTOR",
-          "message": "local-only operations are refused on the client context",
-          "details": {},
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "POST is not accepted by /api/v1/handoffs/upload",
+          "details": {
+            "path": "/api/v1/handoffs/upload",
+            "allow": "GET"
+          },
           "recovery": {
-            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+            "suggestedCommand": "Use the documented method for this endpoint"
           }
         },
         "meta": {
@@ -209,24 +215,26 @@
         }
       }
     },
-    "reviseUploadRefusedOnUds": {
-      "status": 403,
+    "reviseMultipartRetiredConfigInvalidOnUds": {
+      "status": 422,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000178",
-        "content-length": "342"
+        "content-length": "404"
       },
       "body": {
         "ok": false,
         "error": {
-          "code": "FORBIDDEN_ACTOR",
-          "message": "local-only operations are refused on the client context",
-          "details": {},
+          "code": "CONFIG_INVALID",
+          "message": "POST /api/v1/handoffs/{id}/revise requires Content-Type application/json",
+          "details": {
+            "contentType": "multipart/form-data; boundary=uds-contract-boundary"
+          },
           "recovery": {
-            "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
+            "suggestedCommand": "sorage config validate"
           }
         },
         "meta": {

@@ -532,7 +532,7 @@
     "exitCode": 77,
     "httpStatus": 401,
     "recovery": {
-      "suggestedCommand": "sorage web"
+      "suggestedCommand": "Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock"
     },
     "renderedExitCode": 77,
     "json": {
@@ -542,21 +542,21 @@
         "message": "rendering probe",
         "details": {},
         "recovery": {
-          "suggestedCommand": "sorage web"
+          "suggestedCommand": "Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock"
         }
       },
       "meta": {
         "requestId": "2f0ac9a0-0000-4000-8000-0000000000aa"
       }
     },
-    "human": "UNAUTHENTICATED: rendering probe\nRecovery: sorage web\n"
+    "human": "UNAUTHENTICATED: rendering probe\nRecovery: Present the Installation API token from state/api-token in Authorization: Bearer, or connect over run/daemon.sock\n"
   },
   {
     "code": "TOKEN_INVALID",
     "exitCode": 77,
     "httpStatus": 401,
     "recovery": {
-      "suggestedCommand": "sorage web"
+      "suggestedCommand": "Re-read the Installation API token from state/api-token, or rotate it with sorage token rotate --as-user"
     },
     "renderedExitCode": 77,
     "json": {
@@ -566,14 +566,14 @@
         "message": "rendering probe",
         "details": {},
         "recovery": {
-          "suggestedCommand": "sorage web"
+          "suggestedCommand": "Re-read the Installation API token from state/api-token, or rotate it with sorage token rotate --as-user"
         }
       },
       "meta": {
         "requestId": "2f0ac9a0-0000-4000-8000-0000000000aa"
       }
     },
-    "human": "TOKEN_INVALID: rendering probe\nRecovery: sorage web\n"
+    "human": "TOKEN_INVALID: rendering probe\nRecovery: Re-read the Installation API token from state/api-token, or rotate it with sorage token rotate --as-user\n"
   },
   {
     "code": "ROW_VERSION_CONFLICT",

@@ -47,8 +47,8 @@ const TASK165_FORMATS_ROOT = fileURLToPath(
   new URL("../../packages/adapters/test/fixtures/task165-snapshots/formats", import.meta.url),
 );
 
-const EXPECTED_OPENAPI_DIGEST = "sha256:5db6253e93072bdc52ac40e9aabd0b8311b8a02a40d36a52bb792a1670ef940c";
-const EXPECTED_OPERATIONS_SHA256 = "81cd77c5fb7f7ee951e402bdc811617f009991447720c54148b55df979e84922";
+const EXPECTED_OPENAPI_DIGEST = "sha256:1ff2e45ea03e3cd4fd45b25ff4851ca971905fad74c7dc6d1bd56f8a7ff88b3a";
+const EXPECTED_OPERATIONS_SHA256 = "5644910baa010837319ebb32a2a210182fa54da79a061eba766bc9e99dbe7d27";
 
 const REF_GIT_REPO = "aq:git:repo:def1d916fe498a7319bc673ab7ab69b8e31e6404cdaa56222bd5ea613a920ac4";
 const REF_GIT_WORKTREE = "aq:git:worktree:af0505fdc612ecfe26f0a012a3955d641b8851a8f20eec2173e04537937331b1";
@@ -1074,7 +1074,7 @@ describe("AJ-39: Aquarium correlation references (compiled binary)", () => {
     expect(opsRes.status).toBe(200);
     expect(createHash("sha256").update(opsRes.rawBytes).digest("hex")).toBe(EXPECTED_OPERATIONS_SHA256);
     const opsDoc = JSON.parse(opsRes.body) as { operations: unknown[]; errors: unknown[] };
-    expect(opsDoc.operations).toHaveLength(74);
+    expect(opsDoc.operations).toHaveLength(71);
     expect(opsDoc.errors).toHaveLength(76);
 
     // 4b. Over UDS (client) AND loopback (api-token): POST /api/v1/memos JSON & multipart meta.context_refs + D11 replay + 422.
@@ -1194,11 +1194,11 @@ describe("AJ-39: Aquarium correlation references (compiled binary)", () => {
       expect((JSON.parse(badMp.body).error as { code: string }).code).toBe("MEMO_INVALID_INPUT");
     }
 
-    // 4c. Loopback local_only POST /api/v1/handoffs/import-path JSON & POST /api/v1/handoffs/upload multipart.
+    // 4c. Loopback local_only POST /api/v1/handoffs/import-path JSON (3rd live HTTP carrier; /upload retired in M13).
     const importFile = join(workA, "aj39-import.md");
     writeFileSync(importFile, "# AJ-39 Import\n", "utf8");
 
-    // UDS client context refuses local_only import-path and upload with 403 FORBIDDEN_ACTOR.
+    // UDS client context refuses local_only import-path with 403 FORBIDDEN_ACTOR.
     const udsRefused = await sendHttp(uds, "/api/v1/handoffs/import-path", {
       method: "POST",
       body: { to: ["beta"], title: "Refused", path: importFile, senderPath: workA, as: "alpha" },
@@ -1280,37 +1280,33 @@ describe("AJ-39: Aquarium correlation references (compiled binary)", () => {
     expect(badImp.status).toBe(422);
     expect((JSON.parse(badImp.body).error as { code: string }).code).toBe("HANDOFF_INVALID_INPUT");
 
-    // Loopback upload multipart JSON-array context_refs + Aquarium-Context header + 422.
+    // Retired POST /api/v1/handoffs/upload returns 401 unauthenticated loopback and 405 authenticated/UDS (RET-002, CTX-009).
     const upBoundary = "----AJ39Upload";
-    const upCreated = await sendHttp(loopback, "/api/v1/handoffs/upload", {
+    const upBody = buildMultipart(upBoundary, [
+      { name: "to", value: "beta" },
+      { name: "title", value: "Retired upload refs" },
+      { name: "context_refs", value: JSON.stringify([REF_FOREIGN, REF_GIT_WORKTREE]) },
+      { name: "file", filename: "up.md", contentType: "text/markdown", value: "# Upload\n" },
+    ]);
+    const unauthUp = await sendHttp(loopback, "/api/v1/handoffs/upload", {
+      method: "POST",
+      contentType: `multipart/form-data; boundary=${upBoundary}`,
+      rawBody: upBody,
+    });
+    expect(unauthUp.status).toBe(401);
+    const authedUp = await sendHttp(loopback, "/api/v1/handoffs/upload", {
       method: "POST",
       bearer: apiToken,
       contentType: `multipart/form-data; boundary=${upBoundary}`,
-      headers: { "aquarium-context": REF_HEADER_AUDIT },
-      rawBody: buildMultipart(upBoundary, [
-        { name: "to", value: "beta" },
-        { name: "title", value: "Loopback upload refs" },
-        { name: "context_refs", value: JSON.stringify([REF_FOREIGN, REF_GIT_WORKTREE]) },
-        { name: "file", filename: "up.md", contentType: "text/markdown", value: "# Upload\n" },
-      ]),
+      rawBody: upBody,
     });
-    expect(upCreated.status).toBe(201);
-    const upHandoffId = (JSON.parse(upCreated.body).data as { handoffs: Array<{ handoffId: string }> }).handoffs[0]
-      ?.handoffId as string;
-
-    const badUp = await sendHttp(loopback, "/api/v1/handoffs/upload", {
+    expect(authedUp.status).toBe(405);
+    const udsUp = await sendHttp(uds, "/api/v1/handoffs/upload", {
       method: "POST",
-      bearer: apiToken,
       contentType: `multipart/form-data; boundary=${upBoundary}`,
-      rawBody: buildMultipart(upBoundary, [
-        { name: "to", value: "beta" },
-        { name: "title", value: "Bad upload" },
-        { name: "context_refs", value: "{not-json" },
-        { name: "body", value: "inline" },
-      ]),
+      rawBody: upBody,
     });
-    expect(badUp.status).toBe(422);
-    expect((JSON.parse(badUp.body).error as { code: string }).code).toBe("HANDOFF_INVALID_INPUT");
+    expect(udsUp.status).toBe(405);
 
     // 4d. R3-09 verbatim list/detail DTOs (no prefix filter; unknown ?context_ref= does not filter).
     const handoffList = await sendHttp(uds, "/api/v1/handoffs?asUser=true&context_ref=aq:nonexistent:x:y");
@@ -1319,7 +1315,6 @@ describe("AJ-39: Aquarium correlation references (compiled binary)", () => {
       JSON.parse(handoffList.body).data as { handoffs: Array<{ id: string; context_refs: string[] }> }
     ).handoffs;
     expect(listedHandoffs.find((h) => h.id === impHandoffId)?.context_refs).toEqual([REF_FOREIGN, REF_GIT_REPO]);
-    expect(listedHandoffs.find((h) => h.id === upHandoffId)?.context_refs).toEqual([REF_FOREIGN, REF_GIT_WORKTREE]);
 
     // 4e. Verify Aquarium-Context header logged in logs/sorage.log (SVC-009), and daemon env AQUARIUM_CONTEXT never leaked.
     const logText = readFileSync(join(home, "logs", "sorage.log"), "utf8");

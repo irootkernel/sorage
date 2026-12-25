@@ -12,7 +12,6 @@ import {
 } from "../cli-output";
 import { buildCompletionScript } from "../completion";
 import { createDaemonRuntimePorts, daemonRestart, daemonStart, daemonStatus, daemonStop } from "../daemon-commands";
-import { createWebRuntimePorts, runWebCommand } from "../web";
 
 type DaemonAction = "start" | "stop" | "restart" | "status";
 
@@ -89,18 +88,6 @@ export function registerRuntimeCommands(
     .description("internal entry point that runs the daemon in the foreground until stopped");
 
   program
-    .command("web")
-    .description("start the daemon when needed and open the Web control plane with a one-time session secret")
-    .action((_options, command) => {
-      const globals = command.optsWithGlobals();
-      const json = globals.json === true;
-      if (!requireInitialized(ports, json, reportExitCode)) return;
-      const home = createNodeHomePaths();
-      const code = runWebCommand(createWebRuntimePorts(home.stateDir), ports, { openBrowser: true, json });
-      reportExitCode(code);
-    });
-
-  program
     .command("mcp")
     .description("serve the STDIO MCP adapter whose tools mirror the messaging CLI (interface section 39)")
     // Reached when a global option precedes the command (`sorage --json mcp`)
@@ -115,7 +102,7 @@ export function registerRuntimeCommands(
   const token = program.command("token").description("manage the Installation API token");
   token
     .command("rotate")
-    .description("replace the Installation API token, invalidating every live browser session")
+    .description("replace the Installation API token")
     .action((_options, command) => {
       const globals = command.optsWithGlobals();
       const json = globals.json === true;
@@ -129,11 +116,8 @@ export function registerRuntimeCommands(
         reportExitCode(renderAppError(result.error, ports, json));
         return;
       }
-      const payload = { rotated: true, note: "run sorage web again for a fresh browser session" };
+      const payload = { rotated: true, note: "re-read the Installation API token from state/api-token" };
       if (json) ports.out(`${JSON.stringify(successEnvelope(payload, requestId()), null, 2)}\n`);
-      else
-        ports.out(
-          `API token rotated; every live browser session is invalidated.\nRun 'sorage web' again for a fresh session.\n`,
-        );
+      else ports.out("API token rotated; re-read state/api-token for loopback API callers.\n");
     });
 }

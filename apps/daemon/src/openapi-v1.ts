@@ -242,21 +242,6 @@ function buildComponentSchemas(): JsonObject {
     },
 
     // ---- Auth ---------------------------------------------------------------
-    SessionExchangeRequest: {
-      type: "object",
-      required: ["secret"],
-      properties: {
-        secret: { type: "string", minLength: 1 },
-      },
-    },
-    SessionExchangeData: {
-      type: "object",
-      required: ["token", "tokenType"],
-      properties: {
-        token: { type: "string" },
-        tokenType: { const: "session" },
-      },
-    },
     TokenRotateData: {
       type: "object",
       required: ["rotated"],
@@ -939,26 +924,6 @@ function buildComponentSchemas(): JsonObject {
     },
 
     // ---- Handoff multi-shape revise variants (SVC-006) ----------------------
-    ReviseUpload: {
-      type: "object",
-      description:
-        "Multipart file upload revision (`handoff.revise.upload`). Mutually exclusive with ReviseByPath and ReviseNoChange.",
-      required: ["file"],
-      properties: {
-        file: { type: "string", format: "binary" },
-        as: { type: "string" },
-        asUser: { type: "string", enum: ["true", "false"] },
-        expectedRowVersion: { type: "string" },
-      },
-      not: {
-        anyOf: [
-          { required: ["path"] },
-          { required: ["allowExternalSource"] },
-          { required: ["noChange"] },
-          { required: ["reason"] },
-        ],
-      },
-    },
     ReviseByPath: {
       type: "object",
       description:
@@ -1021,20 +986,6 @@ function buildComponentSchemas(): JsonObject {
         as: { type: "string" },
         asUser: { type: "boolean" },
         context_refs: CONTEXT_REFS_REQUEST_SCHEMA,
-      },
-    },
-    HandoffUploadRequest: {
-      type: "object",
-      properties: {
-        file: { type: "string", format: "binary" },
-        body: { type: "string" },
-        to: { type: "string" },
-        title: { type: "string" },
-        context_refs: {
-          type: "string",
-          description:
-            "Optional JSON-encoded array of at most 16 Aquarium correlation references (each <=256 UTF-8 bytes matching CTX-001; must appear at most once).",
-        },
       },
     },
     HandoffCommentSetRequest: {
@@ -1528,20 +1479,6 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
       return {
         responses: { "200": genericOk, default: defaultError },
       };
-    case "session.exchange":
-      return {
-        requestBody: {
-          required: true,
-          content: { "application/json": { schema: { $ref: "#/components/schemas/SessionExchangeRequest" } } },
-        },
-        responses: {
-          "200": jsonResponse(
-            "Issued browser session token.",
-            envelopeSchema({ $ref: "#/components/schemas/SessionExchangeData" }),
-          ),
-          default: defaultError,
-        },
-      };
     case "token.rotate":
       return {
         responses: {
@@ -1903,15 +1840,6 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
         },
         responses: { "201": genericOk, default: defaultError },
       };
-    case "handoff.upload":
-      return {
-        parameters: [IDEMPOTENCY_KEY_PARAM],
-        requestBody: {
-          required: true,
-          content: { "multipart/form-data": { schema: { $ref: "#/components/schemas/HandoffUploadRequest" } } },
-        },
-        responses: { "201": genericOk, default: defaultError },
-      };
     case "handoff.artifact.reveal":
       return {
         parameters: [idParam, ...ACTOR_QUERY_PARAMS],
@@ -1973,9 +1901,8 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
         requestBody: {
           required: true,
           description:
-            "Exactly one of three mutually exclusive shapes: `ReviseUpload` (multipart/form-data), `ReviseByPath` (application/json), or `ReviseNoChange` (application/json). Requests matching 0 or >1 shapes fail with 422 CONFIG_INVALID before any effect.",
+            "Exactly one of two mutually exclusive JSON shapes: `ReviseByPath` (application/json) or `ReviseNoChange` (application/json). Requests matching 0 or >1 shapes or using a non-JSON Content-Type fail with 422 CONFIG_INVALID before any effect.",
           content: {
-            "multipart/form-data": { schema: { $ref: "#/components/schemas/ReviseUpload" } },
             "application/json": {
               schema: {
                 oneOf: [{ $ref: "#/components/schemas/ReviseByPath" }, { $ref: "#/components/schemas/ReviseNoChange" }],

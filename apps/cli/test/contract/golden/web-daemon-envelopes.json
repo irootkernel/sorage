@@ -1,44 +1,4 @@
 {
-  "webSuccessAlreadyRunningJson": {
-    "exitCode": 0,
-    "stdout": "{\n  \"ok\": true,\n  \"data\": {\n    \"url\": \"http://127.0.0.1:46321/#s=SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS\",\n    \"daemonStarted\": false,\n    \"expiresAt\": \"2026-11-26T12:05:00.000Z\",\n    \"note\": \"the fragment secret is single-use and expires; run sorage web again for a fresh one\"\n  },\n  \"meta\": {\n    \"requestId\": \"2f0ac9a0-0000-4000-8000-0000000000aa\"\n  }\n}\n",
-    "stderr": ""
-  },
-  "webSuccessAlreadyRunningHuman": {
-    "exitCode": 0,
-    "stdout": "Web control plane: http://127.0.0.1:46321/#s=SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS\nDaemon: already running\nExpires: 2026-11-26T12:05:00.000Z\nNote: the fragment secret is single-use and expires; run sorage web again for a fresh one\n",
-    "stderr": ""
-  },
-  "webSuccessStartedDaemonJson": {
-    "exitCode": 0,
-    "stdout": "{\n  \"ok\": true,\n  \"data\": {\n    \"url\": \"http://127.0.0.1:46321/#s=SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS\",\n    \"daemonStarted\": true,\n    \"expiresAt\": \"2026-11-26T12:05:00.000Z\",\n    \"note\": \"the fragment secret is single-use and expires; run sorage web again for a fresh one\"\n  },\n  \"meta\": {\n    \"requestId\": \"2f0ac9a0-0000-4000-8000-0000000000aa\"\n  }\n}\n",
-    "stderr": ""
-  },
-  "webSuccessStartedDaemonHuman": {
-    "exitCode": 0,
-    "stdout": "Web control plane: http://127.0.0.1:46321/#s=SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS\nDaemon: started\nExpires: 2026-11-26T12:05:00.000Z\nNote: the fragment secret is single-use and expires; run sorage web again for a fresh one\n",
-    "stderr": ""
-  },
-  "webFailureDaemonUnavailableJson": {
-    "exitCode": 69,
-    "stdout": "",
-    "stderr": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"DAEMON_UNAVAILABLE\",\n    \"message\": \"the daemon did not become ready\",\n    \"details\": {},\n    \"recovery\": {\n      \"suggestedCommand\": \"sorage daemon start\"\n    }\n  },\n  \"meta\": {\n    \"requestId\": \"2f0ac9a0-0000-4000-8000-0000000000aa\"\n  }\n}\n"
-  },
-  "webFailureDaemonUnavailableHuman": {
-    "exitCode": 69,
-    "stdout": "",
-    "stderr": "DAEMON_UNAVAILABLE: the daemon did not become ready\nRecovery: sorage daemon start\n"
-  },
-  "webFailureConfigInvalidJson": {
-    "exitCode": 78,
-    "stdout": "",
-    "stderr": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"CONFIG_INVALID\",\n    \"message\": \"invalid server.port\",\n    \"details\": {},\n    \"recovery\": {\n      \"suggestedCommand\": \"sorage config validate\"\n    }\n  },\n  \"meta\": {\n    \"requestId\": \"2f0ac9a0-0000-4000-8000-0000000000aa\"\n  }\n}\n"
-  },
-  "webFailureInternalErrorJson": {
-    "exitCode": 1,
-    "stdout": "",
-    "stderr": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"INTERNAL_ERROR\",\n    \"message\": \"failed to issue web secret\",\n    \"details\": {},\n    \"recovery\": {\n      \"suggestedCommand\": \"Inspect meta.requestId in logs/sorage.log under the selected Sorage home (SORAGE_HOME, otherwise ~/.sorage). If no log was written, retain the request id and this output for diagnosis\"\n    }\n  },\n  \"meta\": {\n    \"requestId\": \"2f0ac9a0-0000-4000-8000-0000000000aa\"\n  }\n}\n"
-  },
   "daemonStartSuccessJson": {
     "exitCode": 0,
     "stdout": "{\n  \"ok\": true,\n  \"data\": {\n    \"started\": true,\n    \"daemon\": {\n      \"pid\": 4242,\n      \"host\": \"127.0.0.1\",\n      \"port\": 46321,\n      \"startedAt\": \"2026-11-26T12:00:00.000Z\",\n      \"version\": \"0.1.5\",\n      \"installationId\": \"1f0ac9a0-0000-4000-8000-0000000000cc\"\n    }\n  },\n  \"meta\": {\n    \"requestId\": \"2f0ac9a0-0000-4000-8000-0000000000aa\"\n  }\n}\n",

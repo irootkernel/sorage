@@ -6,11 +6,7 @@ import { request as httpRequest } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { initializeInstallation } from "@sorage/core";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { createSessionService } from "../../src/auth";
 import { createDaemonConfigService } from "../../src/runtime";
 import { createDaemonServer } from "../../src/server";
@@ -85,11 +81,7 @@ beforeAll(async () => {
     host: "127.0.0.1",
     port,
     endpoints: { installationId: init.ok ? init.value.installationId : "x", version: "9.9.99-config" },
-    auth: createSessionService({
-      token: tokenStore,
-      webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-      entropy: createNodeTokenEntropy(),
-    }),
+    auth: createSessionService({ token: tokenStore }),
     tokenRotate: () => tokenStore.rotate(),
     config: createDaemonConfigService({ host: "127.0.0.1", port, startedAt: "2026-08-30T00:00:00.000Z" }),
   });
@@ -248,37 +240,24 @@ describe("the runtime endpoints (RUN-008)", () => {
   });
 });
 
-describe("the static Web shell (SEC-018, SEC-019)", () => {
-  it("serves the SPA document and its external assets with the security headers", async () => {
+describe("retired static Web shell routes (SEC-018, RET-002)", () => {
+  it("answers 401 UNAUTHENTICATED unauthenticated and 404 NOT_FOUND authenticated with SEC-018 headers and no cookies", async () => {
     for (const path of ["/", "/assets/app.css", "/assets/app.js"]) {
-      const response = await authed(path);
-      expect(response.status).toBe(200);
-      expect(response.headers["content-security-policy"]).toBeDefined();
-      expect(response.headers["x-content-type-options"]).toBe("nosniff");
-    }
-    const root = await authed("/");
-    expect(root.body).toContain("sorage web");
-    // The CSP allows only external scripts: no inline code anywhere in the shell.
-    expect(root.body).not.toContain("<script>");
-    expect(root.body).toContain('script src="/assets/app.js"');
-    const script = await authed("/assets/app.js");
-    expect(script.body).toContain("renderMarkdownSafe");
-  });
+      const unauth = await authed(path);
+      expect(unauth.status, `unauth ${path}`).toBe(401);
+      expect(JSON.parse(unauth.body)).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
+      expect(unauth.headers["content-security-policy"]).toBeDefined();
+      expect(unauth.headers["x-content-type-options"]).toBe("nosniff");
+      expect(unauth.headers["referrer-policy"]).toBe("no-referrer");
+      expect(unauth.headers["set-cookie"]).toBeUndefined();
 
-  it("serves the TASK-079 token stylesheet and drops the invalid button padding", async () => {
-    const css = await authed("/assets/app.css");
-    expect(css.status).toBe(200);
-    // The stylesheet is a light-and-dark token system: the custom properties the
-    // screens consume, and the dark-scheme override, must both ship.
-    expect(css.body).toContain("--surface:");
-    expect(css.body).toContain("--state-awaiting:");
-    expect(css.body).toContain("prefers-color-scheme: dark");
-    // The invalid `M3rem` padding rule of the pre-refresh stylesheet is gone.
-    expect(css.body).not.toContain("M3rem");
-    // The active nav link is a class with an aria-current attribute, not an
-    // inline font weight.
-    const script = await authed("/assets/app.js");
-    expect(script.body).toContain("aria-current");
-    expect(script.body).toContain("badge");
+      const authRes = await authed(path, { bearer: apiToken });
+      expect(authRes.status, `auth ${path}`).toBe(404);
+      expect(JSON.parse(authRes.body)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(authRes.headers["content-security-policy"]).toBeDefined();
+      expect(authRes.headers["x-content-type-options"]).toBe("nosniff");
+      expect(authRes.headers["referrer-policy"]).toBe("no-referrer");
+      expect(authRes.headers["set-cookie"]).toBeUndefined();
+    }
   });
 });

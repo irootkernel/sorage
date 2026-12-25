@@ -7,11 +7,7 @@ import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-port
 import * as handoffPorts from "@sorage/adapters/src/handoff-command-ports";
 import { clearMoveFence, setMoveFenceAndCountPending } from "@sorage/adapters";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import {
   type ArtifactReadHandle,
   appError,
@@ -202,11 +198,7 @@ beforeAll(async () => {
       installationId: JSON.parse(readFileSync(join(home, "vault", ".sorage-vault.json"), "utf8")).installationId,
       version: "9.9.99-fence",
     },
-    auth: createSessionService({
-      token: tokens,
-      webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-      entropy: createNodeTokenEntropy(),
-    }),
+    auth: createSessionService({ token: tokens }),
     tokenRotate: () => tokens.rotate(),
     config: createDaemonConfigService({ host: "127.0.0.1", port, startedAt: new Date().toISOString() }),
     domainRoutes: createDomainRoutes({ database }),

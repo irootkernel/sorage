@@ -1,6 +1,6 @@
 {
   "responses": {
-    "importPathWithSession": {
+    "importPathOnUds": {
       "status": 403,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -8,13 +8,13 @@
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
-        "content-length": "364"
+        "content-length": "342"
       },
       "body": {
         "ok": false,
         "error": {
           "code": "FORBIDDEN_ACTOR",
-          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "message": "local-only operations are refused on the client context",
           "details": {},
           "recovery": {
             "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
@@ -25,7 +25,7 @@
         }
       }
     },
-    "revisePathWithSession": {
+    "revisePathOnUds": {
       "status": 403,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -33,13 +33,13 @@
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
-        "content-length": "364"
+        "content-length": "342"
       },
       "body": {
         "ok": false,
         "error": {
           "code": "FORBIDDEN_ACTOR",
-          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "message": "local-only operations are refused on the client context",
           "details": {},
           "recovery": {
             "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
@@ -50,7 +50,7 @@
         }
       }
     },
-    "revisePathExternalOverrideWithSession": {
+    "revisePathExternalOverrideOnUds": {
       "status": 403,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -58,13 +58,13 @@
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
-        "content-length": "364"
+        "content-length": "342"
       },
       "body": {
         "ok": false,
         "error": {
           "code": "FORBIDDEN_ACTOR",
-          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "message": "local-only operations are refused on the client context",
           "details": {},
           "recovery": {
             "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
@@ -75,7 +75,7 @@
         }
       }
     },
-    "reviseAllowExternalOnlyWithSession": {
+    "reviseAllowExternalOnlyOnUds": {
       "status": 403,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -83,13 +83,13 @@
         "referrer-policy": "no-referrer",
         "content-type": "application/json; charset=utf-8",
         "x-request-id": "2f0ac9a0-0000-4000-8000-000000000176",
-        "content-length": "364"
+        "content-length": "342"
       },
       "body": {
         "ok": false,
         "error": {
           "code": "FORBIDDEN_ACTOR",
-          "message": "path-based imports are accepted only from the authenticated local CLI context",
+          "message": "local-only operations are refused on the client context",
           "details": {},
           "recovery": {
             "suggestedCommand": "Run from the correct directory, or use --as or --as-user"
@@ -100,7 +100,7 @@
         }
       }
     },
-    "reviseNoChangeWithSession": {
+    "reviseNoChangeOnUds": {
       "status": 200,
       "headers": {
         "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",

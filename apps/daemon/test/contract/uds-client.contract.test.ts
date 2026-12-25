@@ -10,11 +10,13 @@ import { type RunningDaemon, serveDaemon } from "../../src/runtime";
 import { createDaemonServer } from "../../src/server";
 
 /**
- * TASK-178 contract over the UDS `client` context and `run/daemon.json` `socketPath`:
- * pins the additive `socketPath` discovery record shape, portless `Host: localhost`
- * refusal, loopback-only Web shell `404`, `403 FORBIDDEN_ACTOR` refusals on every
- * `local_only` operation (including `ReviseByPath` and `ReviseUpload`), and allowed
- * `client` operations (`health` and `ReviseNoChange`). Refresh with SORAGE_UPDATE_GOLDENS=1.
+ * Contract over the UDS `client` context and `run/daemon.json` `socketPath`
+ * (TASK-178, updated in TASK-185 / RET-002): pins the `socketPath` discovery
+ * record shape, portless `Host: localhost` refusal, retired routes (`404` on `/`
+ * and `/api/v1/session`, `405` on `/api/v1/handoffs/upload`, `422` on multipart
+ * `/revise`), `403 FORBIDDEN_ACTOR` refusals on remaining `local_only` operations
+ * (including `ReviseByPath`), and allowed `client` operations (`health` and
+ * `ReviseNoChange`). Refresh with SORAGE_UPDATE_GOLDENS=1.
  */
 const REQUEST_ID = "2f0ac9a0-0000-4000-8000-000000000178";
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -206,7 +208,7 @@ describe("UDS client context and daemon.json socketPath contract (TASK-178, SVC-
       healthOnUds: await captureHttp(uds, "/api/v1/health"),
       hostPortRejectedOnUds: await captureHttp(uds, "/api/v1/health", { host: "localhost:46321" }),
       webShellNotFoundOnUds: await captureHttp(uds, "/"),
-      sessionRefusedOnUds: await captureHttp(uds, "/api/v1/session", {
+      sessionRetiredNotFoundOnUds: await captureHttp(uds, "/api/v1/session", {
         method: "POST",
         body: { secret: "S".repeat(48) },
       }),
@@ -219,7 +221,7 @@ describe("UDS client context and daemon.json socketPath contract (TASK-178, SVC-
         bearer: apiToken,
         body: { to: ["contract-recipient"], title: "Blocked", path: initialFile, asUser: true },
       }),
-      uploadRefusedOnUds: await captureHttp(uds, "/api/v1/handoffs/upload", {
+      uploadRetiredMethodNotAllowedOnUds: await captureHttp(uds, "/api/v1/handoffs/upload", {
         method: "POST",
         contentType: `multipart/form-data; boundary=${boundary}`,
         rawBody: multipartFile,
@@ -229,7 +231,7 @@ describe("UDS client context and daemon.json socketPath contract (TASK-178, SVC-
         bearer: apiToken,
         body: { path: replacementFile, as: "contract-sender", expectedRowVersion: 2 },
       }),
-      reviseUploadRefusedOnUds: await captureHttp(uds, `/api/v1/handoffs/${handoffId}/revise`, {
+      reviseMultipartRetiredConfigInvalidOnUds: await captureHttp(uds, `/api/v1/handoffs/${handoffId}/revise`, {
         method: "POST",
         contentType: `multipart/form-data; boundary=${boundary}`,
         rawBody: multipartFile,

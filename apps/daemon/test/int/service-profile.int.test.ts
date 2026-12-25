@@ -13,7 +13,6 @@ import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-ports";
 import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
-import { createNodeWebSecretStore } from "@sorage/adapters/src/token-store";
 import { initializeInstallation } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RunningDaemon, serveDaemon } from "../../src/runtime";
@@ -119,7 +118,6 @@ async function startFixture(): Promise<{
   home: string;
   port: number;
   apiToken: string;
-  sessionToken: string;
   running: RunningDaemon;
 }> {
   const home = shortTempHome();
@@ -138,31 +136,21 @@ async function startFixture(): Promise<{
   });
   activeDaemons.push(running);
 
-  const webSecrets = createNodeWebSecretStore({ stateDir: join(home, "state"), clock: { now: () => new Date() } });
-  const issued = webSecrets.issue();
-  if (!issued.ok) throw new Error(issued.error.message);
-  const exchanged = await sendHttp({ host: "127.0.0.1", port }, "/api/v1/session", {
-    method: "POST",
-    body: { secret: issued.value.secret },
-  });
-  expect(exchanged.status).toBe(200);
-  const sessionToken = (jsonOf(exchanged).data as { token: string }).token;
-  return { home, port, apiToken, sessionToken, running };
+  return { home, port, apiToken, running };
 }
 
 describe("GET /aquarium/v1/describe and GET /aquarium/v1/operations transport & auth gates (SVC-004, SVC-005)", () => {
   it("serves raw documents on UDS client and authenticated loopback while refusing unauthenticated, bad Host, and wrong method", async () => {
-    const { port, apiToken, sessionToken, running } = await startFixture();
+    const { port, apiToken, running } = await startFixture();
     const uds = { socketPath: running.socketPath };
     const loopback = { host: "127.0.0.1", port };
 
     for (const path of ["/aquarium/v1/describe", "/aquarium/v1/operations"]) {
-      // Loopback requires bearer auth (`api-token` or `session`) and port-bound Host.
+      // Loopback requires bearer auth (`api-token`) and port-bound Host.
       expect((await sendHttp(loopback, path)).status).toBe(401);
       expect((await sendHttp(loopback, path, { bearer: "wrong-token" })).status).toBe(401);
       expect((await sendHttp(loopback, path, { bearer: apiToken, host: "evil.example" })).status).toBe(421);
       expect((await sendHttp(loopback, path, { bearer: apiToken })).status).toBe(200);
-      expect((await sendHttp(loopback, path, { bearer: sessionToken })).status).toBe(200);
       const loopbackPost = await sendHttp(loopback, path, { method: "POST", bearer: apiToken });
       expect(loopbackPost.status).toBe(405);
       expect(loopbackPost.headers.allow).toBe("GET");
@@ -177,9 +165,9 @@ describe("GET /aquarium/v1/describe and GET /aquarium/v1/operations transport & 
   });
 });
 
-describe("Strict 3-shape revise disambiguation and Memo Content-Type precedence (SVC-006)", () => {
-  it("refuses 0-match, >1-match, mixed multipart, and unsupported Content-Type revise calls with 422 CONFIG_INVALID before any effect", async () => {
-    const { home, port, apiToken, sessionToken, running } = await startFixture();
+describe("Strict 2-shape JSON revise disambiguation and Memo Content-Type precedence (SVC-006, RET-002)", () => {
+  it("refuses 0-match, >1-match, retired multipart, and unsupported Content-Type revise calls with 422 CONFIG_INVALID before any effect", async () => {
+    const { home, port, apiToken, running } = await startFixture();
     const loopback = { host: "127.0.0.1", port };
     const uds = { socketPath: running.socketPath };
 
@@ -280,45 +268,20 @@ describe("Strict 3-shape revise disambiguation and Memo Content-Type precedence 
       }
     }
 
-    // Multipart ReviseUpload mixing ReviseNoChange fields -> 422 CONFIG_INVALID and zero spool leak.
-    const boundary = "revise-mixed-boundary";
-    const mixedMultipart = Buffer.from(
-      `--${boundary}\r\nContent-Disposition: form-data; name="noChange"\r\n\r\ntrue\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v2.md"\r\nContent-Type: text/markdown\r\n\r\n# v2\r\n--${boundary}--\r\n`,
+    // Retired multipart/form-data revise fails with 422 CONFIG_INVALID on both loopback and UDS with zero spool leak (RET-002).
+    const boundary = "revise-retired-boundary";
+    const multipartBody = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="expectedRowVersion"\r\n\r\n2\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v2.md"\r\nContent-Type: text/markdown\r\n\r\n# v2\r\n--${boundary}--\r\n`,
     );
-    const mixedUpload = await sendHttp(loopback, `/api/v1/handoffs/${handoffId}/revise?asUser=true`, {
-      method: "POST",
-      bearer: sessionToken,
-      contentType: `multipart/form-data; boundary=${boundary}`,
-      rawBody: mixedMultipart,
-    });
-    expect(mixedUpload.status).toBe(422);
-    expect(jsonOf(mixedUpload)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
-
-    // B2: Multipart ReviseUpload with wrong filename-bearing field name (`path`, `noChange`, `reason`, `other`)
-    // or a `body` part -> 422 CONFIG_INVALID with zero mutation and full spool cleanup; UDS still returns 403 first.
-    for (const wrongField of ["path", "noChange", "reason", "other"]) {
-      const wrongPartBody = Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="${wrongField}"; filename="v2.md"\r\nContent-Type: text/markdown\r\n\r\n# wrong part\r\n--${boundary}--\r\n`,
-      );
-      const loopbackWrong = await sendHttp(loopback, `/api/v1/handoffs/${handoffId}/revise?asUser=true`, {
+    for (const target of [loopback, uds]) {
+      const retiredMultipart = await sendHttp(target, `/api/v1/handoffs/${handoffId}/revise?asUser=true`, {
         method: "POST",
-        bearer: sessionToken,
+        ...(target === loopback ? { bearer: apiToken } : {}),
         contentType: `multipart/form-data; boundary=${boundary}`,
-        rawBody: wrongPartBody,
+        rawBody: multipartBody,
       });
-      expect(loopbackWrong.status, `wrongField=${wrongField}`).toBe(422);
-      expect(jsonOf(loopbackWrong), `wrongField=${wrongField}`).toMatchObject({
-        ok: false,
-        error: { code: "CONFIG_INVALID" },
-      });
-
-      const udsWrong = await sendHttp(uds, `/api/v1/handoffs/${handoffId}/revise?asUser=true`, {
-        method: "POST",
-        contentType: `multipart/form-data; boundary=${boundary}`,
-        rawBody: wrongPartBody,
-      });
-      expect(udsWrong.status, `uds wrongField=${wrongField}`).toBe(403);
-      expect(jsonOf(udsWrong)).toMatchObject({ ok: false, error: { code: "FORBIDDEN_ACTOR" } });
+      expect(retiredMultipart.status, "socketPath" in target ? "uds multipart" : "loopback multipart").toBe(422);
+      expect(jsonOf(retiredMultipart)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
     }
     const uploadsDir = join(home, "state", "uploads");
     expect(existsSync(uploadsDir) ? readdirSync(uploadsDir) : []).toEqual([]);
@@ -334,7 +297,7 @@ describe("Strict 3-shape revise disambiguation and Memo Content-Type precedence 
     ).length;
     expect(eventsAfter).toBe(eventsBefore);
 
-    // B2 positive: all 3 valid revise shapes execute cleanly in sequence.
+    // Positive: both valid JSON revise shapes execute cleanly in sequence.
     // 1) ReviseNoChange on UDS client (rowVersion 2 -> 3, revision stays 1).
     const okNoChange = await sendHttp(uds, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
@@ -343,27 +306,14 @@ describe("Strict 3-shape revise disambiguation and Memo Content-Type precedence 
     expect(okNoChange.status).toBe(200);
     expect(jsonOf(okNoChange).data).toMatchObject({ revision: 1, rowVersion: 3 });
 
-    // 2) ReviseUpload on loopback session with field name="file" (rowVersion 3 -> 4, revision 1 -> 2).
-    const validUploadBody = Buffer.from(
-      `--${boundary}\r\nContent-Disposition: form-data; name="expectedRowVersion"\r\n\r\n3\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="v2-upload.md"\r\nContent-Type: text/markdown\r\n\r\n# v2 uploaded\r\n--${boundary}--\r\n`,
-    );
-    const okUpload = await sendHttp(loopback, `/api/v1/handoffs/${handoffId}/revise?asUser=true`, {
-      method: "POST",
-      bearer: sessionToken,
-      contentType: `multipart/form-data; boundary=${boundary}`,
-      rawBody: validUploadBody,
-    });
-    expect(okUpload.status).toBe(200);
-    expect(jsonOf(okUpload).data).toMatchObject({ revision: 2, rowVersion: 4 });
-
-    // 3) ReviseByPath on loopback API token (rowVersion 4 -> 5, revision 2 -> 3).
+    // 2) ReviseByPath on loopback API token (rowVersion 3 -> 4, revision 1 -> 2).
     const okByPath = await sendHttp(loopback, `/api/v1/handoffs/${handoffId}/revise`, {
       method: "POST",
       bearer: apiToken,
-      body: { path: v2, as: "sender", expectedRowVersion: 4 },
+      body: { path: v2, as: "sender", expectedRowVersion: 3 },
     });
     expect(okByPath.status).toBe(200);
-    expect(jsonOf(okByPath).data).toMatchObject({ revision: 3, rowVersion: 5 });
+    expect(jsonOf(okByPath).data).toMatchObject({ revision: 2, rowVersion: 4 });
 
     // Multi-shape Memo routes: explicit empty/malformed/unsupported Content-Type -> 422 CONFIG_INVALID (B3),
     // while JSON malformed UTF-8 / invalid JSON / >512 KiB preserve 422 MEMO_INVALID_INPUT and 413 MEMO_TOO_LARGE.

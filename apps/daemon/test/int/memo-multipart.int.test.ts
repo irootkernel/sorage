@@ -269,4 +269,19 @@ describe("authenticated Memo multipart transport", () => {
     await vi.waitFor(() => expect(spools(f)).toEqual([]));
     expect(inventory(f)).toEqual(before);
   });
+
+  it("rejects a multipart body that ends cleanly at EOF without a closing boundary and leaves no spool or Memo", async () => {
+    const f = await fixture();
+    const before = inventory(f);
+    const raw = Buffer.concat([
+      part("meta", JSON.stringify({ projectId: f.projectId, title: "Truncated EOF" })),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="body"\r\n\r\n`),
+      Buffer.alloc(90000, 0x78),
+    ]);
+    const refused = await f.call("/api/v1/memos", { method: "POST", headers, raw });
+    expect(refused.status).toBe(422);
+    expect(code(refused)).toBe("MEMO_INVALID_INPUT");
+    expect(inventory(f)).toEqual(before);
+    expect(spools(f)).toEqual([]);
+  });
 });

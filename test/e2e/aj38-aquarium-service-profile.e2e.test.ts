@@ -865,15 +865,20 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
       }
     }
 
-    // Exact 39/39 D16 remote operations; diagnostics.get, handoff.upload, handoff.revise.upload stay local_only.
+    // Exact 71 operations (39/39 D16 remote); session.exchange, handoff.upload, and handoff.revise.upload retired in M13.
+    expect(gul.operations.operations).toHaveLength(71);
+    for (const retiredId of ["session.exchange", "handoff.upload", "handoff.revise.upload"]) {
+      expect(
+        gul.operations.operations.find((op) => op.id === retiredId),
+        retiredId,
+      ).toBeUndefined();
+    }
     const remoteIds = gul.operations.operations
       .filter((op) => op.remote)
       .map((op) => op.id)
       .sort();
     expect(remoteIds).toEqual([...APPROVED_REMOTE_OPERATIONS].sort());
     expect(gul.op("diagnostics.get")).toMatchObject({ class: "local_only", remote: false });
-    expect(gul.op("handoff.upload")).toMatchObject({ class: "local_only", remote: false });
-    expect(gul.op("handoff.revise.upload")).toMatchObject({ class: "local_only", remote: false });
     expect(gul.op("handoff.revise.path")).toMatchObject({ class: "local_only", remote: false });
     expect(gul.op("handoff.revise.no_change")).toMatchObject({ class: "action", remote: false });
 
@@ -1383,64 +1388,11 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
           }),
       },
       {
-        label: "handoff.upload",
-        run: () =>
-          gul.invoke("handoff.upload", {
-            contentType: "multipart/form-data; boundary=----aj38",
-            rawBody: [
-              "------aj38",
-              'Content-Disposition: form-data; name="to"',
-              "",
-              "beta",
-              "------aj38",
-              'Content-Disposition: form-data; name="title"',
-              "",
-              "Blocked",
-              "------aj38",
-              'Content-Disposition: form-data; name="as"',
-              "",
-              "alpha",
-              "------aj38",
-              'Content-Disposition: form-data; name="file"; filename="blocked.md"',
-              "Content-Type: text/markdown",
-              "",
-              "# Blocked upload\n",
-              "------aj38--",
-              "",
-            ].join("\r\n"),
-          }),
-      },
-      {
         label: "handoff.revise.path",
         run: () =>
           gul.invoke("handoff.revise.path", {
             params: { id: notedHandoffId },
             body: { path: mdFile, expectedRowVersion: 2, asUser: true, allowExternalSource: true },
-          }),
-      },
-      {
-        label: "handoff.revise.upload",
-        run: () =>
-          gul.invoke("handoff.revise.upload", {
-            params: { id: notedHandoffId },
-            contentType: "multipart/form-data; boundary=----aj38rev",
-            rawBody: [
-              "------aj38rev",
-              'Content-Disposition: form-data; name="expectedRowVersion"',
-              "",
-              "2",
-              "------aj38rev",
-              'Content-Disposition: form-data; name="asUser"',
-              "",
-              "true",
-              "------aj38rev",
-              'Content-Disposition: form-data; name="file"; filename="revised.md"',
-              "Content-Type: text/markdown",
-              "",
-              "# Blocked revise upload\n",
-              "------aj38rev--",
-              "",
-            ].join("\r\n"),
           }),
       },
       {
@@ -1459,10 +1411,6 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
       {
         label: "token.rotate",
         run: () => gul.invoke("token.rotate", { body: { asUser: true } }),
-      },
-      {
-        label: "session.exchange",
-        run: () => gul.invoke("session.exchange", { body: { secret: "not-valid" } }),
       },
       {
         label: "project.create",
@@ -1494,6 +1442,40 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
         error: { code: "FORBIDDEN_ACTOR", message: CLIENT_LOCAL_ONLY_MESSAGE },
       });
     }
+
+    // Retired Web routes return exact real router outcomes on UDS (404 / 405 / 422) and unauthenticated loopback (401).
+    const udsTarget = { socketPath: gul.daemonRecord.socketPath };
+    const udsRetiredSession = await sendHttp(udsTarget, "/api/v1/session", {
+      method: "POST",
+      body: { secret: "not-valid" },
+    });
+    expect(udsRetiredSession.status).toBe(404);
+    expect(jsonOf(udsRetiredSession)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    const loopbackUnauthSession = await sendHttp(loopback, "/api/v1/session", {
+      method: "POST",
+      body: { secret: "not-valid" },
+    });
+    expect(loopbackUnauthSession.status).toBe(401);
+    expect(jsonOf(loopbackUnauthSession)).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
+
+    const udsRetiredUpload = await sendHttp(udsTarget, "/api/v1/handoffs/upload", {
+      method: "POST",
+      contentType: "multipart/form-data; boundary=----aj38",
+      rawBody:
+        '------aj38\r\nContent-Disposition: form-data; name="to"\r\n\r\nbeta\r\n------aj38\r\nContent-Disposition: form-data; name="file"; filename="blocked.md"\r\nContent-Type: text/markdown\r\n\r\n# Blocked\r\n------aj38--\r\n',
+    });
+    expect(udsRetiredUpload.status).toBe(405);
+    expect(jsonOf(udsRetiredUpload)).toMatchObject({ ok: false, error: { code: "METHOD_NOT_ALLOWED" } });
+
+    const udsRetiredReviseMultipart = await sendHttp(udsTarget, `/api/v1/handoffs/${notedHandoffId}/revise`, {
+      method: "POST",
+      contentType: "multipart/form-data; boundary=----aj38rev",
+      rawBody:
+        '------aj38rev\r\nContent-Disposition: form-data; name="file"; filename="revised.md"\r\nContent-Type: text/markdown\r\n\r\n# Blocked\r\n------aj38rev--\r\n',
+    });
+    expect(udsRetiredReviseMultipart.status).toBe(422);
+    expect(jsonOf(udsRetiredReviseMultipart)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+
     expect(readFileSync(join(home, "state", "api-token"), "utf8")).toBe(tokenBefore);
     expect(gul.extractListPage("project.list", jsonOf(await gul.invoke("project.list"))).items).toEqual(
       projectListBefore,

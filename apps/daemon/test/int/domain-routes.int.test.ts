@@ -23,11 +23,7 @@ import { createNodeInitPorts } from "@sorage/adapters/src/init-ports";
 import * as handoffCommandPorts from "@sorage/adapters/src/handoff-command-ports";
 import { openNodeDaemonDatabase } from "@sorage/adapters/src/daemon-command-ports";
 import * as sqliteConnections from "@sorage/adapters/src/sqlite/connection";
-import {
-  createNodeApiTokenStore,
-  createNodeTokenEntropy,
-  createNodeWebSecretStore,
-} from "@sorage/adapters/src/token-store";
+import { createNodeApiTokenStore } from "@sorage/adapters/src/token-store";
 import { appError, err, initializeInstallation, knownSchemaMaximum } from "@sorage/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSessionService } from "../../src/auth";
@@ -129,11 +125,7 @@ async function serveRoutes(
   const stateDir = join(home, "state");
   const tokenStore = createNodeApiTokenStore({ stateDir });
   tokenStore.ensure();
-  const sessionAuth = createSessionService({
-    token: tokenStore,
-    webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-    entropy: createNodeTokenEntropy(),
-  });
+  const sessionAuth = createSessionService({ token: tokenStore });
   const server = createDaemonServer({
     host: "127.0.0.1",
     port: freePortNumber,
@@ -204,11 +196,7 @@ beforeAll(async () => {
   const tokenStore = createNodeApiTokenStore({ stateDir });
   tokenStore.ensure();
   apiToken = tokenStore.read() as string;
-  const auth = createSessionService({
-    token: tokenStore,
-    webSecret: createNodeWebSecretStore({ stateDir, clock: { now: () => new Date() } }),
-    entropy: createNodeTokenEntropy(),
-  });
+  const auth = createSessionService({ token: tokenStore });
   const server = createDaemonServer({
     host: "127.0.0.1",
     port,
@@ -284,7 +272,7 @@ describe("the project surface", () => {
 });
 
 describe("the handoff lifecycle", () => {
-  it("creates from a path with the CLI token and refuses a session token", async () => {
+  it("creates from a path with the CLI token and refuses unauthenticated requests", async () => {
     const created = await call("/api/v1/handoffs/import-path", {
       method: "POST",
       bearer: apiToken,
@@ -296,25 +284,12 @@ describe("the handoff lifecycle", () => {
     revision = 1;
     rowVersion = 1;
 
-    // A browser session cannot use the path-based import (API-004).
-    const secret = createNodeWebSecretStore({
-      stateDir: join(home, "state"),
-      clock: { now: () => new Date() },
-    }).issue();
-    expect(secret.ok).toBe(true);
-    if (!secret.ok) return;
-    const exchanged = await call("/api/v1/session", {
-      method: "POST",
-      body: { secret: secret.value.secret },
-    });
-    const sessionToken = json(exchanged).data.token as string;
     const refused = await call("/api/v1/handoffs/import-path", {
       method: "POST",
-      bearer: sessionToken,
       body: { to: ["web-app"], title: "Brief", path: join(senderDir, "brief.md"), asUser: true },
     });
-    expect(refused.status).toBe(403);
-    expect(json(refused)).toMatchObject({ error: { code: "FORBIDDEN_ACTOR" } });
+    expect(refused.status).toBe(401);
+    expect(json(refused)).toMatchObject({ error: { code: "UNAUTHENTICATED" } });
   });
 
   it("lists, reads, and serves Artifact content with Range and ETag", async () => {
@@ -487,31 +462,13 @@ describe("the handoff lifecycle", () => {
     expect(noteWhilePresent.status).toBe(200);
     expect(json(noteWhilePresent).data).toMatchObject({ body: "Tighten", authorKind: "registered_project" });
 
-    // A browser session token: section 18.5 documents the multipart shape for the
-    // browser, so the route must accept it rather than the CLI token only.
-    const secret = createNodeWebSecretStore({
-      stateDir: join(home, "state"),
-      clock: { now: () => new Date() },
-    }).issue();
-    expect(secret.ok).toBe(true);
-    if (!secret.ok) return;
-    const exchanged = await call("/api/v1/session", { method: "POST", body: { secret: secret.value.secret } });
-    const browser = json(exchanged).data.token as string;
-
-    const boundary = "revise-boundary-1a";
-    const multipartBody = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="expectedRowVersion"\r\n\r\n2\r\n`),
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="revision.md"\r\nContent-Type: text/markdown\r\n\r\n`,
-      ),
-      Buffer.from("# revised through the browser\n"),
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ]);
+    // Revise by local path with the Installation API token (section 18.5).
+    const revisionFile = join(senderDir, "revision.md");
+    writeFileSync(revisionFile, "# revised through JSON path\n");
     const revised = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
       method: "POST",
-      bearer: browser,
-      rawBody: multipartBody,
-      extra: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      bearer: apiToken,
+      body: { path: revisionFile, allowExternalSource: true, expectedRowVersion: 2 },
     });
     expect(revised.status).toBe(200);
     expect(json(revised).data.revision).toBe(2);
@@ -697,12 +654,6 @@ describe("the Idempotency-Key replay (API-012)", () => {
     expect(json(different)).toMatchObject({ error: { code: "IDEMPOTENCY_CONFLICT" } });
   });
   it("replays the stored response before any Row Version precondition", async () => {
-    const secret2 = createNodeWebSecretStore({
-      stateDir: join(home, "state"),
-      clock: { now: () => new Date() },
-    }).issue();
-    expect(secret2.ok).toBe(true);
-    if (!secret2.ok) return;
     const key = "11111111-2222-4333-8444-555555555555";
     const created = await call("/api/v1/handoffs/import-path", {
       method: "POST",
@@ -782,15 +733,6 @@ describe("matrix rows 10 and 11: hostile content types never render inline (WEB-
     expect(String(served.headers["content-type"])).toContain("text/");
     expect(String(served.headers["content-type"])).not.toContain("html");
     expect(served.body).toContain("<script>alert(3)</script>");
-    // The client script builds DOM nodes exclusively through textContent (never
-    // innerHTML, and without double-escaping HTML entities); the CSP of row 9
-    // blocks external image loads.
-    const script = await call("/assets/app.js", { bearer: null });
-    expect(script.status).toBe(200);
-    expect(script.body).not.toContain("innerHTML");
-    expect(script.body).toContain("renderMarkdownSafe");
-    expect(script.body).toContain("node.textContent =");
-    expect(script.body).not.toContain('replace(/</g, "&lt;")');
   });
 });
 
@@ -1800,18 +1742,6 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
     ]);
   }
 
-  async function issueBrowserToken(): Promise<string> {
-    const secret = createNodeWebSecretStore({
-      stateDir: join(home, "state"),
-      clock: { now: () => new Date() },
-    }).issue();
-    expect(secret.ok).toBe(true);
-    if (!secret.ok) throw new Error("secret issue failed");
-    const exchanged = await call("/api/v1/session", { method: "POST", body: { secret: secret.value.secret } });
-    expect(exchanged.status).toBe(200);
-    return json(exchanged).data.token as string;
-  }
-
   it("enforces asUser: true on archive, unarchive and deletion-reject and records deletion-reject reason (#1)", async () => {
     const created = await call("/api/v1/handoffs/import-path", {
       method: "POST",
@@ -1948,7 +1878,7 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
     }
   });
 
-  it("allows multipart revise above 1 MiB up to artifact.maxBytes with and without Idempotency-Key and aborts oversized files (#2)", async () => {
+  it("allows path revise above 1 MiB up to artifact.maxBytes with and without Idempotency-Key, refuses oversized files, and rejects retired multipart revise (#2, RET-002)", async () => {
     const created = await call("/api/v1/handoffs/import-path", {
       method: "POST",
       bearer: apiToken,
@@ -1964,14 +1894,23 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
     });
     expect(note1.status).toBe(200);
 
-    const browser = await issueBrowserToken();
+    // Retired multipart revise fails 422 CONFIG_INVALID before effect with zero spools.
+    const retiredMultipart = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
+      method: "POST",
+      bearer: apiToken,
+      rawBody: multipartReviseBody("revise-retired", 2, "retired.md", Buffer.from("# Retired\n")),
+      extra: { "content-type": "multipart/form-data; boundary=revise-retired" },
+    });
+    expect(retiredMultipart.status).toBe(422);
+    expect(json(retiredMultipart)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+
     const payloadA = Buffer.from(`# Large revision A\n${"a".repeat(1_200_000)}\n`);
-    const boundaryA = "revise-large-no-key";
+    const fileA = join(senderDir, "large-a.md");
+    writeFileSync(fileA, payloadA);
     const revisedNoKey = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
       method: "POST",
-      bearer: browser,
-      rawBody: multipartReviseBody(boundaryA, 2, "large-a.md", payloadA),
-      extra: { "content-type": `multipart/form-data; boundary=${boundaryA}` },
+      bearer: apiToken,
+      body: { path: fileA, allowExternalSource: true, expectedRowVersion: 2 },
     });
     expect(revisedNoKey.status, revisedNoKey.body).toBe(200);
     expect(json(revisedNoKey).data.revision).toBe(2);
@@ -1990,23 +1929,24 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
 
     const key = "14800002-1111-4222-8333-444444444444";
     const payloadB = Buffer.from(`# Large revision B\n${"b".repeat(1_250_000)}\n`);
-    const boundaryB = "revise-large-with-key";
-    const bodyB = multipartReviseBody(boundaryB, 4, "large-b.md", payloadB);
+    const fileB = join(senderDir, "large-b.md");
+    const fileC = join(senderDir, "large-c.md");
+    writeFileSync(fileB, payloadB);
+    writeFileSync(fileC, Buffer.from(`# Different\n${"c".repeat(1_250_000)}\n`));
     const revisedWithKey = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
       method: "POST",
-      bearer: browser,
-      rawBody: bodyB,
-      extra: { "content-type": `multipart/form-data; boundary=${boundaryB}`, "idempotency-key": key },
+      bearer: apiToken,
+      body: { path: fileB, allowExternalSource: true, expectedRowVersion: 4 },
+      extra: { "idempotency-key": key },
     });
     expect(revisedWithKey.status, revisedWithKey.body).toBe(200);
     expect(json(revisedWithKey).data.revision).toBe(3);
 
-    const retryBoundary = "revise-regenerated-boundary";
     const replayed = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
       method: "POST",
-      bearer: browser,
-      rawBody: multipartReviseBody(retryBoundary, 4, "large-b.md", payloadB),
-      extra: { "content-type": `multipart/form-data; boundary=${retryBoundary}`, "idempotency-key": key },
+      bearer: apiToken,
+      body: { path: fileB, allowExternalSource: true, expectedRowVersion: 4 },
+      extra: { "idempotency-key": key },
     });
     expect(replayed.status).toBe(200);
     expect(json(replayed).data).toMatchObject({ revision: 3, replayed: true });
@@ -2014,9 +1954,9 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
 
     const conflicted = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
       method: "POST",
-      bearer: browser,
-      rawBody: multipartReviseBody(boundaryB, 4, "large-b.md", Buffer.from(`# Different\n${"c".repeat(1_250_000)}\n`)),
-      extra: { "content-type": `multipart/form-data; boundary=${boundaryB}`, "idempotency-key": key },
+      bearer: apiToken,
+      body: { path: fileC, allowExternalSource: true, expectedRowVersion: 4 },
+      extra: { "idempotency-key": key },
     });
     expect(conflicted.status).toBe(409);
     expect(json(conflicted)).toMatchObject({ ok: false, error: { code: "IDEMPOTENCY_CONFLICT" } });
@@ -2042,11 +1982,12 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
       });
       expect(note3.status).toBe(200);
 
+      const fileTooBig = join(senderDir, "too-big.md");
+      writeFileSync(fileTooBig, Buffer.alloc(1_200_000, 0x78));
       const tooBig = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
         method: "POST",
-        bearer: browser,
-        rawBody: multipartReviseBody("revise-too-big", 6, "too-big.md", Buffer.alloc(1_200_000, 0x78)),
-        extra: { "content-type": "multipart/form-data; boundary=revise-too-big" },
+        bearer: apiToken,
+        body: { path: fileTooBig, allowExternalSource: true, expectedRowVersion: 6 },
       });
       expect(tooBig.status).toBe(413);
       expect(json(tooBig)).toMatchObject({ ok: false, error: { code: "ARTIFACT_TOO_LARGE" } });
@@ -2173,6 +2114,34 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
     });
     expect(allowedUser.status).toBe(201);
     expect(countHandoffs()).toBe(before + 1);
+  });
+
+  it("refuses missing, empty, and whitespace-only titles on import-path with HTTP 422 and zero Handoffs created (HND-002)", async () => {
+    const countHandoffs = () => {
+      const db = new DatabaseSync(join(home, "state", "sorage.sqlite3"));
+      try {
+        return Number((db.prepare("SELECT COUNT(*) AS n FROM handoffs").get() as { n: number }).n);
+      } finally {
+        db.close();
+      }
+    };
+    const before = countHandoffs();
+
+    const cases: Array<Record<string, unknown>> = [
+      { to: ["web-app"], body: "missing title body", asUser: true },
+      { to: ["web-app"], title: "", body: "empty title body", asUser: true },
+      { to: ["web-app"], title: "   ", body: "whitespace title body", asUser: true },
+    ];
+    for (const payload of cases) {
+      const refused = await call("/api/v1/handoffs/import-path", {
+        method: "POST",
+        bearer: apiToken,
+        body: payload,
+      });
+      expect(refused.status).toBe(422);
+      expect(json(refused)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+    }
+    expect(countHandoffs()).toBe(before);
   });
 });
 
@@ -2356,38 +2325,8 @@ describe("Handoff timeline bound parity (CLI-023, WEB-004, TASK-171)", () => {
   });
 });
 
-describe("TASK-176 path-based revise API-token gate (API-004)", () => {
-  async function issueSessionToken(): Promise<string> {
-    const secret = createNodeWebSecretStore({
-      stateDir: join(home, "state"),
-      clock: { now: () => new Date() },
-    }).issue();
-    expect(secret.ok).toBe(true);
-    if (!secret.ok) throw new Error("failed to issue web secret");
-    const exchanged = await call("/api/v1/session", { method: "POST", body: { secret: secret.value.secret } });
-    expect(exchanged.status).toBe(200);
-    return json(exchanged).data.token as string;
-  }
-
-  function snapshotDomainTables(): Record<string, unknown[]> {
-    const db = new DatabaseSync(join(home, "state", "sorage.sqlite3"), { readOnly: true });
-    try {
-      return {
-        handoffs: db.prepare("SELECT * FROM handoffs ORDER BY rowid").all(),
-        artifacts: db.prepare("SELECT * FROM artifacts ORDER BY rowid").all(),
-        records: db.prepare("SELECT * FROM content_records ORDER BY rowid").all(),
-        notes: db.prepare("SELECT * FROM review_notes ORDER BY rowid").all(),
-        events: db.prepare("SELECT * FROM events ORDER BY rowid").all(),
-        intents: db.prepare("SELECT * FROM pending_fs_ops ORDER BY rowid").all(),
-        receipts: db.prepare("SELECT * FROM idempotency_keys ORDER BY rowid").all(),
-        deletionRequests: db.prepare("SELECT * FROM deletion_requests ORDER BY rowid").all(),
-      };
-    } finally {
-      db.close();
-    }
-  }
-
-  it("refuses session-token JSON path and external-source revise before reading any source while preserving API-token and session shapes", async () => {
+describe("TASK-176 / TASK-185 path-based revise API-token workflow (API-004, RET-002)", () => {
+  it("enforces workspace boundary, allows external-source override + replay on API token, and rejects retired multipart revise", async () => {
     const reviseSenderDir = join(home, "revise-gate-sender");
     const reviseExternalDir = join(home, "revise-gate-external");
     mkdirSync(reviseSenderDir, { recursive: true });
@@ -2395,7 +2334,6 @@ describe("TASK-176 path-based revise API-token gate (API-004)", () => {
     const initialFile = join(reviseSenderDir, "v1.md");
     const inWorkspaceV2 = join(reviseSenderDir, "v2.md");
     const externalV3 = join(reviseExternalDir, "external-v3.md");
-    const nonexistentPath = join(home, "never-created-revise-probe.md");
     writeFileSync(initialFile, "# Revision 1\n", "utf8");
     writeFileSync(inWorkspaceV2, "# Revision 2 in workspace\n", "utf8");
     writeFileSync(externalV3, "# Revision 3 outside workspace\n", "utf8");
@@ -2428,124 +2366,48 @@ describe("TASK-176 path-based revise API-token gate (API-004)", () => {
     });
     expect(noted.status, noted.body).toBe(200);
 
-    const sessionToken = await issueSessionToken();
-    const importPathRefusal = await call("/api/v1/handoffs/import-path", {
-      method: "POST",
-      bearer: sessionToken,
-      body: { to: ["web-app"], title: "Blocked", path: initialFile, asUser: true },
-    });
-    expect(importPathRefusal.status).toBe(403);
-    const expectedRefusal = json(importPathRefusal).error as { code: string; message: string };
-    expect(expectedRefusal.code).toBe("FORBIDDEN_ACTOR");
-
-    const beforeRefusals = snapshotDomainTables();
-    const refusalCases: Array<{
-      name: string;
-      body: Record<string, unknown>;
-      extra?: Record<string, string>;
-    }> = [
-      {
-        name: "in-workspace path as sender",
-        body: { path: inWorkspaceV2, as: "revise-gate-sender", expectedRowVersion: 2 },
-      },
-      {
-        name: "external path with allowExternalSource true",
-        body: { path: externalV3, allowExternalSource: true, asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "external path with allowExternalSource false",
-        body: { path: externalV3, allowExternalSource: false, asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "nonexistent path refused before filesystem read",
-        body: { path: nonexistentPath, asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "directory path refused before source stat",
-        body: { path: reviseSenderDir, asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "mixed path and noChange payload",
-        body: { path: inWorkspaceV2, noChange: true, reason: "mixed", asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "noChange carrying allowExternalSource true",
-        body: { noChange: true, reason: "kept", allowExternalSource: true, asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "noChange carrying allowExternalSource false",
-        body: { noChange: true, reason: "kept", allowExternalSource: false, asUser: true, expectedRowVersion: 2 },
-      },
-      {
-        name: "path without actor context",
-        body: { path: inWorkspaceV2, expectedRowVersion: 2 },
-      },
-      {
-        name: "path with conflicting header and body idempotency keys",
-        body: { path: inWorkspaceV2, idempotencyKey: "body-key", asUser: true, expectedRowVersion: 2 },
-        extra: { "idempotency-key": "header-key" },
-      },
-    ];
-
-    for (const testCase of refusalCases) {
-      const refused = await call(`/api/v1/handoffs/${id}/revise`, {
-        method: "POST",
-        bearer: sessionToken,
-        body: testCase.body,
-        ...(testCase.extra !== undefined ? { extra: testCase.extra } : {}),
-      });
-      expect(refused.status, `${testCase.name}: ${refused.body}`).toBe(403);
-      expect(json(refused).error, testCase.name).toMatchObject({
-        code: expectedRefusal.code,
-        message: expectedRefusal.message,
-      });
-    }
-    expect(snapshotDomainTables()).toEqual(beforeRefusals);
-    const unchanged = await call(`/api/v1/handoffs/${id}?asUser=true`, { bearer: apiToken });
-    expect(json(unchanged).data).toMatchObject({ revision: 1, rowVersion: 2, reviewState: "changes_requested" });
-
-    // Session token keeps JSON no-change resolution.
-    const sessionNoChange = await call(`/api/v1/handoffs/${id}/revise`, {
-      method: "POST",
-      bearer: sessionToken,
-      body: { noChange: true, reason: "No document edit needed", asUser: true, expectedRowVersion: 2 },
-    });
-    expect(sessionNoChange.status, sessionNoChange.body).toBe(200);
-    expect(json(sessionNoChange).data).toMatchObject({ revision: 1, rowVersion: 3, reviewState: "awaiting_recipient" });
-
-    // Session token keeps multipart upload revision.
-    const boundary = "task-176-session-multipart";
+    // Retired multipart revise is rejected with 422 CONFIG_INVALID.
+    const boundary = "task-185-retired-multipart";
     const multipartBody = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="expectedRowVersion"\r\n\r\n3\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="expectedRowVersion"\r\n\r\n2\r\n`),
       Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="session-upload.md"\r\nContent-Type: text/markdown\r\n\r\n`,
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upload.md"\r\nContent-Type: text/markdown\r\n\r\n`,
       ),
-      Buffer.from("# Revised via browser upload\n"),
+      Buffer.from("# Retired multipart\n"),
       Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
-    const sessionMultipart = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
+    const retiredMultipart = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
       method: "POST",
-      bearer: sessionToken,
+      bearer: apiToken,
       rawBody: multipartBody,
       extra: { "content-type": `multipart/form-data; boundary=${boundary}` },
     });
-    expect(sessionMultipart.status, sessionMultipart.body).toBe(200);
-    expect(json(sessionMultipart).data).toMatchObject({ revision: 2, rowVersion: 4 });
+    expect(retiredMultipart.status, retiredMultipart.body).toBe(422);
+    expect(json(retiredMultipart)).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
+
+    // API token keeps JSON no-change resolution.
+    const apiNoChange = await call(`/api/v1/handoffs/${id}/revise`, {
+      method: "POST",
+      bearer: apiToken,
+      body: { noChange: true, reason: "No document edit needed", asUser: true, expectedRowVersion: 2 },
+    });
+    expect(apiNoChange.status, apiNoChange.body).toBe(200);
+    expect(json(apiNoChange).data).toMatchObject({ revision: 1, rowVersion: 3, reviewState: "awaiting_recipient" });
 
     // API token keeps in-workspace JSON path revision.
     const apiWorkspaceRevise = await call(`/api/v1/handoffs/${id}/revise`, {
       method: "POST",
       bearer: apiToken,
-      body: { path: realpathSync(inWorkspaceV2), as: "revise-gate-sender", expectedRowVersion: 4 },
+      body: { path: realpathSync(inWorkspaceV2), as: "revise-gate-sender", expectedRowVersion: 3 },
     });
     expect(apiWorkspaceRevise.status, apiWorkspaceRevise.body).toBe(200);
-    expect(json(apiWorkspaceRevise).data).toMatchObject({ revision: 3, rowVersion: 5, replayed: false });
+    expect(json(apiWorkspaceRevise).data).toMatchObject({ revision: 2, rowVersion: 4, replayed: false });
 
     // API token enforces workspace boundary without allowExternalSource and accepts it with the override + replay.
     const apiExternalRefused = await call(`/api/v1/handoffs/${id}/revise`, {
       method: "POST",
       bearer: apiToken,
-      body: { path: realpathSync(externalV3), as: "revise-gate-sender", expectedRowVersion: 5 },
+      body: { path: realpathSync(externalV3), as: "revise-gate-sender", expectedRowVersion: 4 },
     });
     expect(apiExternalRefused.status, apiExternalRefused.body).toBe(403);
     expect(json(apiExternalRefused).error.code).toBe("SOURCE_OUTSIDE_WORKSPACE");
@@ -2555,10 +2417,10 @@ describe("TASK-176 path-based revise API-token gate (API-004)", () => {
       method: "POST",
       bearer: apiToken,
       extra: { "idempotency-key": replayKey },
-      body: { path: externalV3, allowExternalSource: true, as: "revise-gate-sender", expectedRowVersion: 5 },
+      body: { path: externalV3, allowExternalSource: true, as: "revise-gate-sender", expectedRowVersion: 4 },
     });
     expect(apiExternalAllowed.status, apiExternalAllowed.body).toBe(200);
-    expect(json(apiExternalAllowed).data).toMatchObject({ revision: 4, rowVersion: 6, replayed: false });
+    expect(json(apiExternalAllowed).data).toMatchObject({ revision: 3, rowVersion: 5, replayed: false });
 
     const apiReplayed = await call(`/api/v1/handoffs/${id}/revise`, {
       method: "POST",
@@ -2569,18 +2431,5 @@ describe("TASK-176 path-based revise API-token gate (API-004)", () => {
     expect(apiReplayed.status, apiReplayed.body).toBe(200);
     expect(json(apiReplayed).data).toEqual({ ...json(apiExternalAllowed).data, replayed: true });
     expect(apiReplayed.headers["x-request-id"]).not.toBe(apiExternalAllowed.headers["x-request-id"]);
-
-    // A browser session cannot replay a committed API-token path revise receipt either.
-    const sessionReplayBlocked = await call(`/api/v1/handoffs/${id}/revise`, {
-      method: "POST",
-      bearer: sessionToken,
-      extra: { "idempotency-key": replayKey },
-      body: { path: externalV3, allowExternalSource: true, as: "revise-gate-sender" },
-    });
-    expect(sessionReplayBlocked.status, sessionReplayBlocked.body).toBe(403);
-    expect(json(sessionReplayBlocked).error).toMatchObject({
-      code: expectedRefusal.code,
-      message: expectedRefusal.message,
-    });
   });
 });
