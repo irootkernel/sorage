@@ -4,8 +4,11 @@ import type { Command } from "commander";
 import { describe, expect, it } from "vitest";
 import { buildProgram } from "../../src/program";
 
-/** The shipped Channel catalog is the nine executable leaf commands; group commands are not catalog entries. */
-const catalogPath = fileURLToPath(new URL("../../../../skills/use-sorage/references/channels.md", import.meta.url));
+/** The shipped Channel catalogs split the nine executable leaf commands cleanly by role: Supervisor (`main`) and Worker/Judge. */
+const superviseCatalogPath = fileURLToPath(new URL("../../../../skills/supervise-channel/SKILL.md", import.meta.url));
+const reportCatalogPath = fileURLToPath(new URL("../../../../skills/report-channel/SKILL.md", import.meta.url));
+const supervisorLeafNames = ["ack", "add", "close", "create", "list", "messages", "remove", "show"];
+const reporterLeafNames = ["post"];
 
 interface CatalogLine {
   path: string;
@@ -75,7 +78,9 @@ function parseCatalog(text: string): CatalogLine[] {
   return lines;
 }
 
-const catalog = parseCatalog(readFileSync(catalogPath, "utf8"));
+const superviseCatalog = parseCatalog(readFileSync(superviseCatalogPath, "utf8"));
+const reportCatalog = parseCatalog(readFileSync(reportCatalogPath, "utf8"));
+const catalog = [...superviseCatalog, ...reportCatalog];
 const program = buildProgramForTest();
 const leaves = leafCommandsOf(channelGroupOf(program));
 const rootFlags = rootFlagsOf(program);
@@ -83,8 +88,19 @@ const catalogByPath = new Map<string, CatalogLine[]>();
 for (const line of catalog) catalogByPath.set(line.path, [...(catalogByPath.get(line.path) ?? []), line]);
 const flagsOf = (path: string): string[] => (catalogByPath.get(path) ?? []).flatMap((line) => line.flags);
 
-describe("the shipped Channel catalog", () => {
-  it("covers exactly the executable leaf Channel commands", () => {
+describe("the shipped role-isolated Channel catalogs", () => {
+  it("isolates Supervisor and Worker/Judge leaf commands with no overlap", () => {
+    const supervisePaths = [...new Set(superviseCatalog.map((line) => line.path))].sort();
+    const reportPaths = [...new Set(reportCatalog.map((line) => line.path))].sort();
+    expect(supervisePaths).toEqual(supervisorLeafNames);
+    expect(supervisePaths).not.toContain("post");
+    expect(reportPaths).toEqual(reporterLeafNames);
+    for (const supervisorLeaf of supervisorLeafNames) {
+      expect(reportPaths).not.toContain(supervisorLeaf);
+    }
+  });
+
+  it("covers exactly the executable leaf Channel commands across both skills", () => {
     expect([...catalogByPath.keys()].sort()).toEqual([...leaves.keys()].sort());
   });
 
