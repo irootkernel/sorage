@@ -8,7 +8,7 @@ The repository root [README](../README.md) introduces Sorage to users. The root 
 - **Delivery scope:** Sorage
 - **Canonical roadmap:** [roadmap/README.md](roadmap/README.md)
 - **Language:** English for the root README, changelog, and all Markdown under `docs/`
-- **Source of Truth version:** `0.16.0`
+- **Source of Truth version:** `0.17.0`
 
 ## Role ownership
 
@@ -82,7 +82,7 @@ Master's 2026-11-29 Aquarium cockpit decisions make Gul the single human fronten
 
 ## M15 skill-split registration entrypoint
 
-Master's 2026-12-27 registration adds [EPIC-029](roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (`TASK-194` through `TASK-197`) in milestone `M15` with [Proposed ADR-0045](architecture-decision-records/README.md#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration), [the shared skill-split and size-cap dossier](todo/skill-split-and-size-cap-dossier.md), and [governance section 22](governance/README.md#22-m15-skill-split-registration-boundary). Registration updates planning records and `sot-check` milestone support only; `TASK-194` owns design adoption and populated citations, and the roadmap alone records lifecycle and eligibility.
+Master's 2026-12-27 registration adds [EPIC-029](roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (`TASK-194` through `TASK-197`) in milestone `M15` under [accepted ADR-0045](architecture-decision-records/README.md#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration) (adopted by `TASK-194` with `CHN-015`, five-skill `GEN-011`/`GEN-016`/`GEN-020` scope, `CHN-010` and `HPR-015` amendments, and [Gate M15](specs/testing-and-acceptance.md#916-gate-m15-shipped-skill-split-and-use-sorage-diet-epic-029-scope)), [the shared skill-split and size-cap dossier](todo/skill-split-and-size-cap-dossier.md), and [governance section 22](governance/README.md#22-m15-skill-split-registration-boundary). The roadmap alone records lifecycle and eligibility.
 
 ## Source of Truth precedence
 

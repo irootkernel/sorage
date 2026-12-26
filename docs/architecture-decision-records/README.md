@@ -586,6 +586,10 @@ The entity keeps the name "Handoff", and the interoperability documentation stat
 
 Sorage ships start-exchange and join-exchange as independently usable local policies with identical bundled guidance. Existing use-sorage ownership continues. See [ADR-0037](#adr-0037-exchange-as-a-separate-peer-collaboration-domain-in-m10).
 
+### Amendment (2026-12-27, ADR-0045, TASK-194): five-skill taxonomy
+
+From milestone `M15`, Sorage ships five standalone coding-host skill directories: `use-sorage` (focused Handoff, Project Memo, and Project lookup), `supervise-channel` (Supervisor/`main`), `report-channel` (Worker/Judge), `start-exchange`, and `join-exchange`. `GEN-011`, `GEN-016`, and `GEN-020` bind all five skills; `GEN-015` remains unchanged. See [ADR-0045](#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration).
+
 ## ADR-0019: Three milestones and roadmap governance
 
 - **Status:** Accepted (release-tag naming partially superseded by ADR-0023)
@@ -1154,6 +1158,10 @@ ADR-0035 extends shared M9 delivery with EPIC-019. Append schema 12 after the un
 
 Exchange uses the shared classification and streamed limit under SHR-002, with state-scoped disposable files outside the Vault worktree. The backup advances the one global format under SHR-010. See [ADR-0037](#adr-0037-exchange-as-a-separate-peer-collaboration-domain-in-m10).
 
+### Amendment (2026-12-27, ADR-0045, TASK-194): role-isolated Channel skills
+
+Channel agent guidance moves out of `skills/use-sorage/references/channels.md` into standalone `skills/supervise-channel/SKILL.md` (`main` lifecycle, wait, `ack`, `close`, `list`, `show`, `relay_request` mediation; `channel_post` forbidden) and standalone single-file `skills/report-channel/SKILL.md` (Worker/Judge `channel_post` only). Channel runtime, storage, CLI, MCP, and HTTP contracts remain unchanged. See [ADR-0045](#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration).
+
 ## ADR-0031: Legacy short Artifact identifiers and format-3 acceptance
 
 - **Status:** Accepted (2026-10-18)
@@ -1530,6 +1538,10 @@ Covered Exchange read operations use the existing RDR-001/002 storage admission 
 
 [ADR-0044](#adr-0044-aquarium-correlation-references-in-m14) extends the published MCP tool catalogue additively with optional `context_refs?: string[]` on `handoff_send` and `memo_add` (validated fail-closed with JSON-RPC `-32602` before spawning any child process for non-array, non-string, malformed, oversized >256-byte, or >16 pre-deduplication inputs; `CTX-002`, `CTX-008`), returns verbatim `context_refs: string[]` in Handoff (`HandoffView`) and Memo (`MemoDetail`/`MemoSummary`) read tool envelopes while keeping `SendOutcome` unchanged (`CTX-007`), and enforces D13 / Interface Set v1 §7.4 process isolation: the long-lived `sorage mcp` server MUST NEVER read `AQUARIUM_CONTEXT` and MUST strip `AQUARIUM_CONTEXT` from the environment of every spawned child process (both tool children and Exchange-keeper children) so ambient context from the server's environment never leaks into MCP-initiated commands ([interface section 44.7](../specs/interfaces-and-operations.md#447-cli-mcp-and-daemon-http-explicit-carriers-d13-r1-28-openapi-31-capabilities)). All tool names, annotations, zero-write read semantics, and workspace confinement rules remain unchanged.
 
+### Amendment (2026-12-27, ADR-0045, TASK-194): retire duplicated MCP schema tables in skills
+
+Markdown four-column MCP schema tables and prose-matching `assertCatalogue` tests are retired from shipped skills in favor of authoritative `sorage mcp` `tools/list` JSON schemas, offline CLI `--help`, and structural/worked-example schema validation tests. The 59-tool MCP catalogue, annotations, zero-write reads, and `AJ-29` two-worker `codex exec -s read-only` observation model remain unchanged, with `main` consuming `supervise-channel` and Workers consuming `report-channel`. See [ADR-0045](#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration).
+
 ## ADR-0035: Handoff processing status and recipient comment
 
 - **Status:** Accepted (2026-10-27; proposed 2026-10-27)
@@ -1583,6 +1595,10 @@ A sender can distinguish current-version reading, acceptance and actual processi
 ### Amendment (2026-11-20) for M10 Exchange
 
 Handoff reporting remains schema 12 and format 4 at the upgrade boundary. Exchange appends schema 13 and advances the single global format to 5 without changing the Handoff representation. See [ADR-0037](#adr-0037-exchange-as-a-separate-peer-collaboration-domain-in-m10).
+
+### Amendment (2026-12-27, ADR-0045, TASK-194): retire legacy `review set` authoring guidance in `use-sorage`
+
+`HPR-015` is amended so `skills/use-sorage/references/handoffs.md` directs new feedback exclusively to `comment set --purpose` and explicitly forbids calling `review set` / `handoff_review_set` for new feedback, while stating in one sentence that historical records may carry a legacy `review` field. `GEN-015` (`review show` before `revise`) and all runtime/API/CLI reporting contracts remain unchanged. See [ADR-0045](#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration).
 
 ## ADR-0036: Pre-release simplification and proportionate verification
 
@@ -2058,8 +2074,9 @@ In milestone M13 (`EPIC-027`, `TASK-185`), [ADR-0043](#adr-0043-web-ui-retiremen
 
 ## ADR-0045: Five-skill role-isolated taxonomy, schema-duplication retirement, and `architect`-Project collaboration
 
-- **Status:** Proposed
-- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Adopted:** 2026-12-27 by `TASK-194`.
+- **Date:** Proposed 2026-12-27; accepted 2026-12-27
 - **Design owner:** `TASK-194` under [EPIC-029](../roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (registration boundary in [governance section 22](../governance/README.md#22-m15-skill-split-registration-boundary)).
 
 ### Context
@@ -2082,6 +2099,11 @@ Adopt a five-skill role-isolated taxonomy for Sorage with zero database migratio
 - **Add transitional shim or dual-location Channel instructions inside `use-sorage`.** Rejected: Aquarium adopts new Sorage releases atomically with matched binary and skill sets, so shims only retain bloat and ambiguity.
 - **Introduce a fifth `Consultation` domain or `--home` CLI flag for external Architect collaboration.** Rejected: Tether provides host-resident `term_exec` and `tether room` for live debates, while asynchronous plans and analysis requests reuse native Sorage Handoff and Memo commands against a bound `architect` Project.
 
+### Compatibility and migration impact
+
+- **Runtime, CLI, HTTP, MCP, OpenAPI, storage, and backup contracts: non-breaking (unchanged).** Zero SQLite schema migration, zero backup format change, zero daemon/OpenAPI change, zero CLI/HTTP DTO change, and zero MCP tool-catalogue change.
+- **Shipped-skill layout (`TASK-195`): breaking for skill-path consumers only.** Removing `skills/use-sorage/references/channels.md` and replacing it with standalone `skills/supervise-channel/SKILL.md` and `skills/report-channel/SKILL.md` requires coordinated atomic adoption of the five-skill layout (Aquarium cutover notes in `TASK-197`) with zero transitional shims.
+
 ### Consequences
 
-When `TASK-194` accepts this decision, `ADR-0018`, `ADR-0030`, `ADR-0034`, and `ADR-0035` receive dated amendments aligning shipped-skill scope and Channel/reporting guidance. All five shipped skills install uniformly onto coding hosts during separately authorized Aquarium adoption; runtime code, storage schemas, backup formats, and MCP tool counts remain unchanged.
+`ADR-0018`, `ADR-0030`, `ADR-0034`, and `ADR-0035` carry dated `2026-12-27` amendments aligning shipped-skill scope and Channel/reporting guidance. `TASK-195` splits Channel skills, `TASK-196` refocuses `use-sorage` and replaces prose-matching tests, and `TASK-197` qualifies all five shipped skills with independent walkthroughs and Aquarium cutover notes. Runtime code, storage schemas, backup formats, daemon/OpenAPI contracts, and MCP tool counts remain unchanged.

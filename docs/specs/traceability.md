@@ -73,7 +73,7 @@ TASK-139 binds the initial EXC and affected shared rows to EPIC-021 and the M10 
 
 ### M15 skill-split registration
 
-[EPIC-029](../roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (`TASK-194` through `TASK-197`) is registered in milestone `M15` under [Proposed ADR-0045](../architecture-decision-records/README.md#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration) and [governance section 22](../governance/README.md#22-m15-skill-split-registration-boundary). Its Tasks temporarily use `None` in their `Requirements` cells until `TASK-194` adopts `ADR-0045`, adds `CHN-015`, updates the affected `GEN`, `CHN`, and `HPR` rows, and populates matching reverse-index entries.
+[EPIC-029](../roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (`TASK-194` through `TASK-197`) executes in milestone `M15` under [accepted ADR-0045](../architecture-decision-records/README.md#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration) and [governance section 22](../governance/README.md#22-m15-skill-split-registration-boundary). `TASK-194` adopted `ADR-0045`, added `CHN-015`, updated the affected `GEN`, `CHN`, and `HPR` rows, adopted Gate M15 (`EPIC-029` scope), and populated the matching reverse-index entries below; this adoption is normative design authority rather than implementation evidence.
 
 ## 3. Reverse index
 
@@ -95,16 +95,16 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `GEN-008` | M1 | `TASK-041` |
 | `GEN-009` | M1 | `TASK-002`, `TASK-136` |
 | `GEN-010` | M1 | `TASK-002`, `TASK-041`, `TASK-136`, `TASK-138` |
-| `GEN-011` | M1 | `TASK-039`, `TASK-082`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-160` |
+| `GEN-011` | M1 | `TASK-039`, `TASK-082`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-160`, `TASK-194`, `TASK-195`, `TASK-196`, `TASK-197` |
 | `GEN-012` | M1 | `TASK-008`, `TASK-065` |
 | `GEN-013` | M1 | `TASK-041`, `TASK-051`, `TASK-065` |
-| `GEN-014` | M1 | `TASK-039`, `TASK-082`, `TASK-103`, `TASK-125`, `TASK-133` |
-| `GEN-015` | M4 | `TASK-080`, `TASK-082`, `TASK-103` |
-| `GEN-016` | M8 | `TASK-103`, `TASK-104`, `TASK-139`, `TASK-145`, `TASK-146` |
-| `GEN-017` | M8 | `TASK-103`, `TASK-104` |
-| `GEN-018` | M8 | `TASK-103`, `TASK-104` |
-| `GEN-019` | M8 | `TASK-103`, `TASK-104` |
-| `GEN-020` | M8 | `TASK-103`, `TASK-104`, `TASK-125`, `TASK-133`, `TASK-136`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-160` |
+| `GEN-014` | M1 | `TASK-039`, `TASK-082`, `TASK-103`, `TASK-125`, `TASK-133`, `TASK-196`, `TASK-197` |
+| `GEN-015` | M4 | `TASK-080`, `TASK-082`, `TASK-103`, `TASK-194`, `TASK-196`, `TASK-197` |
+| `GEN-016` | M8 | `TASK-103`, `TASK-104`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-194`, `TASK-195`, `TASK-196`, `TASK-197` |
+| `GEN-017` | M8 | `TASK-103`, `TASK-104`, `TASK-196` |
+| `GEN-018` | M8 | `TASK-103`, `TASK-104`, `TASK-196` |
+| `GEN-019` | M8 | `TASK-103`, `TASK-104`, `TASK-196`, `TASK-197` |
+| `GEN-020` | M8 | `TASK-103`, `TASK-104`, `TASK-125`, `TASK-133`, `TASK-136`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-160`, `TASK-194`, `TASK-195`, `TASK-196`, `TASK-197` |
 | `INIT-001` | M1 | `TASK-009` |
 | `INIT-002` | M1 | `TASK-009` |
 | `INIT-003` | M1 | `TASK-012`, `TASK-043`, `TASK-118` |
@@ -229,7 +229,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `HND-023` | M1 | `TASK-029`, `TASK-084`, `TASK-187` |
 | `HND-024` | M1 | `TASK-030` |
 | `HND-025` | M1 | `TASK-028`, `TASK-081`, `TASK-130` |
-| `HND-026` | M1 | `TASK-038`, `TASK-039`, `TASK-082`, `TASK-086`, `TASK-103`, `TASK-151` |
+| `HND-026` | M1 | `TASK-038`, `TASK-039`, `TASK-082`, `TASK-086`, `TASK-103`, `TASK-151`, `TASK-196` |
 | `HND-027` | M11 | `TASK-147`, `TASK-149`, `TASK-163`, `TASK-164` |
 | `REV-001` | M1 | `TASK-027`, `TASK-128`, `TASK-130` |
 | `REV-002` | M1 | `TASK-031`, `TASK-128`, `TASK-130` |
@@ -384,8 +384,8 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `NFR-012` | M1 | `TASK-001`, `TASK-041`, `TASK-064`, `TASK-073`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-172`, `TASK-175`, `TASK-186` |
 | `NFR-013` | M1 | `TASK-001`, `TASK-041`, `TASK-064`, `TASK-077`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-162`, `TASK-172`, `TASK-186` |
 | `NFR-014` | M1 | `TASK-002`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-155`, `TASK-156`, `TASK-158`, `TASK-166`, `TASK-167`, `TASK-162`, `TASK-186` |
-| `NFR-015` | M1 | `TASK-008`, `TASK-065`, `TASK-076`, `TASK-080`, `TASK-083`, `TASK-085`, `TASK-096`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-147`, `TASK-160`, `TASK-166`, `TASK-161`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-168`, `TASK-175`, `TASK-177`, `TASK-183`, `TASK-184`, `TASK-188`, `TASK-189`, `TASK-193` |
-| `NFR-016` | M1 | `TASK-001`, `TASK-002`, `TASK-003`, `TASK-074`, `TASK-076`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-155`, `TASK-167`, `TASK-162`, `TASK-163`, `TASK-168`, `TASK-172`, `TASK-175`, `TASK-183`, `TASK-186`, `TASK-187`, `TASK-188`, `TASK-193` |
+| `NFR-015` | M1 | `TASK-008`, `TASK-065`, `TASK-076`, `TASK-080`, `TASK-083`, `TASK-085`, `TASK-096`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-147`, `TASK-160`, `TASK-166`, `TASK-161`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-168`, `TASK-175`, `TASK-177`, `TASK-183`, `TASK-184`, `TASK-188`, `TASK-189`, `TASK-193`, `TASK-194`, `TASK-197` |
+| `NFR-016` | M1 | `TASK-001`, `TASK-002`, `TASK-003`, `TASK-074`, `TASK-076`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-155`, `TASK-167`, `TASK-162`, `TASK-163`, `TASK-168`, `TASK-172`, `TASK-175`, `TASK-183`, `TASK-186`, `TASK-187`, `TASK-188`, `TASK-193`, `TASK-197` |
 | `NFR-017` | M1 | `TASK-001`, `TASK-064`, `TASK-135`, `TASK-138`, `TASK-162` |
 | `MEM-001` | M7 | `TASK-087`, `TASK-094` |
 | `MEM-002` | M7 | `TASK-089`, `TASK-090`, `TASK-094` |
@@ -406,7 +406,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `MEM-017` | M7 | `TASK-088`, `TASK-094` |
 | `MEM-018` | M7 | `TASK-088`, `TASK-094` |
 | `MEM-019` | M7 | `TASK-088`, `TASK-094` |
-| `MEM-020` | M7 | `TASK-093`, `TASK-094` |
+| `MEM-020` | M7 | `TASK-093`, `TASK-094`, `TASK-196`, `TASK-197` |
 | `MEM-021` | M7 | `TASK-089`, `TASK-093`, `TASK-094` |
 | `MEM-022` | M7 | `TASK-087`, `TASK-089`, `TASK-090`, `TASK-091`, `TASK-094` |
 | `MEM-023` | M7 | `TASK-088`, `TASK-092`, `TASK-093`, `TASK-094` |
@@ -449,11 +449,12 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `CHN-007` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-111`, `TASK-113`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-008` | M9 | `TASK-105`, `TASK-109`, `TASK-117`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-009` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126` |
-| `CHN-010` | M9 | `TASK-105`, `TASK-109`, `TASK-111`, `TASK-115`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-177`, `TASK-181` |
+| `CHN-010` | M9 | `TASK-105`, `TASK-109`, `TASK-111`, `TASK-115`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-177`, `TASK-181`, `TASK-194`, `TASK-195`, `TASK-197` |
 | `CHN-011` | M9 | `TASK-105`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-181` |
 | `CHN-012` | M9 | `TASK-111`, `TASK-113`, `TASK-114`, `TASK-115`, `TASK-116`, `TASK-117`, `TASK-118`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-013` | M9 | `TASK-121`, `TASK-123`, `TASK-126`, `TASK-181` |
 | `CHN-014` | M9 | `TASK-121`, `TASK-123`, `TASK-126` |
+| `CHN-015` | M15 | `TASK-194`, `TASK-195`, `TASK-197` |
 | `RDR-001` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-128`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138`, `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-151`, `TASK-159`, `TASK-181`, `TASK-182` |
 | `RDR-002` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-134`, `TASK-137`, `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-151`, `TASK-181`, `TASK-182` |
 | `RDR-003` | M9 | `TASK-121`, `TASK-122`, `TASK-126`, `TASK-134` |
@@ -479,7 +480,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `HPR-012` | M9 | `TASK-128`, `TASK-129`, `TASK-134`, `TASK-139`, `TASK-140`, `TASK-146` |
 | `HPR-013` | M9 | `TASK-128`, `TASK-130`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138`, `TASK-187` |
 | `HPR-014` | M9 | `TASK-128`, `TASK-132`, `TASK-134`, `TASK-184` |
-| `HPR-015` | M9 | `TASK-128`, `TASK-133`, `TASK-134` |
+| `HPR-015` | M9 | `TASK-128`, `TASK-133`, `TASK-134`, `TASK-194`, `TASK-196`, `TASK-197` |
 | `HPR-016` | M9 | `TASK-128`, `TASK-134` |
 | `EXC-001` | M10 | `TASK-139`, `TASK-141`, `TASK-145`, `TASK-146` |
 | `EXC-002` | M10 | `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146` |
