@@ -240,7 +240,7 @@ describe("sot-check", () => {
     expect(result.stderr).toContain("requirement EXC-001 (milestone M10) has no citing Task");
   });
 
-  it.each(["M11", "M12", "M13", "M14"])("accepts %s Tasks and their matching reverse index", (milestone) => {
+  it.each(["M11", "M12", "M13", "M14", "M15"])("accepts %s Tasks and their matching reverse index", (milestone) => {
     const result = runCheck(
       docFixture((root) => {
         for (const relative of [
@@ -256,22 +256,22 @@ describe("sot-check", () => {
     expect(result.status).toBe(0);
   });
 
-  it("rejects an unadopted milestone beyond M14", () => {
+  it("rejects an unadopted milestone beyond M15", () => {
     const result = runCheck(
       docFixture((root) => {
         const path = join(root, "docs", "roadmap", "README.md");
         writeFileSync(
           path,
-          readTheFile(path).replace("| `TASK-002` | Planned | M1 |", "| `TASK-002` | Planned | M15 |"),
+          readTheFile(path).replace("| `TASK-002` | Planned | M1 |", "| `TASK-002` | Planned | M16 |"),
         );
       }),
     );
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('invalid milestone "M15"');
+    expect(result.stderr).toContain('invalid milestone "M16"');
   });
 
   it.each([
-    ["an unadopted milestone", "M15"],
+    ["an unadopted milestone", "M16"],
     ["a misspelled milestone", "m11"],
     ["an empty milestone", ""],
   ])("reports a requirement row with %s instead of skipping it", (_label, milestone) => {
@@ -290,7 +290,7 @@ describe("sot-check", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("docs/specs/required-specification.md:6");
     expect(result.stderr).toContain(
-      `requirement GEN-002 has unsupported milestone ${JSON.stringify(milestone)}; expected M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, or Deferred`,
+      `requirement GEN-002 has unsupported milestone ${JSON.stringify(milestone)}; expected M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, M15, or Deferred`,
     );
     expect(result.stderr.split("requirement GEN-002 has unsupported milestone")).toHaveLength(2);
     // TASK-001 cites GEN-002 and the reverse index lists it, so a discarded row would surface here.
@@ -410,7 +410,7 @@ describe("sot-check", () => {
         const traceability = join(root, "docs", "specs", "traceability.md");
         writeFileSync(
           traceability,
-          readTheFile(traceability).replace("| `GEN-002` | M1 | `TASK-001` |", "| ` GEN-002 ` | M15 | `TASK-001` |"),
+          readTheFile(traceability).replace("| `GEN-002` | M1 | `TASK-001` |", "| ` GEN-002 ` | M16 | `TASK-001` |"),
         );
       }),
     );
@@ -485,14 +485,14 @@ describe("sot-check", () => {
         const traceability = join(root, "docs", "specs", "traceability.md");
         writeFileSync(
           traceability,
-          readTheFile(traceability).replace("| `GEN-002` | M1 | `TASK-001` |", "| `GEN-002` | M15 | `TASK-001` |"),
+          readTheFile(traceability).replace("| `GEN-002` | M1 | `TASK-001` |", "| `GEN-002` | M16 | `TASK-001` |"),
         );
       }),
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("docs/specs/traceability.md:8");
     expect(result.stderr).toContain(
-      'reverse-index row GEN-002 has unsupported milestone "M15"; expected M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, or Deferred',
+      'reverse-index row GEN-002 has unsupported milestone "M16"; expected M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, M15, or Deferred',
     );
     expect(result.stderr).not.toContain("missing its row for GEN-002");
   });
@@ -520,14 +520,14 @@ describe("sot-check", () => {
           traceability,
           readTheFile(traceability).replace(
             "| `GEN-002` | M1 | `TASK-001` |\n",
-            "| `GEN-002` | M1 | `TASK-001` |\n|  `GEN-002`  | M15 | `TASK-001` |\n",
+            "| `GEN-002` | M1 | `TASK-001` |\n|  `GEN-002`  | M16 | `TASK-001` |\n",
           ),
         );
       }),
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("docs/specs/traceability.md:9");
-    expect(result.stderr).toContain('reverse-index row GEN-002 has unsupported milestone "M15"');
+    expect(result.stderr).toContain('reverse-index row GEN-002 has unsupported milestone "M16"');
     expect(result.stderr).toContain("duplicate reverse-index row GEN-002");
   });
 
@@ -598,11 +598,11 @@ describe("sot-check", () => {
     const result = runCheck(
       docFixture((root) => {
         const path = join(root, "docs", "roadmap", "README.md");
-        writeFileSync(path, readTheFile(path).replace("| `TASK-002` | Planned | M1 |", "| `TASK-002` | Planned |M15|"));
+        writeFileSync(path, readTheFile(path).replace("| `TASK-002` | Planned | M1 |", "| `TASK-002` | Planned |M16|"));
       }),
     );
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Task TASK-002 has invalid milestone "M15"');
+    expect(result.stderr).toContain('Task TASK-002 has invalid milestone "M16"');
   });
 
   it.each([
@@ -787,7 +787,7 @@ describe("sot-check", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
-      'invalid milestone "0.1"; expected M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, or M14',
+      'invalid milestone "0.1"; expected M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, or M15',
     );
   });
 

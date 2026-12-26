@@ -138,6 +138,7 @@ const MILESTONE_ORDER = new Map([
   ["M12", 12],
   ["M13", 13],
   ["M14", 14],
+  ["M15", 15],
 ]);
 const TASK_MILESTONES = [...MILESTONE_ORDER.keys()];
 const REQUIREMENT_MILESTONES = [...TASK_MILESTONES, "Deferred"];

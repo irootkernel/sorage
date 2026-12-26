@@ -2055,3 +2055,33 @@ Sorage Handoffs and Memos become durably linkable across the Aquarium cockpit th
 ### Amendment (2026-12-26, ADR-0043, TASK-184): retirement of `POST /api/v1/handoffs/upload` carrier in M13
 
 In milestone M13 (`EPIC-027`, `TASK-185`), [ADR-0043](#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) retires `POST /api/v1/handoffs/upload` alongside the bundled Web UI under Item 14 Option A, amending `CTX-009` to three live daemon HTTP `context_refs` carriers: `POST /api/v1/memos` (`MemoAddJson` JSON `context_refs`), `POST /api/v1/memos` (`MemoAddMultipart` `meta.context_refs`), and loopback `local_only` `POST /api/v1/handoffs/import-path` (JSON `context_refs`). All other M14 correlation-reference rules—CLI `--context-ref` and ambient `AQUARIUM_CONTEXT`, MCP `handoff_send`/`memo_add` and child env stripping, advisory-only `Aquarium-Context` header (`R1-28`), verbatim `R3-09` DTO return, `describe.capabilities` `"context_refs"`, Schema 18, and Format 6—remain completely unchanged.
+
+## ADR-0045: Five-skill role-isolated taxonomy, schema-duplication retirement, and `architect`-Project collaboration
+
+- **Status:** Proposed
+- **Date:** 2026-12-27
+- **Design owner:** `TASK-194` under [EPIC-029](../roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (registration boundary in [governance section 22](../governance/README.md#22-m15-skill-split-registration-boundary)).
+
+### Context
+
+`skills/use-sorage/` currently ships over 55 KB across four Markdown files, mixing everyday single-Project Handoff/Project Memo guidance with asymmetric Channel Supervisor (`main`) and Worker/Judge (`worker`/`judge`) instructions. It also duplicates published MCP JSON tool schemas in four-column Markdown tables (enforced by prose-matching `assertCatalogue` tests), describes internal storage thresholds and parser admission layers, retains legacy `review set` authoring guidance alongside M9 `comment set --purpose`, and lacks concise instructions for requested asynchronous problem-analysis and plan Handoffs with the registered `architect` Project operated by Gemini over Tether.
+
+### Decision
+
+Adopt a five-skill role-isolated taxonomy for Sorage with zero database migration, zero backup format change, zero daemon/OpenAPI change, and zero MCP tool-catalogue change:
+
+- Split Channel agent guidance into standalone `skills/supervise-channel/SKILL.md` (Supervisor/`main` lifecycle, wait, `ack`, `close`, `list`, `show`, and `relay_request` mediation; `channel_post` forbidden) and standalone single-file `skills/report-channel/SKILL.md` (Worker/Judge `channel_post` only, no `references/` directory, content-duplicate retry safety, and untrusted-data boundary).
+- Refocus `skills/use-sorage/` on Handoff, Project Memo, and Project lookup workflows, stating shared invariants once, preserving `GEN-015` (`review show` before `revise`), directing new feedback to `comment set --purpose` (never `review set` / `handoff_review_set`) while passively recognizing historical `review` fields, and documenting requested asynchronous Handoff/Memo exchange with a bound `architect` Project (`to: ["architect"]` with M14 `context_refs`).
+- Retire Markdown duplication of published MCP JSON tool schemas, internal engine prose, and `assertCatalogue` / `mutate()` prose-regex tests in favor of runtime `tools/list` schemas, offline `--help`, state-accurate `error.message` / `error.recovery` envelopes, and structural/copied-directory/worked-example schema tests.
+- Generalize `GEN-011`, `GEN-016`, and `GEN-020` across all five shipped skills (`use-sorage`, `supervise-channel`, `report-channel`, `start-exchange`, `join-exchange`), amend `CHN-010` for the two-skill Channel loop, and add `CHN-015` skill-trigger rules (`supervise-channel` on explicit user orchestration request; `report-channel` on user-approved orchestrator Channel/handle assignment).
+
+### Alternatives considered
+
+- **Keep Channel guidance inside `skills/use-sorage/references/channels.md`.** Rejected: Worker subagents that only call `channel_post` still pay context overhead and face cross-role misuse risk from Supervisor lifecycle instructions.
+- **Keep four-column MCP schema tables and `assertCatalogue` regex checks.** Rejected: `sorage mcp` publishes authoritative JSON schemas in `tools/list`, and prose-matching checks violate the repository's behavior-verification rule while blocking concise skill maintenance.
+- **Add transitional shim or dual-location Channel instructions inside `use-sorage`.** Rejected: Aquarium adopts new Sorage releases atomically with matched binary and skill sets, so shims only retain bloat and ambiguity.
+- **Introduce a fifth `Consultation` domain or `--home` CLI flag for external Architect collaboration.** Rejected: Tether provides host-resident `term_exec` and `tether room` for live debates, while asynchronous plans and analysis requests reuse native Sorage Handoff and Memo commands against a bound `architect` Project.
+
+### Consequences
+
+When `TASK-194` accepts this decision, `ADR-0018`, `ADR-0030`, `ADR-0034`, and `ADR-0035` receive dated amendments aligning shipped-skill scope and Channel/reporting guidance. All five shipped skills install uniformly onto coding hosts during separately authorized Aquarium adoption; runtime code, storage schemas, backup formats, and MCP tool counts remain unchanged.
