@@ -10,7 +10,7 @@ When a registered or adopted Epic closes, move lasting information to its role o
 
 ## Registered Epic dossiers
 
-- [EPIC-030 execution dossier: closed size-cap abolition and `16 KiB` inline write routing](skill-split-and-size-cap-dossier.md) backs registered [EPIC-030](../roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (`TASK-198` through `TASK-201`, closed seven-cap abolition, `16 KiB` inline write-routing threshold, SQLite schema `19`, and global backup format `7` for intended `sorage v0.2.1` shared with completed [EPIC-029](../roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet)). It retains the path `docs/todo/skill-split-and-size-cap-dossier.md` across `EPIC-029` closeout so historical links stay valid until `EPIC-030` closes and retires this dossier.
+No registered Epic dossier is currently active; `docs/todo/skill-split-and-size-cap-dossier.md` was retired at `EPIC-030` closeout after all lasting outcomes moved to their canonical owners.
 
 ## Adopted design references
 
