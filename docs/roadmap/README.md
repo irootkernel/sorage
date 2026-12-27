@@ -23,7 +23,7 @@ Delivery is sequential with exactly one review overlap, and the rules below are 
 
 This section is the only place in the repository where delivery status pointers live; a second location is a governance defect rather than redundancy.
 
-- **Active Epic:** `EPIC-029`
+- **Active Epic:** None
 - **Active Task:** None
 - **In Review Task:** None
 - **Next eligible Task:** None
@@ -133,7 +133,7 @@ The journeys are defined in [../specs/testing-and-acceptance.md](../specs/testin
 | `EPIC-026` | Aquarium service profile and Gul client contract | M12 | Completed | `TASK-177` to `TASK-183` |
 | `EPIC-027` | Web UI retirement | M13 | Completed | `TASK-184` to `TASK-188` |
 | `EPIC-028` | Aquarium correlation references | M14 | Completed | `TASK-189` to `TASK-193` |
-| `EPIC-029` | Shipped skill split and `use-sorage` diet | M15 | In Progress | `TASK-194` to `TASK-197` |
+| `EPIC-029` | Shipped skill split and `use-sorage` diet | M15 | Completed | `TASK-194` to `TASK-197` |
 
 ## EPIC-001: Foundation and toolchain
 
@@ -825,10 +825,11 @@ The reviewed `error-renderings.json` diff changes only the common `INTERNAL_ERRO
 
 ## EPIC-029: Shipped skill split and `use-sorage` diet
 
-- **Status:** In Progress
+- **Status:** Completed
 - **Milestone:** M15
 - **Objective:** Split Channel agent guidance into role-isolated standalone `supervise-channel` and `report-channel` skills, slim `use-sorage` down to focused Handoff, Project Memo, and Project lookup workflows (retiring duplicated MCP schema tables, prose-matching `assertCatalogue` checks, and internal engine prose while adding requested `architect` Project collaboration guidance), and qualify all five shipped skills (`use-sorage`, `supervise-channel`, `report-channel`, `start-exchange`, `join-exchange`) with independent walkthroughs and Aquarium cutover notes.
-- **Detailed SOT:** [../todo/skill-split-and-size-cap-dossier.md](../todo/skill-split-and-size-cap-dossier.md)
+- **Validation record (assembled EPIC-029 validation, 2026-12-27):** all four member Tasks (`TASK-194` through `TASK-197`) landed linearly on local `main` (`0dfd5fc..39e06e0`, atop Stage 1 registration `07a8890`, followed by unrelated daemon/test stabilization commit `8629189`) and passed per-Task independent `TE`, continuity `EE`, and `herdr-core` Codex (`gpt-6.3-astra`/`high`) reviews (`t128`, `t129`, `t12c`, `t12g`, each closed and removed). Whole-Epic Validation over `07a8890..39e06e0` returned continuity `EE` `PASS` (4/4 Gate M15 §9.16 criteria `met`, 0 P0–P2) and `herdr-core` Codex `t12h` `APPROVE` (0 P0–P2, criteria ②–④ `Met` and ① corroborated via Coordinator-held per-Task review records). Verification: Gaori `make test` passed in `.gaori/runs/standalone/20261226T213501/test.summary.json` (`exit_code: 0`, `222,078ms`, `failures: 0`) on the `EPIC-029` candidate and again in `.gaori/runs/standalone/20261227T052315/test.summary.json` (`exit_code: 0`, `301,032ms`, `failures: 0`) after unrelated fix `8629189`; `bun run check:sot && git diff --check` exited `0`. Four isolated copied-skill walkthroughs (sorted 9-file manifest SHA-256 `d0dd8f06ca41da3303059b946bb154012d2d28c535765ae14d3aa2229765ab9d`, including `AJ-21-S` Memo CLI, `AJ-26` Handoff with `architect` round-trip over CLI and Observer A MCP, uncertain-outcome `replayOnly` under `GEN-019`/`MEM-020`, and `AJ-29` role isolation across two `report-channel` Workers plus an independent `supervise-channel` `main` observer) completed with both temporary directories deleted (`! test -e`) and real `~/.sorage` untouched. Honest limits: single harness/model (`codex-cli 0.180.0`, `gpt-6.3-astra`, `low` effort), shell read-only distinct from interactive Plan mode, and no new Exchange runtime walkthrough. Zero DB migration, backup format bump, daemon/OpenAPI change, or MCP tool-catalogue drift (59 tools preserved); `SORAGE_VERSION` remains `0.1.6`; `CHANGELOG.md` preserves its sole open `## v0.2.0 - Unreleased` section noting M15 targets intended `v0.2.1`. Master granted final Epic acceptance (`acceptance-source=user`) on 2026-12-27. [skill-split-and-size-cap-dossier.md](../todo/skill-split-and-size-cap-dossier.md) remains retained for unregistered candidate `EPIC-030`. Nothing was pushed, tagged, installed, or published.
+- **Canonical Outcomes:** [ADR-0045](../architecture-decision-records/README.md#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration), [Gate M15](../specs/testing-and-acceptance.md#916-gate-m15-shipped-skill-split-and-use-sorage-diet-epic-029-scope), [use-sorage-acceptance.md](../implementation-tips/use-sorage-acceptance.md#m15-five-skill-independent-observations-2026-12-27-task-197), and [docs/ops/README.md](../ops/README.md#m15-five-skill-aquarium-cutover-epic-029) ([skill-split-and-size-cap-dossier.md](../todo/skill-split-and-size-cap-dossier.md) remains retained for unregistered candidate `EPIC-030`).
 - **Prerequisite:** `EPIC-027` and `EPIC-028` are Completed on `main`. Registration starts no Task and consumes no active slot.
 - **Execution policy:** Follow `TASK-194` through `TASK-197` sequentially under [governance section 7](../governance/README.md#7-active-slot-rule) and verify proportionally under [section 18.1](../governance/README.md#181-proportionate-verification-and-review). Do not modify shipped skills before `TASK-194` accepts `ADR-0045` and updates requirements. Each Task retains independent review.
 - **Compatibility:** Shipped skill distribution only. Zero database migration, zero backup format bump, zero daemon/OpenAPI change, and zero MCP tool-catalogue change.
