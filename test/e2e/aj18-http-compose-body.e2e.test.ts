@@ -146,7 +146,7 @@ describe("AJ-18 HTTP and CLI body composition and retired upload refusal", () =>
     ).data;
     expect(fileDetail.currentArtifact.originalName).toBe("sample.md");
 
-    // Oversized body above lowered artifact.maxBytes is refused without creating a Handoff.
+    // Deprecated optional artifact.maxBytes no longer rejects oversized bodies with ARTIFACT_TOO_LARGE (ADR-0046).
     const cfg = jsonOf<{ data: { etag: string } }>(
       await sendHttp(env.loopback, "/api/v1/config", { bearer: env.token }),
     ).data;
@@ -159,13 +159,12 @@ describe("AJ-18 HTTP and CLI body composition and retired upload refusal", () =>
     expect(lowerCap.status).toBe(200);
     const loweredEtag = jsonOf<{ data: { etag: string } }>(lowerCap).data.etag;
     try {
-      const oversized = await sendHttp(env.loopback, "/api/v1/handoffs/import-path", {
+      const aboveLegacyCap = await sendHttp(env.loopback, "/api/v1/handoffs/import-path", {
         method: "POST",
         bearer: env.token,
-        body: { asUser: true, to: ["beta"], title: "Too large", body: "x".repeat(2048) },
+        body: { asUser: true, to: ["beta"], title: "Above legacy cap", body: "x".repeat(2048) },
       });
-      expect(oversized.status).toBe(413);
-      expect(jsonOf(oversized)).toMatchObject({ ok: false, error: { code: "ARTIFACT_TOO_LARGE" } });
+      expect(aboveLegacyCap.status, aboveLegacyCap.body).toBe(201);
     } finally {
       await sendHttp(env.loopback, "/api/v1/config", {
         method: "PUT",

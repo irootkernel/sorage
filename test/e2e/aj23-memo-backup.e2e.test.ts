@@ -102,7 +102,7 @@ describe("AJ-23: compiled Memo backup and restore qualification", () => {
     const root = join(f.home, "vault", "snapshots");
     const first = files(root);
     const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
-    expect(manifest.formatVersion).toBe(6);
+    expect(manifest.formatVersion).toBe(7);
     expect(manifest.counts.channels).toBe(0);
     expect(manifest.contentDigests).toEqual({});
     expect(manifest.counts.memos).toBe(5);

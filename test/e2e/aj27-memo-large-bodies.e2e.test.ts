@@ -8,11 +8,13 @@ import { buildMemoMultipart, cliJson, jsonOf, sendHttp, startIsolatedDaemon } fr
 import { runCleanups } from "./helpers";
 
 /**
- * AJ-27 (re-homed in M13 EPIC-027 TASK-187 under ADR-0043): large-body (>64 KiB
- * Vault threshold and >512 KiB JSON cap) Memo HTTP and UDS multipart ingestion,
- * byte-exact BOM/CR/LF cross-transport replay, title-only historical preservation,
- * `artifact.maxBytes` cap enforcement, and multipart validation refusals against
- * the compiled `dist/sorage` daemon (RET-007, SHR-012, MEM-007, MEM-013).
+ * AJ-27 (re-homed in M13 EPIC-027 TASK-187 under ADR-0043, updated in M15
+ * EPIC-030 under ADR-0046): large-body (>16 KiB Vault routing threshold and
+ * >512 KiB buffered JSON cap) Memo HTTP and UDS multipart ingestion, byte-exact
+ * BOM/CR/LF cross-transport replay, title-only historical preservation,
+ * deprecated `artifact.maxBytes` non-enforcement, and multipart validation
+ * refusals against the compiled `dist/sorage` daemon (RET-007, SHR-012,
+ * MEM-007, MEM-013).
  */
 const JSON_CAP = 524_288;
 
@@ -163,10 +165,10 @@ describe("AJ-27 (re-homed HTTP/UDS): Memo large bodies and multipart wire contra
     }
   });
 
-  it("enforces lowered artifact.maxBytes across new writes, historical reads, title-only edits, and bodyless vs body-bearing replays", async () => {
+  it("ignores deprecated artifact.maxBytes across new multipart writes, historical reads, title-only edits, and replays", async () => {
     const f = await largeMemoFixture("aj27-cap-");
 
-    // Seed historical >512 KiB Memo and a bodyless title-update receipt + a >64 KiB Memo before lowering the cap.
+    // Seed historical >512 KiB Memo and a bodyless title-update receipt + a >64 KiB Memo before lowering deprecated artifact.maxBytes.
     const bigBody = "\uFEFFlowered cap historic\r\nmixed\rlone\n".repeat(18_000);
     expect(Buffer.byteLength(bigBody, "utf8")).toBeGreaterThan(JSON_CAP);
     const historic = cliJson<MemoReceipt>(
@@ -199,7 +201,7 @@ describe("AJ-27 (re-homed HTTP/UDS): Memo large bodies and multipart wire contra
       { home: f.home },
     );
 
-    const midBody = "mid body line for replay refusal\n".repeat(2400);
+    const midBody = "mid body line for replay check\n".repeat(2400);
     expect(Buffer.byteLength(midBody, "utf8")).toBeGreaterThan(65_536);
     expect(Buffer.byteLength(midBody, "utf8")).toBeLessThan(JSON_CAP);
     const midKey = randomUUID();
@@ -210,7 +212,7 @@ describe("AJ-27 (re-homed HTTP/UDS): Memo large bodies and multipart wire contra
         "--project",
         "alpha",
         "--title",
-        "Replay refused",
+        "Replay allowed",
         "--body-file",
         f.bodyFile("mid.md", midBody),
         "--idempotency-key",
@@ -221,18 +223,18 @@ describe("AJ-27 (re-homed HTTP/UDS): Memo large bodies and multipart wire contra
 
     await f.setArtifactMaxBytes(65_536);
 
-    // 1. New over-cap create is rejected with 413 MEMO_TOO_LARGE on both JSON and multipart.
-    const refusedBody = "refused body line\n".repeat(6000);
-    const refusedMp = buildMemoMultipart({ projectId: f.projectId, title: "Refused" }, refusedBody);
-    const refusedRes = await sendHttp(f.loopback, "/api/v1/memos", {
+    // 1. New multipart create above deprecated artifact.maxBytes succeeds (ADR-0046).
+    const aboveLegacyBody = "accepted body line\n".repeat(6000);
+    const aboveLegacyMp = buildMemoMultipart({ projectId: f.projectId, title: "Above legacy cap" }, aboveLegacyBody);
+    const acceptedRes = await sendHttp(f.loopback, "/api/v1/memos", {
       method: "POST",
       bearer: f.token,
       headers: { "idempotency-key": randomUUID() },
-      contentType: refusedMp.contentType,
-      rawBody: refusedMp.payload,
+      contentType: aboveLegacyMp.contentType,
+      rawBody: aboveLegacyMp.payload,
     });
-    expect(refusedRes.status).toBe(413);
-    expect(jsonOf(refusedRes)).toMatchObject({ ok: false, error: { code: "MEMO_TOO_LARGE" } });
+    expect(acceptedRes.status, acceptedRes.body).toBe(200);
+    expect(jsonOf<{ data: MemoReceipt }>(acceptedRes).data.memo.body).toBe(aboveLegacyBody);
 
     // 2. Historical >512 KiB body stays readable via GET, and title-only JSON PATCH preserves exact bytes.
     const readHistoric = await sendHttp(f.loopback, `/api/v1/memos/${historic.id}`, { bearer: f.token });
@@ -248,7 +250,7 @@ describe("AJ-27 (re-homed HTTP/UDS): Memo large bodies and multipart wire contra
     expect(titleOnly.status, titleOnly.body).toBe(200);
     expect(f.show(historic.id)).toMatchObject({ title: "Renamed under cap", body: bigBody, rowVersion: 3 });
 
-    // 3. Bodyless replay-only settles even though the stored Memo body exceeds the lowered cap.
+    // 3. Bodyless replay-only settles cleanly.
     const bodylessReplay = await sendHttp(f.loopback, `/api/v1/memos/${historic.id}`, {
       method: "PATCH",
       bearer: f.token,
@@ -262,28 +264,17 @@ describe("AJ-27 (re-homed HTTP/UDS): Memo large bodies and multipart wire contra
     });
     expect(f.show(historic.id).title).toBe("Renamed under cap");
 
-    // 4. Body-bearing replay above the lowered cap fails 413 MEMO_TOO_LARGE until cap is restored.
-    const midMp = buildMemoMultipart({ projectId: midOriginal.projectId, title: "Replay refused" }, midBody);
-    const cappedReplay = await sendHttp(f.loopback, "/api/v1/memos", {
+    // 4. Body-bearing multipart replay above deprecated artifact.maxBytes succeeds without error.
+    const midMp = buildMemoMultipart({ projectId: midOriginal.projectId, title: "Replay allowed" }, midBody);
+    const replayRes = await sendHttp(f.loopback, "/api/v1/memos", {
       method: "POST",
       bearer: f.token,
       headers: { "idempotency-key": midKey, "idempotency-mode": "replay-only" },
       contentType: midMp.contentType,
       rawBody: midMp.payload,
     });
-    expect(cappedReplay.status).toBe(413);
-    expect(jsonOf(cappedReplay)).toMatchObject({ ok: false, error: { code: "MEMO_TOO_LARGE" } });
-
-    await f.setArtifactMaxBytes(104_857_600);
-    const restoredReplay = await sendHttp(f.loopback, "/api/v1/memos", {
-      method: "POST",
-      bearer: f.token,
-      headers: { "idempotency-key": midKey, "idempotency-mode": "replay-only" },
-      contentType: midMp.contentType,
-      rawBody: midMp.payload,
-    });
-    expect(restoredReplay.status, restoredReplay.body).toBe(200);
-    expect(jsonOf<{ data: MemoReceipt }>(restoredReplay).data).toMatchObject({
+    expect(replayRes.status, replayRes.body).toBe(200);
+    expect(jsonOf<{ data: MemoReceipt }>(replayRes).data).toMatchObject({
       replayed: true,
       memo: { id: midOriginal.id, body: midBody },
     });

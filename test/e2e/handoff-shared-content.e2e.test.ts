@@ -78,9 +78,9 @@ function textBytes(size: number): Buffer {
 }
 
 const routing = [
-  { name: "below threshold", file: "below.md", bytes: textBytes(65_535), inline: true },
-  { name: "at threshold", file: "at.md", bytes: textBytes(65_536), inline: true },
-  { name: "over threshold", file: "over.md", bytes: textBytes(65_537), inline: false },
+  { name: "below threshold", file: "below.md", bytes: textBytes(16_383), inline: true },
+  { name: "at threshold", file: "at.md", bytes: textBytes(16_384), inline: true },
+  { name: "over threshold", file: "over.md", bytes: textBytes(16_385), inline: false },
   { name: "binary with UTF8 bytes", file: "image.png", bytes: Buffer.from("valid UTF8 stays binary"), inline: false },
   { name: "invalid UTF8 text file", file: "invalid.md", bytes: Buffer.from([0x61, 0xff, 0x00]), inline: false },
   { name: "direct body", file: null, bytes: Buffer.from("\uFEFF# Body\r\nno-final-newline"), inline: true },

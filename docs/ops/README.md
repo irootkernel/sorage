@@ -377,3 +377,29 @@ Downstream cutover checklist (performed under separate installation/publication 
 2. Update Aquarium orchestrator prompts (`$aquarium:epic-squad` and `$aquarium:initiative-commander`) so orchestrating `main` sessions load `supervise-channel` while assigned Worker and Judge agents load only `report-channel`.
 3. Update repository `AGENTS.md` managed guide blocks referencing Channel workflows or `use-sorage/references/channels.md` to point to the split Channel skills, keeping `use-sorage` strictly for explicit Handoff and Project Memo requests.
 4. Confirm each copied skill directory passes standalone self-containment checks (no cross-directory relative links or checkout references) before enabling it in downstream hosts. [M15 independent observations](../implementation-tips/use-sorage-acceptance.md#m15-five-skill-independent-observations-2026-12-27-task-197) record the exact frozen SHA-256 digests and limits.
+
+## M15 size-cap abolition and 16 KiB write routing (Schema 19 and Format 7, EPIC-030)
+
+Under [ADR-0046](../architecture-decision-records/README.md#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) (milestone `M15`, intended `v0.2.1`; `SORAGE_VERSION` remains `0.1.6` until release allocation), `EPIC-030` abolishes the closed seven artificial upper bounds, lowers new-write inline routing from `65,536` to `16,384` UTF-8 bytes (`16 KiB`) while leaving historical `16,385..65,536`-byte inline rows untouched without repacking, rebuilds `exchanges.goal` in SQLite Schema `19` (`m15-unbounded-exchange-goal-v1`), advances global backups from Format `6` to `formatVersion: 7`, retires `ARTIFACT_TOO_LARGE` and `CHN_TOO_LARGE` (`76 -> 74` `ERROR_CODES`, keeping `71` HTTP operations, `39` `remote: true`, and `59` MCP tools), and makes deprecated `artifact.maxBytes` optional and omitted from fresh defaults. See the [M15 size-cap abolition qualification record](../implementation-tips/m15-size-cap-qualification.md) for the exact isolated drill results, binary digests, and honest limits.
+
+### Prerequisites and upgrade (Schema 18 to 19, Format 6 to 7)
+
+1. Stop active CLI writers, the daemon, its LaunchAgent, MCP servers, and scheduled backups. Disable built-in scheduling and remote push temporarily as in the earlier procedures, and record their prior values with `config show --json`.
+2. With the **matched pre-`EPIC-030` executable** (`Schema 18` / `Format 6`), run `SORAGE_HOME="$LIVE_HOME" "$OLD_SORAGE" backup run --as-user --json` and `backup verify --as-user --json` (confirming `formatVersion: 6`), resolve the active Vault path from `config show --json` (`vault.path`, because prior Vault directories can remain after `vault move`), and clone an immutable pre-upgrade Vault copy (`ACTIVE_VAULT="$(SORAGE_HOME="$LIVE_HOME" "$OLD_SORAGE" config show --json | jq -er '.data.vault.path')" && git clone --no-hardlinks "$ACTIVE_VAULT" "$PRE_UPGRADE_VAULT"`) paired with the retained predecessor executable.
+3. Run `SORAGE_HOME="$LIVE_HOME" "$NEW_SORAGE" preflight --json` and confirm `status: "upgrade_required"` (exit `78`).
+4. Run `SORAGE_HOME="$LIVE_HOME" "$NEW_SORAGE" backup run --as-user --json` to execute the in-place Schema `18 -> 19` rebuild (`exchanges` across all eight v18 columns with whole-database `PRAGMA foreign_key_check`) and export the first Format `7` backup (`formatVersion: 7`). Existing `16,385..65,536`-byte Handoff, Memo, and Channel inline rows are **not repacked** (`inline_text IS NOT NULL`, `storage_key IS NULL`); only **new** writes above `16,384` UTF-8 bytes route to file-backed storage (`storageKey != null`, Channel `bodyPath`, Exchange `state/` working files).
+5. Confirm `SORAGE_HOME="$LIVE_HOME" "$NEW_SORAGE" preflight --json` returns `status: "compatible"` (exit `0`), then run `backup verify --as-user --json` and `vault verify --json` (both exit `0`) before restarting the daemon or re-enabling scheduling or push.
+
+### Forward refusals and matched-binary Format 6 rollback
+
+Keep pre-`EPIC-030` executables away from upgraded homes and Format `7` Vaults. Against Schema `19`, the baseline executable returns `preflight --json` `status: "unsupported"` (exit `78`) and operational `project list --json` `STORAGE_SCHEMA_UNSUPPORTED` (exit `78`). Against a Format `7` backup, baseline `backup restore --dry-run` returns `VAULT_SCHEMA_UNSUPPORTED` (exit `78`).
+
+To roll back, leave the upgraded home intact, initialize a separate empty `ROLLBACK_HOME` with the retained pre-`EPIC-030` executable, run `SORAGE_HOME="$ROLLBACK_HOME" "$OLD_SORAGE" backup restore --from "$PRE_UPGRADE_VAULT" --dry-run --as-user --json`, repeat with `--confirm` in place of `--dry-run`, run `vault verify --json`, and inspect restored Handoff, Memo, Channel, and Exchange rows before switching writers. Post-upgrade writes and Format `7` backups are absent from the Format `6` snapshot, and operational receipts are excluded by restore.
+
+### Gul `SVC-007` contract pins (`EPIC-030`, intended `v0.2.1`)
+
+Gul and other Aquarium service-profile clients upgrading to Sorage builds carrying `EPIC-030` must refresh their external SHA-256 contract pins (`docs/specs/schemas/openapi-v1.json` is verified read-only by `bun run build:openapi -- --check`; the raw `GET /aquarium/v1/operations` digest is verified by `apps/daemon/test/contract/service-profile.contract.test.ts`):
+
+- `docs/specs/schemas/openapi-v1.json` (`GET /aquarium/v1/describe` -> `api[0].digest`): `sha256:ffa79fec279c332984ed80ca3f408ecabccfe9f0bee5067725ec970b1c4a5a6a`
+- Raw `GET /aquarium/v1/operations` response bytes: `sha256:38292a68da635cafb1afef1d2f94f41726ad598b9e4962012638ac7abc59dae4` (**71 operations**, **39 `remote: true`**, **74 `errors[]`**)
+- `GET /aquarium/v1/describe` `capabilities`: `["handoffs", "memos", "channels.read", "context_refs"]`

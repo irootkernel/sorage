@@ -461,7 +461,7 @@ describe("the rebuilt channel CLI surface", () => {
     expect((dataOf(listed) as { items: unknown[] }).items).toHaveLength(1);
   });
 
-  it("parses the local --limit with the same integer rule as the root option, in the root form too, accepting the bound of 200 and refusing 201 (decision item 3; C3 item 9)", () => {
+  it("parses the local --limit with the same integer rule as the root option, in the root form too, accepting values above 200 and refusing non-positive or invalid tokens (ADR-0046)", () => {
     const h = initialized();
     for (const args of [
       ["channel", "create", "lim", "--json"],
@@ -483,19 +483,25 @@ describe("the rebuilt channel CLI surface", () => {
     const rooted = cli(["--limit", "1", "channel", "messages", "lim", "--json"], h);
     expect(rooted.status, rooted.stderr).toBe(0);
     expect((dataOf(rooted) as { items: unknown[] }).items).toHaveLength(1);
-    // The maximum bound of 200 is accepted in both forms; 201 is refused by
-    // core validation at exit 64, and an invalid token is a parser usage error.
+    // Values of 200 and above are accepted in both forms; non-positive values are
+    // refused by core validation at exit 64, and an invalid token is a parser usage error.
     const atBound = cli(["channel", "messages", "lim", "--limit", "200", "--json"], h);
     expect(atBound.status, atBound.stderr).toBe(0);
     expect((dataOf(atBound) as { items: unknown[] }).items).toHaveLength(2);
     const rootedAtBound = cli(["--limit", "200", "channel", "messages", "lim", "--json"], h);
     expect(rootedAtBound.status, rootedAtBound.stderr).toBe(0);
     expect((dataOf(rootedAtBound) as { items: unknown[] }).items).toHaveLength(2);
+    const overLegacyBound = cli(["channel", "messages", "lim", "--limit", "201", "--json"], h);
+    expect(overLegacyBound.status, overLegacyBound.stderr).toBe(0);
+    expect((dataOf(overLegacyBound) as { items: unknown[] }).items).toHaveLength(2);
+    const rootedOverLegacyBound = cli(["--limit", "201", "channel", "messages", "lim", "--json"], h);
+    expect(rootedOverLegacyBound.status, rootedOverLegacyBound.stderr).toBe(0);
+    expect((dataOf(rootedOverLegacyBound) as { items: unknown[] }).items).toHaveLength(2);
     expect(cli(["channel", "messages", "lim", "--limit", "x", "--json"], h).status).toBe(2);
-    const overBound = cli(["channel", "messages", "lim", "--limit", "201", "--json"], h);
-    expect(overBound.status).toBe(64);
-    expect((JSON.parse(overBound.stderr) as { error: { code: string } }).error.code).toBe("CHN_INVALID_INPUT");
-    expect(cli(["--limit", "201", "channel", "messages", "lim", "--json"], h).status).toBe(64);
+    const zeroLimit = cli(["channel", "messages", "lim", "--limit", "0", "--json"], h);
+    expect(zeroLimit.status).toBe(64);
+    expect((JSON.parse(zeroLimit.stderr) as { error: { code: string } }).error.code).toBe("CHN_INVALID_INPUT");
+    expect(cli(["--limit", "0", "channel", "messages", "lim", "--json"], h).status).toBe(64);
   });
 
   it("keeps a large body's file-backed post honest in both forms", () => {

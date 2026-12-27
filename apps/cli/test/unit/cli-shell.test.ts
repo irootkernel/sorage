@@ -73,7 +73,7 @@ describe("cli shell", () => {
     expect(reviewHelp.out).toContain("show");
     const eventsHelp = capture();
     expect(runCli(["events", "--help"], eventsHelp.ports)).toBe(0);
-    expect(eventsHelp.out).toContain("bounded recent metadata timeline");
+    expect(eventsHelp.out).toContain("recent metadata timeline (default 50 events, optional limit)");
   });
 
   it("exits 0 and prints help for a bare invocation", () => {

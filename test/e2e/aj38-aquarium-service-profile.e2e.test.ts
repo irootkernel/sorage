@@ -802,7 +802,7 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
     const loopback = { host: "127.0.0.1", port };
     const gul = await GulClientFixture.connect(home, TRACKED_OPENAPI_PATH);
 
-    // --- (a) Pinned discovery: describe, operations manifest, parsed OpenAPI 3.1 digest, 76 errors, 39/39 remote ops ---
+    // --- (a) Pinned discovery: describe, operations manifest, parsed OpenAPI 3.1 digest, 74 errors, 39/39 remote ops ---
     expect(gul.openApi.openapi).toBe("3.1.0");
     expect(gul.openApi["x-aquarium-contract"].envelope).toBe("sorage.envelope/v1");
     expect(gul.describe).toMatchObject({
@@ -882,8 +882,8 @@ describe("AJ-38: Aquarium service profile and Gul client contract (compiled bina
     expect(gul.op("handoff.revise.path")).toMatchObject({ class: "local_only", remote: false });
     expect(gul.op("handoff.revise.no_change")).toMatchObject({ class: "action", remote: false });
 
-    // Exact 76-code error table with only the 4 safe transient retryable codes and CONTENT_MATERIALIZING reconcile/false.
-    expect(gul.operations.errors).toHaveLength(76);
+    // Exact 74-code error table (ARTIFACT_TOO_LARGE and CHN_TOO_LARGE retired in M15 EPIC-030) with only the 4 safe transient retryable codes and CONTENT_MATERIALIZING reconcile/false.
+    expect(gul.operations.errors).toHaveLength(74);
     for (const entry of gul.operations.errors) {
       for (const key of Object.keys(entry)) {
         expect(CLOSED_MANIFEST_ERROR_KEYS.has(key), `unexpected error key '${key}'`).toBe(true);

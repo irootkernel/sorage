@@ -21,6 +21,10 @@ describe("parseChannelListQuery (SVC-011, §43.9)", () => {
       ok: true,
       value: { state: "closed", limit: 200 },
     });
+    expect(parseChannelListQuery(urlOf("/api/v1/channels?state=open&limit=201"))).toEqual({
+      ok: true,
+      value: { state: "open", limit: 201 },
+    });
     expect(parseChannelListQuery(urlOf("/api/v1/channels?state=all&cursor="))).toEqual({
       ok: true,
       value: { state: "all", cursor: "" },
@@ -41,7 +45,6 @@ describe("parseChannelListQuery (SVC-011, §43.9)", () => {
       "/api/v1/channels?limit=",
       "/api/v1/channels?limit=0",
       "/api/v1/channels?limit=-1",
-      "/api/v1/channels?limit=201",
       "/api/v1/channels?limit=1.5",
       "/api/v1/channels?limit=1e2",
       "/api/v1/channels?limit=+10",
@@ -99,6 +102,10 @@ describe("parseChannelMessagesQuery (SVC-011, §43.9, B2)", () => {
     ).toEqual({
       ok: true,
       value: { all: true, after: 0, from: "worker-1", kind: "report", limit: 200 },
+    });
+    expect(parseChannelMessagesQuery(urlOf("/api/v1/channels/c/messages?limit=201"))).toEqual({
+      ok: true,
+      value: { limit: 201 },
     });
     expect(
       parseChannelMessagesQuery(urlOf("/api/v1/channels/c/messages?all=false&kind=relay_request&limit=1")),
@@ -176,7 +183,6 @@ describe("parseChannelMessagesQuery (SVC-011, §43.9, B2)", () => {
       "/api/v1/channels/c/messages?limit=",
       "/api/v1/channels/c/messages?limit=0",
       "/api/v1/channels/c/messages?limit=-5",
-      "/api/v1/channels/c/messages?limit=201",
       "/api/v1/channels/c/messages?limit=2.5",
       "/api/v1/channels/c/messages?limit=+2",
       "/api/v1/channels/c/messages?limit=9007199254740992",

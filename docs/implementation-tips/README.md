@@ -26,6 +26,8 @@ The [M13 E2E assertion coverage map](m13-e2e-coverage-map.md) maps every retired
 
 The [M13 qualification record](m13-qualification.md) records the `TASK-188` two-baseline isolated upgrade drills (`v0.1.6` with isolated LaunchAgent and pre-retirement `main` `sorage-epic028`), exact predecessor and candidate digests, published `v0.2.0` Gul contract pins, cleanup verification, and qualification limits.
 
+The [M15 size-cap abolition qualification record](m15-size-cap-qualification.md) records the `TASK-201` isolated Schema `18 -> 19` upgrade and zero-repack drill, Format `7` export/verify/restore proof, forward refusals, matched-binary Format `6` rollback, `20 KiB` reader-visible and lifted-cap E2E coverage, updated Gul `SVC-007` SHA-256 contract pins, and honest limits.
+
 ## 2. TypeScript and toolchain
 
 Required TypeScript posture:

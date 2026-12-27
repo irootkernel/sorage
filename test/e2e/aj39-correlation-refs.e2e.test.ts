@@ -1075,7 +1075,7 @@ describe("AJ-39: Aquarium correlation references (compiled binary)", () => {
     expect(createHash("sha256").update(opsRes.rawBytes).digest("hex")).toBe(EXPECTED_OPERATIONS_SHA256);
     const opsDoc = JSON.parse(opsRes.body) as { operations: unknown[]; errors: unknown[] };
     expect(opsDoc.operations).toHaveLength(71);
-    expect(opsDoc.errors).toHaveLength(76);
+    expect(opsDoc.errors).toHaveLength(74);
 
     // 4b. Over UDS (client) AND loopback (api-token): POST /api/v1/memos JSON & multipart meta.context_refs + D11 replay + 422.
     const seventeenDups = Array.from({ length: 17 }, () => REF_FOREIGN);
@@ -1532,7 +1532,7 @@ describe("AJ-39: Aquarium correlation references (compiled binary)", () => {
     const manifest = JSON.parse(readFileSync(join(vaultPath, "snapshots", "manifest.json"), "utf8")) as {
       formatVersion: number;
     };
-    expect(manifest.formatVersion).toBe(6);
+    expect(manifest.formatVersion).toBe(7);
 
     const handoffShardRaw = readFileSync(
       join(vaultPath, "snapshots", "handoffs", corrHandoffId.slice(0, 2), `${corrHandoffId}.json`),
