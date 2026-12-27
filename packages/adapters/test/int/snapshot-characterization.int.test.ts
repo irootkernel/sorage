@@ -14,7 +14,7 @@ import {
   type Result,
   type SnapshotFile,
   snapshotFilesV5,
-  snapshotFilesV6,
+  snapshotFilesV7,
   upgradeSnapshotHandoffToV6,
   upgradeSnapshotMemoToV6,
 } from "@sorage/core";
@@ -145,7 +145,7 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
 
     const expectedV5 = readTreeBuffers(join(TASK165_FIXTURE_ROOT, "v5-notices", "snapshots"));
     const actualFromExport = readTreeBuffers(join(vault, "snapshots"));
-    expect(JSON.parse(actualFromExport["manifest.json"]?.toString("utf8") ?? "{}").formatVersion).toBe(6);
+    expect(JSON.parse(actualFromExport["manifest.json"]?.toString("utf8") ?? "{}").formatVersion).toBe(7);
 
     // Re-exporting unchanged state is byte-identical.
     unwrap(exportSnapshot(exportPorts), "second production exportSnapshot");
@@ -198,13 +198,13 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
     const { handoffs: fHandoffs, memos: fMemos, ...fRest } = foundationData;
     const expectedV6 = snapshotFilesToMap(
       unwrap(
-        snapshotFilesV6({
+        snapshotFilesV7({
           ...fRest,
           handoffs: fHandoffs.map(upgradeSnapshotHandoffToV6),
           ...(fMemos === undefined ? {} : { memos: fMemos.map(upgradeSnapshotMemoToV6) }),
           exchangeRepresentation: "foundation",
         }),
-        "snapshotFilesV6(foundation)",
+        "snapshotFilesV7(foundation)",
       ).files,
     );
 
@@ -256,12 +256,12 @@ describe("TASK-165 deterministic V5 goldens across all three approved trees (D1/
     const { handoffs: cHandoffs, memos: cMemos, ...cRest } = collabData;
     const expectedV6 = snapshotFilesToMap(
       unwrap(
-        snapshotFilesV6({
+        snapshotFilesV7({
           ...cRest,
           handoffs: cHandoffs.map(upgradeSnapshotHandoffToV6),
           ...(cMemos === undefined ? {} : { memos: cMemos.map(upgradeSnapshotMemoToV6) }),
         }),
-        "snapshotFilesV6(collaboration)",
+        "snapshotFilesV7(collaboration)",
       ).files,
     );
 
@@ -326,6 +326,14 @@ describe("TASK-165 frozen Format 1–5 and V5-tree dry-run, restore, target mode
     {
       tree: "formats/v5",
       expectedFormat: 5,
+      expectedHandoffs: 3,
+      expectedMemos: 2,
+      expectedChannels: 2,
+      expectedExchanges: 3,
+    },
+    {
+      tree: "formats/v6",
+      expectedFormat: 6,
       expectedHandoffs: 3,
       expectedMemos: 2,
       expectedChannels: 2,
@@ -576,7 +584,7 @@ describe("TASK-165 adapter backupVerify & backupRestore first-error precedence c
     const src = seededVerifiableInstallation();
     const manifestPath = join(src.vault, "snapshots", "manifest.json");
     const raw = readFileSync(manifestPath, "utf8");
-    writeFileSync(manifestPath, raw.replace('"formatVersion": 6,', '"formatVersion": 6, "formatVersion": 6,'));
+    writeFileSync(manifestPath, raw.replace('"formatVersion": 7,', '"formatVersion": 7, "formatVersion": 7,'));
     writeFileSync(join(src.vault, "snapshots", "events.jsonl"), "not-json\n");
 
     const verifyPorts = unwrap(
@@ -592,7 +600,7 @@ describe("TASK-165 adapter backupVerify & backupRestore first-error precedence c
 
   it("rejects unsupported formatVersion in manifest.json before events.jsonl", () => {
     const src = seededVerifiableInstallation();
-    writeFileSync(join(src.vault, "snapshots", "manifest.json"), '{"formatVersion":7}\n');
+    writeFileSync(join(src.vault, "snapshots", "manifest.json"), '{"formatVersion":8}\n');
     writeFileSync(join(src.vault, "snapshots", "events.jsonl"), "not-json\n");
 
     const verifyPorts = unwrap(

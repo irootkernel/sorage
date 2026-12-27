@@ -49,7 +49,11 @@ describe("Memo Unicode and input contracts", () => {
     expect(normalizeMemoTitle("😀".repeat(201)).ok).toBe(false);
     expect(normalizeMemoTitle("a".repeat(201)).ok).toBe(false);
     expect(validateMemoBody("😀".repeat(16_384)).ok).toBe(true);
-    expect(validateMemoBody(`${"😀".repeat(16_384)}a`)).toMatchObject({ ok: false, error: { code: "MEMO_TOO_LARGE" } });
+    expect(validateMemoBody(`${"😀".repeat(16_384)}a`).ok).toBe(true);
+    expect(validateMemoBody(`${"😀".repeat(16_384)}a`, 65_536)).toMatchObject({
+      ok: false,
+      error: { code: "MEMO_TOO_LARGE" },
+    });
   });
   it.each([
     "",
@@ -144,8 +148,9 @@ describe("Memo Unicode and input contracts", () => {
       value: { query: "%_.* e\u0301" },
     });
     expect(validateMemoQuery("😀".repeat(200)).ok).toBe(true);
-    expect(validateMemoQuery("😀".repeat(201)).ok).toBe(false);
-    for (const limit of [1, 200])
+    expect(validateMemoQuery("😀".repeat(201)).ok).toBe(true);
+    expect(validateMemoQuery("\ud800").ok).toBe(false);
+    for (const limit of [1, 200, 201, 5000])
       expect(parseMemoListFilter({ projectId, limit }, 50)).toMatchObject({ ok: true, value: { limit } });
     for (const input of [
       {},
@@ -154,7 +159,7 @@ describe("Memo Unicode and input contracts", () => {
       { projectId, state: null },
       { projectId, query: null },
       { projectId, limit: 0 },
-      { projectId, limit: 201 },
+      { projectId, limit: -1 },
       { projectId, limit: 1.5 },
       { projectId, limit: "50" },
       { projectId, cursor: "" },

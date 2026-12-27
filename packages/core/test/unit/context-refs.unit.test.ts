@@ -504,8 +504,10 @@ describe("Backup Format 6 pure snapshot validation and redaction (CTX-006)", () 
       error: { code: "VAULT_INTEGRITY_ERROR" },
     });
 
-    // Format 7 manifest fails closed as VAULT_SCHEMA_UNSUPPORTED.
-    const futureManifest = canonicalJson({ ...built.value.manifest, formatVersion: 7 });
+    // Format 8 manifest fails closed as VAULT_SCHEMA_UNSUPPORTED (Format 7 is supported in M15).
+    const supportedV7 = canonicalJson({ ...built.value.manifest, formatVersion: 7 });
+    expect(parseVersionedSnapshotManifest(supportedV7)).toMatchObject({ ok: true, value: { formatVersion: 7 } });
+    const futureManifest = canonicalJson({ ...built.value.manifest, formatVersion: 8 });
     expect(parseVersionedSnapshotManifest(futureManifest)).toMatchObject({
       ok: false,
       error: { code: "VAULT_SCHEMA_UNSUPPORTED" },

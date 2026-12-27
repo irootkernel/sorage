@@ -161,24 +161,6 @@ export function createNodeArtifactStore(options: NodeArtifactStoreOptions): Arti
             return err(unreadableSource(request.sourcePath, error));
           }
           if (read === 0) break;
-          if (total + read > request.maxBytes) {
-            closeSync(source);
-            closeSync(staged);
-            source = undefined;
-            staged = undefined;
-            try {
-              unlinkSync(stagingPath);
-            } catch {
-              // The staging sweep after the grace window removes any survivor.
-            }
-            return err(
-              appError(
-                "ARTIFACT_TOO_LARGE",
-                `The source ${request.sourcePath} crossed artifact.maxBytes ${request.maxBytes} mid-stream.`,
-                { sourcePath: request.sourcePath, maxBytes: request.maxBytes, readSoFar: total + read },
-              ),
-            );
-          }
           hash.update(buffer.subarray(0, read));
           try {
             // A partial write must never pass the same-pass hash as complete

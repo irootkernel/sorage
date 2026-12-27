@@ -326,10 +326,10 @@ describe("Handoff prepare routing (section 4, SHR-002)", () => {
   });
 
   it("routes the exact threshold inline and one byte over it to the Vault, with multibyte boundaries", () => {
-    const atThreshold = Buffer.from(`${"한".repeat(21845)}a`, "utf8"); // 3 * 21845 + 1 = 65,536
+    const atThreshold = Buffer.from(`${"한".repeat(5461)}a`, "utf8"); // 3 * 5461 + 1 = 16,384
     expect(atThreshold.byteLength).toBe(CONTENT_INLINE_MAX_UTF8_BYTES);
     expect(classifyPreparedBody(context(), atThreshold)).toMatchObject({ ok: true, value: { kind: "inline" } });
-    const overThreshold = Buffer.from(`${"한".repeat(21845)}ab`, "utf8");
+    const overThreshold = Buffer.from(`${"한".repeat(5461)}ab`, "utf8");
     expect(classifyPreparedBody(context(), overThreshold)).toMatchObject({
       ok: true,
       value: { kind: "vault", storageKey: `artifacts/${HANDOFF}/${ARTIFACT}/brief.md` },
@@ -365,13 +365,13 @@ describe("Handoff prepare routing (section 4, SHR-002)", () => {
     );
   });
 
-  it("rejects a body over the shared accepted bound with the surface's symbolic code", () => {
-    const routing = classifyPreparedBody(
-      context({ maxBytes: 10, tooLargeCode: "MEMO_TOO_LARGE" }),
-      Buffer.from("this is far longer than ten bytes", "utf8"),
-    );
-    expect(routing.ok).toBe(false);
-    if (!routing.ok) expect(routing.error.code).toBe("MEMO_TOO_LARGE");
+  it("ignores deprecated maxBytes on classifyPreparedBody and routes larger text to the Vault (ADR-0046)", () => {
+    const body = Buffer.from("x".repeat(CONTENT_INLINE_MAX_UTF8_BYTES + 1), "utf8");
+    const routing = classifyPreparedBody(context({ maxBytes: 10, tooLargeCode: "MEMO_TOO_LARGE" }), body);
+    expect(routing).toMatchObject({
+      ok: true,
+      value: { kind: "vault", storageKey: `artifacts/${HANDOFF}/${ARTIFACT}/brief.md` },
+    });
   });
 });
 

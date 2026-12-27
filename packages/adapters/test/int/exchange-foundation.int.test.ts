@@ -129,7 +129,7 @@ describe("the real SQLite Exchange storage foundation", () => {
     const prior = openAndMigrate(
       path,
       plan.migrations.filter((step) => step.version < 13),
-      { rebuilds: plan.rebuilds },
+      { rebuilds: plan.rebuilds.filter((step) => step.version < 13) },
     );
     prior.db
       .prepare(
@@ -177,7 +177,7 @@ describe("the real SQLite Exchange storage foundation", () => {
       ).toMatchObject({ bytes: text.toString("hex").toUpperCase(), storage_key: null });
       expect(existsSync(f.workingDir)).toBe(false);
 
-      const edge = Buffer.alloc(65536, 0x61);
+      const edge = Buffer.alloc(16_384, 0x61);
       const atLimit = unwrap(
         store.write({ exchangeId: EXCHANGE, classification: "text", maxBytes: edge.length, chunks: [edge] }),
       );
@@ -197,11 +197,13 @@ describe("the real SQLite Exchange storage foundation", () => {
         store.write({ exchangeId: EXCHANGE, classification: "text", maxBytes: 2, chunks: [invalid] }),
       );
       expect(readFileSync(join(f.workingDir, "content", invalidText.id))).toEqual(invalid);
-      expect(
+      // Deprecated maxBytes is ignored at runtime under ADR-0046.
+      const ignoredCap = unwrap(
         store.write({ exchangeId: EXCHANGE, classification: "binary", maxBytes: edge.length, chunks }),
-      ).toMatchObject({ ok: false, error: { code: "ARTIFACT_TOO_LARGE" } });
+      );
+      expect(readFileSync(join(f.workingDir, "content", ignoredCap.id))).toEqual(Buffer.concat(chunks));
       expect(readdirSync(join(f.workingDir, "staging"))).toEqual([]);
-      expect(counts(db, "exchange_working_content")).toBe(5);
+      expect(counts(db, "exchange_working_content")).toBe(6);
       expect(counts(db, "exchange_activation_intents")).toBe(0);
       expect(existsSync(join(f.vaultPath, "content", file.id))).toBe(false);
     } finally {

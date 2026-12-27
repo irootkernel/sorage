@@ -4,6 +4,7 @@ import {
   type AppError,
   appError,
   err,
+  HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES,
   isManagedContentStorageKey,
   isMemoContentBytes,
   type LegacyMemo,
@@ -51,7 +52,7 @@ export function readMemoExport(
       const contextRefs = [...(snapshot.contextRefs ?? [])];
       if (snapshot.body !== null) {
         if (
-          !validateMemoBody(snapshot.body).ok ||
+          !validateMemoBody(snapshot.body, HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES).ok ||
           Buffer.byteLength(snapshot.body, "utf8") !== snapshot.bodyRef.sizeBytes ||
           createHash("sha256").update(snapshot.body).digest("hex") !== snapshot.bodyRef.sha256
         )

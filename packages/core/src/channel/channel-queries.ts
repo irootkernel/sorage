@@ -4,7 +4,6 @@ import { appError, err, ok, type Result } from "../shared/errors";
 import { channelNotFound, invalid, resolveChannel } from "./channel-internal";
 import {
   CHANNEL_LIST_DEFAULT_LIMIT,
-  CHANNEL_LIST_MAX_LIMIT,
   type ChannelSummary,
   type ChannelView,
   isChannelUuid,
@@ -47,8 +46,9 @@ export interface ListedChannelsPage {
 
 /**
  * Bounded keyset-cursor Channel list for `GET /api/v1/channels` (SVC-011, §43.3, §43.9):
- * `state` defaults to `all`, `limit` defaults to 50 (min 1, max 200), ordered newest first
- * (`created_at DESC, id DESC`), with an opaque cursor bound to `state` and installation identity.
+ * `state` defaults to `all`, `limit` defaults to 50 (any positive safe integer, ADR-0046),
+ * ordered newest first (`created_at DESC, id DESC`), with an opaque cursor bound to `state`
+ * and installation identity.
  */
 export function listChannelsPage(
   ports: ChannelCommandPorts,
@@ -62,9 +62,6 @@ export function listChannelsPage(
   if (input.limit !== undefined && input.limit !== null) {
     if (typeof input.limit !== "number" || !Number.isSafeInteger(input.limit) || input.limit < 1) {
       return invalid("The limit parameter is a positive integer");
-    }
-    if (input.limit > CHANNEL_LIST_MAX_LIMIT) {
-      return invalid(`The limit parameter is at most ${String(CHANNEL_LIST_MAX_LIMIT)}`);
     }
     limit = input.limit;
   }
@@ -152,9 +149,6 @@ function boundedLimit(ports: ChannelCommandPorts, value: unknown): Result<number
   if (value === undefined || value === null) return ok(ports.defaultPageSize);
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
     return invalid("The --limit option is a positive integer");
-  }
-  if (value > CHANNEL_LIST_MAX_LIMIT) {
-    return invalid(`The --limit option is at most ${String(CHANNEL_LIST_MAX_LIMIT)}`);
   }
   return ok(value);
 }

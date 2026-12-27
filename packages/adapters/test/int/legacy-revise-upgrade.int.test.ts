@@ -248,7 +248,7 @@ describe("the frozen legacy revision through migration 8", () => {
         counts: { artifacts: number; channels: number; memos: number };
         contentDigests: Record<string, string>;
       };
-      expect(manifest.formatVersion).toBe(6);
+      expect(manifest.formatVersion).toBe(7);
       expect(manifest.counts.artifacts).toBe(1);
       expect(manifest.counts.channels).toBe(0);
       expect(manifest.contentDigests).toEqual({});

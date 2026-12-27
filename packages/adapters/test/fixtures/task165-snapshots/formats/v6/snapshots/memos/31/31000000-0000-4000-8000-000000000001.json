@@ -1,0 +1,28 @@
+{
+  "bodyContent": {
+    "inline": "﻿Updated inline memo\r\nline 2"
+  },
+  "closedAt": "2026-11-20T00:06:00.000Z",
+  "closedBy": {
+    "id": null,
+    "kind": "user"
+  },
+  "context_refs": [
+    "aq:git:worktree:af0505fdc612ecfe26f0a012a3955d641b8851a8f20eec2173e04537937331b1"
+  ],
+  "createdAt": "2026-11-20T00:04:00.000Z",
+  "createdBy": {
+    "id": null,
+    "kind": "user"
+  },
+  "id": "31000000-0000-4000-8000-000000000001",
+  "projectId": "11000000-0000-4000-8000-000000000001",
+  "rowVersion": 3,
+  "state": "done",
+  "title": "Inline Memo",
+  "updatedAt": "2026-11-20T00:06:00.000Z",
+  "updatedBy": {
+    "id": null,
+    "kind": "user"
+  }
+}

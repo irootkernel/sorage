@@ -97,7 +97,6 @@ export function createTestMemoCommandPorts(options: TestMemoPortsOptions): MemoC
       }
       const staged = store.stage({
         sourcePath: accepted.spoolPath,
-        maxBytes: options.maxBytes ?? 104_857_600,
         tooLargeCode: "MEMO_TOO_LARGE",
       });
       if (!staged.ok) return staged;
@@ -123,7 +122,7 @@ export function createTestMemoCommandPorts(options: TestMemoPortsOptions): MemoC
   };
   return {
     installationId: options.installationId,
-    maxBytes: options.maxBytes ?? 104_857_600,
+    maxBytes: Number.MAX_SAFE_INTEGER,
     memos: repository,
     bodies,
     coherence,

@@ -126,7 +126,7 @@ describe("Memo snapshot export and recovery", () => {
       canonicalJson({ ...memoRecord, bodyContent: { inline: memo.body }, context_refs: [] }),
     );
     expect(manifest(source)).toEqual({
-      formatVersion: 6,
+      formatVersion: 7,
       counts: { projects: 1, handoffs: 0, artifacts: 0, events: 3, memos: 1, channels: 0, exchanges: 0 },
       memoDigests: { [memoPath]: createHash("sha256").update(bytes).digest("hex") },
       contentDigests: {},
@@ -178,11 +178,11 @@ describe("Memo snapshot export and recovery", () => {
     db.close();
   });
 
-  it("always exports an empty format-6 inventory and restores it without Memo shards", () => {
+  it("always exports an empty format-7 inventory and restores it without Memo shards", () => {
     const source = installation();
     unwrap(exportOnce(source));
     expect(manifest(source)).toEqual({
-      formatVersion: 6,
+      formatVersion: 7,
       counts: { projects: 0, handoffs: 0, artifacts: 0, events: 0, memos: 0, channels: 0, exchanges: 0 },
       memoDigests: {},
       contentDigests: {},
@@ -448,7 +448,7 @@ const corruptions: Array<[string, (source: Installation) => void]> = [
     "future format",
     (s) => {
       const m = manifest(s);
-      m.formatVersion = 7;
+      m.formatVersion = 8;
       writeManifest(s, m);
     },
   ],

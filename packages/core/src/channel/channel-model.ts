@@ -24,14 +24,17 @@ export const CHANNEL_TITLE_SCALARS = 200;
 export const CHANNEL_TITLE_BYTES = 800;
 export const CHANNEL_HANDLE_SCALARS = 64;
 export const CHANNEL_HANDLE_BYTES = 256;
+/** @deprecated Retained for historical Format <= 6 snapshot validation only (ADR-0046). */
 export const CHANNEL_REF_SCALARS = 200;
+/** @deprecated Retained for historical Format <= 6 snapshot validation only (ADR-0046). */
 export const CHANNEL_REF_BYTES = 800;
+/** @deprecated Retained for historical Format <= 6 snapshot validation only (ADR-0046). */
 export const CHANNEL_NOTE_BYTES = 8_000;
 
 /** The default page size for bounded `GET /api/v1/channels` cursor pagination (SVC-011, §43.9). */
 export const CHANNEL_LIST_DEFAULT_LIMIT = 50;
 
-/** The validated list upper bound of Channel list and `channel messages --limit` options (section 38.4, §43.9). */
+/** @deprecated Retained for `apps/daemon` compatibility until TASK-200 removes the import; no longer enforced (ADR-0046). */
 export const CHANNEL_LIST_MAX_LIMIT = 200;
 
 /** The Channel domain schema floor: Channel surfaces exist only from version 11 on (SHR-009). */

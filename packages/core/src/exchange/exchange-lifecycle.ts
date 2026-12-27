@@ -1,6 +1,5 @@
 import { appError, err, ok, type Result } from "../shared/errors";
 import {
-  EXCHANGE_WORKFLOW_BYTES,
   type ExchangeAcceptanceInput,
   type ExchangeRequest,
   exchangeAccessDenied,
@@ -173,9 +172,14 @@ const invalid = (message: string) => err(exchangeInvalid(message));
 const stale = (message: string) => err(appError("ROW_VERSION_CONFLICT", message));
 
 export function exchangeDecisionText(...fields: (string | null | undefined)[]): boolean {
+  return fields.every((field) => field == null || exchangeText(field));
+}
+
+/** Historical Format <= 6 snapshot check retaining the legacy combined UTF-8 byte bound. */
+export function exchangeDecisionTextBounded(maxBytes: number, ...fields: (string | null | undefined)[]): boolean {
   return (
     fields.every((field) => field == null || exchangeText(field)) &&
-    fields.reduce((bytes, field) => bytes + (field == null ? 0 : utf8ByteLength(field)), 0) <= EXCHANGE_WORKFLOW_BYTES
+    fields.reduce((bytes, field) => bytes + (field == null ? 0 : utf8ByteLength(field)), 0) <= maxBytes
   );
 }
 
@@ -365,7 +369,7 @@ export function planExchangeControl(
     (!exchangeText(input.reason) ||
       !exchangeDecisionText(input.reason, input.kind === "pause" ? input.question : undefined))
   )
-    return invalid("The Exchange workflow record must fit 8192 UTF-8 bytes.");
+    return invalid("The Exchange workflow record must contain valid non-empty UTF-8 text.");
 
   switch (input.kind) {
     case "roster": {
@@ -454,20 +458,19 @@ export function planExchangeControl(
       if (head.state !== "paused" || head.pause?.version !== input.pauseVersion)
         return stale("The observed Exchange pause changed.");
       if ((head.pause.question !== null && !exchangeText(input.decision)) || !exchangeDecisionText(input.decision))
-        return invalid("Supply the requested decision within 8192 UTF-8 bytes.");
+        return invalid("Supply the requested decision.");
       return ok({ kind: input.kind, pauseVersion: input.pauseVersion, decision: input.decision ?? null });
     case "propose": {
       if (input.workRevision !== head.workRevision || JSON.stringify(input.criterion) !== JSON.stringify(criteria))
         return stale("The observed Exchange work revision or criteria changed.");
       if (
         !exchangeText(input.summary) ||
-        utf8ByteLength(input.summary) > EXCHANGE_SUMMARY_BYTES ||
         !validateExchangeAcceptances(input.report) ||
         !exactRequest(input.disposition) ||
         input.disposition.some((entry) => !exchangeCount(entry.version, 1)) ||
         !exactRequest([...input.report, ...input.disposition])
       )
-        return invalid("Supply a summary within 65536 UTF-8 bytes and distinct exact request observations.");
+        return invalid("Supply a non-empty summary and distinct exact request observations.");
       const expected = new Map(requests.map((request) => [request.request.id, request]));
       if (
         input.report.some((entry) => expected.get(entry.requestId)?.currentReport !== entry.reportVersion) ||

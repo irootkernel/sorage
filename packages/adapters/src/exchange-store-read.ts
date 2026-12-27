@@ -117,7 +117,7 @@ export function readExchangeWaitPage(
   const previous =
     token === undefined ? current : need(readExchangeHistoryCursor(token, exchangeId, store.actorId, header.lastSeq));
   const limit = requestedLimit ?? store.context.config.ui.defaultPageSize;
-  if (!exchangeCount(limit, 1) || limit > 200) return invalid("Invalid history range.");
+  if (!exchangeCount(limit, 1)) return invalid("Invalid history range.");
   const messages = relevantExchangeMessages(store.db, exchangeId, store.actorId, previous.seq, limit + 1);
   if (messages.length > limit) {
     messages.pop();
@@ -178,7 +178,7 @@ export function readExchangeData(
         ? undefined
         : need(readExchangeHistoryCursor(input.cursor, input.exchangeId, store.actorId, header.lastSeq));
     const after = previous?.seq ?? input.afterSeq ?? 0;
-    if (!exchangeCount(after) || !exchangeCount(limit, 1) || limit > 200) return invalid("Invalid history range.");
+    if (!exchangeCount(after) || !exchangeCount(limit, 1)) return invalid("Invalid history range.");
     const messages = exchangeMessages(store.db, input.exchangeId, after, limit + 1);
     const hasMore = messages.length > limit;
     if (hasMore) messages.pop();

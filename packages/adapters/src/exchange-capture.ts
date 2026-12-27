@@ -34,7 +34,8 @@ export function captureContent(
   historical: boolean,
 ): Result<ContentCapture, AppError> {
   try {
-    const maxBytes = historical ? Number.MAX_SAFE_INTEGER : context.config.artifact.maxBytes;
+    const maxBytes = Number.MAX_SAFE_INTEGER;
+    void historical;
     let chunks: <T>(inspect: (chunks: Iterable<Uint8Array>) => T) => T;
     let textFile: boolean;
     if ("text" in body) {

@@ -132,15 +132,20 @@ function snapshotProblem(message: string): Result<never, AppError> {
 export function validateSnapshot(
   input: BackupSnapshotData,
   manifest: VersionedSnapshotManifest,
+  sourceFormatVersion?: number,
 ): Result<{ reviewNotes: number }, AppError> {
-  if (manifest.formatVersion === 6) {
-    if (!("exchanges" in input)) return snapshotProblem("A format-6 snapshot must provide an Exchange inventory.");
+  const originFormatVersion = sourceFormatVersion ?? manifest.formatVersion;
+  if (manifest.formatVersion === 6 || manifest.formatVersion === 7) {
+    if (!("exchanges" in input)) {
+      return snapshotProblem(`A format-${String(manifest.formatVersion)} snapshot must provide an Exchange inventory.`);
+    }
     const { exchanges, ...previous } = input;
     const valid = validateExchangeInventory(
       exchanges,
       previous.projects,
       manifest.counts.exchanges,
       input.exchangeRepresentation,
+      manifest.formatVersion,
     );
     if (!valid.ok) return valid;
     const v4Handoffs: SnapshotHandoffV4[] = [];
@@ -152,7 +157,9 @@ export function validateSnapshot(
     const v3Memos = [];
     for (const memo of previous.memos ?? []) {
       if (memo === null || typeof memo !== "object" || Array.isArray(memo) || !Object.hasOwn(memo, "context_refs")) {
-        return snapshotProblem("Format-6 Memo snapshot must carry a context_refs array.");
+        return snapshotProblem(
+          `Format-${String(manifest.formatVersion)} Memo snapshot must carry a context_refs array.`,
+        );
       }
       const refs = validateSnapshotContextRefs((memo as SnapshotMemoV6).context_refs);
       if (!refs.ok) return refs;
@@ -164,7 +171,7 @@ export function validateSnapshot(
       handoffs: v4Handoffs,
       ...(previous.memos === undefined ? {} : { memos: v3Memos }),
     };
-    return validateSnapshot(v4Data, { ...manifest, counts, formatVersion: 4 });
+    return validateSnapshot(v4Data, { ...manifest, counts, formatVersion: 4 }, originFormatVersion);
   }
   if (manifest.formatVersion === 5) {
     if (!("exchanges" in input)) return snapshotProblem("A format-5 snapshot must provide an Exchange inventory.");
@@ -174,10 +181,11 @@ export function validateSnapshot(
       previous.projects,
       manifest.counts.exchanges,
       input.exchangeRepresentation,
+      5,
     );
     if (!valid.ok) return valid;
     const { exchanges: _exchangeCount, ...counts } = manifest.counts;
-    return validateSnapshot(previous, { ...manifest, counts, formatVersion: 4 });
+    return validateSnapshot(previous, { ...manifest, counts, formatVersion: 4 }, originFormatVersion);
   }
   if ("exchanges" in input) return snapshotProblem("A legacy snapshot cannot contain Exchange records.");
   if (manifest.formatVersion === 4) {
@@ -207,7 +215,7 @@ export function validateSnapshot(
     // content inventory with the whole-bytes body proofs, and the complete
     // Channel-domain ledger reconciliation all run before any association,
     // count, or adoption step can accept the snapshot.
-    const channelContent = validateSnapshotChannelContent(data as SnapshotDataV3, manifest);
+    const channelContent = validateSnapshotChannelContent(data as SnapshotDataV3, manifest, originFormatVersion);
     if (!channelContent.ok) return channelContent;
     const channelHistory = validateSnapshotChannelHistory(data.events, (data as SnapshotDataV3).channels ?? []);
     if (!channelHistory.ok) return channelHistory;

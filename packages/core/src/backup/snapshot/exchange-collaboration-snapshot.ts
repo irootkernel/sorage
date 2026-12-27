@@ -10,6 +10,7 @@ import { validExchangeNoticeOutcome } from "./exchange-notice-snapshot";
 import { exchangeNoticeAckFingerprint } from "../../exchange/exchange-notices";
 import {
   EXCHANGE_INFORMATION_KINDS,
+  EXCHANGE_WORKFLOW_BYTES,
   type ExchangeAcceptanceReceipt,
   type ExchangeCollaboration,
   type ExchangeMaterial,
@@ -172,6 +173,7 @@ export function validateExchangeCollaboration(
   members: Set<string>,
   lifecycle?: ExchangeLifecycle,
   noticeOutcomes = false,
+  formatVersion = 6,
 ): boolean {
   if (
     !memoObject(value, ["lastSeq", "messages", "requests", "reports", "acceptances", "materials", "operations"]) ||
@@ -240,7 +242,11 @@ export function validateExchangeCollaboration(
       !project(request.requesterId) ||
       !project(request.assigneeId) ||
       !exchangeCount(request.assignmentVersion, 1) ||
-      !exchangeWorkflowText(request.condition, request.criteria)
+      !exchangeWorkflowText(
+        request.condition,
+        request.criteria,
+        formatVersion <= 6 ? EXCHANGE_WORKFLOW_BYTES : undefined,
+      )
     )
       return false;
     requestById.set(request.id, request);

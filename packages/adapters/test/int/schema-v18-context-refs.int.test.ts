@@ -129,7 +129,7 @@ describe("Schema 18 (m14-context-refs-v1) migration and forward-schema refusal",
     const fullPlan = productionMigrationPlan();
     const v17Plan = {
       migrations: fullPlan.migrations.filter((m) => m.version <= 17),
-      rebuilds: fullPlan.rebuilds,
+      rebuilds: fullPlan.rebuilds.filter((m) => m.version <= 17),
     };
 
     const db = openSorageDatabase(dbPath);
@@ -184,10 +184,10 @@ describe("Schema 18 (m14-context-refs-v1) migration and forward-schema refusal",
       db.close();
     }
 
-    // Upgrade via production openAndMigrate to schema 18.
+    // Upgrade via production openAndMigrate to latest schema (18 + 19).
     const upgraded = openAndMigrate(dbPath, fullPlan.migrations, { rebuilds: fullPlan.rebuilds });
     try {
-      expect(knownSchemaMaximum()).toBe(18);
+      expect(knownSchemaMaximum()).toBe(19);
       expect(SCHEMA_SURFACE_FLOORS).toEqual({
         operational: 1,
         preflight: 1,
@@ -200,7 +200,8 @@ describe("Schema 18 (m14-context-refs-v1) migration and forward-schema refusal",
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
         .all() as Array<{ version: number; name: string }>;
       expect(applied).toEqual([...KNOWN_SCHEMA_HISTORY]);
-      expect(applied.at(-1)).toEqual({ version: 18, name: "m14-context-refs-v1" });
+      expect(applied.at(-2)).toEqual({ version: 18, name: "m14-context-refs-v1" });
+      expect(applied.at(-1)).toEqual({ version: 19, name: "m15-unbounded-exchange-goal-v1" });
 
       const handoffRow = upgraded.db.prepare("SELECT context_refs_json FROM handoffs WHERE id = ?").get(handoffId) as {
         context_refs_json: string;
@@ -215,13 +216,13 @@ describe("Schema 18 (m14-context-refs-v1) migration and forward-schema refusal",
     }
   });
 
-  it("refuses a forward schema 19 database with STORAGE_SCHEMA_UNSUPPORTED across migrator, covered reads, and preflight", () => {
-    const inst = createEmptyTargetHome("sorage-v19-forward-");
+  it("refuses a forward schema 20 database with STORAGE_SCHEMA_UNSUPPORTED across migrator, covered reads, and preflight", () => {
+    const inst = createEmptyTargetHome("sorage-v20-forward-");
     const db = openSorageDatabase(inst.database);
     try {
       db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
-        19,
-        "future-v19",
+        20,
+        "future-v20",
         NOW,
       );
     } finally {
@@ -573,7 +574,7 @@ describe("Backup Format 6 round-trip, strict validation, and Format 1-5 legacy c
       memoDigests: Record<string, string>;
       contentDigests: Record<string, string>;
     };
-    expect(manifest.formatVersion).toBe(6);
+    expect(manifest.formatVersion).toBe(7);
     expect(Object.keys(manifest).sort()).toEqual(["contentDigests", "counts", "formatVersion", "memoDigests"]);
 
     // Verify Handoff shard: senderPathSnapshot redacted, context_refs preserved verbatim.
@@ -705,12 +706,12 @@ describe("Backup Format 6 round-trip, strict validation, and Format 1-5 legacy c
         },
       },
       {
-        label: "forward formatVersion 7",
+        label: "forward formatVersion 8",
         expectedCode: "VAULT_SCHEMA_UNSUPPORTED",
         tamper: (vault) => {
           const manifestPath = join(vault, "snapshots", "manifest.json");
           const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
-          manifest.formatVersion = 7;
+          manifest.formatVersion = 8;
           writeFileSync(manifestPath, canonicalJson(manifest));
         },
       },

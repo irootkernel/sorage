@@ -1,7 +1,7 @@
 import { decodeCursor, encodeCursor, filterHash } from "../primitives/cursor";
 import { validateExplicitContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type AppError, type Result } from "../shared/errors";
-import { buildContentStorageKey, CONTENT_INLINE_MAX_UTF8_BYTES } from "../content/content";
+import { buildContentStorageKey, CONTENT_INLINE_ROUTING_THRESHOLD_BYTES } from "../content/content";
 import {
   discloseLargeContent as emitLargeContentDisclosure,
   type LargeContentDisclosurePorts,
@@ -131,7 +131,7 @@ export interface MemoStagingPorts {
 
 export interface MemoCommandPorts {
   installationId: string;
-  /** The current `artifact.maxBytes` accepting bound for this installation. */
+  /** @deprecated Retained for cross-package compatibility until TASK-200; ignored at runtime (ADR-0046). */
   maxBytes: number;
   memos: MemoRepository;
   bodies: MemoBodyPorts;
@@ -307,9 +307,9 @@ type TransactionOutcome =
   | { kind: "fresh"; outcome: MemoWriteOutcome }
   | { kind: "replay"; lookup: StoredMemoReceiptLookup };
 
-/** Routes one accepted body by the fixed threshold (SHR-002). */
+/** Routes one accepted body by the fixed new-write threshold (SHR-002, ADR-0046). */
 function routesFile(accepted: AcceptedMemoBody): boolean {
-  return accepted.sizeBytes > CONTENT_INLINE_MAX_UTF8_BYTES;
+  return accepted.sizeBytes > CONTENT_INLINE_ROUTING_THRESHOLD_BYTES;
 }
 
 function keepPlan(): MemoContentPlan {
@@ -506,9 +506,6 @@ function execute(
   if (!checked.ok) return checked;
   const policy = parseMemoExecution([execution.mode], execution.idempotencyKey, true);
   if (!policy.ok) return err(policy.error);
-  if (bodyAccepted !== null && bodyAccepted.sizeBytes > ports.maxBytes) {
-    return err(appError("MEMO_TOO_LARGE", `Memo body exceeds ${String(ports.maxBytes)} UTF-8 bytes`));
-  }
   const composed = composeMemoRequestDigest(
     hashRequest,
     bodyAccepted === null ? { present: false } : { present: true, source: bodySourceOf(ports, bodyAccepted) },
@@ -550,7 +547,7 @@ export function addMemo(
   accepted?: AcceptedMemoBody,
   contextRefs?: readonly string[],
 ): Result<MemoReceipt> {
-  const request = parseMemoCreate(input, ports.maxBytes);
+  const request = parseMemoCreate(input);
   if (!request.ok) return request;
   let validatedContextRefs: string[] = request.value.context_refs ?? [];
   if (contextRefs !== undefined) {
@@ -668,7 +665,7 @@ export function mutateMemo(
     Object.hasOwn(input as Record<string, unknown>, "body");
   const parsed =
     operation === "update"
-      ? parseMemoUpdate(input, ports.maxBytes, { externalBody: accepted !== undefined })
+      ? parseMemoUpdate(input, undefined, { externalBody: accepted !== undefined })
       : parseMemoStateRequest(input);
   if (!parsed.ok) return parsed;
   const fields = parsed.value as MemoUpdateRequest;

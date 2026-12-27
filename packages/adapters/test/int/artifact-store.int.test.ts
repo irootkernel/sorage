@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildStorageKey, errorSpec, type AppError } from "@sorage/core";
+import { buildStorageKey } from "@sorage/core";
 import { createNodeArtifactStore } from "../../src/artifact-store";
 import { createVaultInitializer } from "../../src/vault";
 import { FakeClock } from "../../src/testkit/fakes";
@@ -28,10 +28,6 @@ function initializedStore(
           newStagingId: () => queue.shift() as string,
         });
   return { store, vaultPath: fixture.vaultPath, cleanup: fixture.cleanup };
-}
-
-function exitCodeOf(error: AppError): number {
-  return errorSpec(error.code).exitCode;
 }
 
 function sha256Of(path: string): string {
@@ -65,19 +61,17 @@ describe("createNodeArtifactStore stage", () => {
     }
   });
 
-  it("aborts mid-stream past artifact.maxBytes with ARTIFACT_TOO_LARGE at exit 65 and leaves staging empty", () => {
+  it("ignores deprecated maxBytes on stage and copies the full source cleanly (ADR-0046)", () => {
     const home = makeTempHome("sorage-toolarge-");
     try {
       const source = join(home.home, "big.bin");
       writeFileSync(source, Buffer.alloc(4096, 7));
-      const { store, vaultPath, cleanup } = initializedStore("sorage-toolarge-v-");
+      const { store, cleanup } = initializedStore("sorage-toolarge-v-");
       try {
         const staged = store.stage({ sourcePath: source, maxBytes: 100 });
-        expect(staged.ok).toBe(false);
-        if (staged.ok) return;
-        expect(staged.error.code).toBe("ARTIFACT_TOO_LARGE");
-        expect(exitCodeOf(staged.error)).toBe(65);
-        expect(readdirSync(join(vaultPath, "staging"))).toEqual([]);
+        expect(staged.ok).toBe(true);
+        if (!staged.ok) return;
+        expect(staged.value.sizeBytes).toBe(4096);
         expect(existsSync(source)).toBe(true);
       } finally {
         cleanup();

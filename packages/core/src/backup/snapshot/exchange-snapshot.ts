@@ -131,6 +131,7 @@ export function validateExchangeInventory(
   projects: Pick<SnapshotProject, "id">[],
   count: number,
   representation?: ExchangeSnapshotRepresentation,
+  formatVersion: number = 6,
 ): Result<ExchangeSnapshotRecord[]> {
   if (!Array.isArray(records) || records.length !== count) {
     return corrupt("The manifest's Exchange count disagrees with its retained inventory.");
@@ -152,7 +153,8 @@ export function validateExchangeInventory(
       !Array.isArray(record.criteria) ||
       record.criteria.length === 0 ||
       !record.criteria.every(nonemptyText) ||
-      utf8ByteLength(record.goal) + record.criteria.reduce((size, item) => size + utf8ByteLength(item), 0) > 8192 ||
+      (formatVersion <= 6 &&
+        utf8ByteLength(record.goal) + record.criteria.reduce((size, item) => size + utf8ByteLength(item), 0) > 8192) ||
       !Array.isArray(record.members) ||
       !Array.isArray(record.readRanges) ||
       !Array.isArray(record.creationOutcomes)
@@ -195,6 +197,7 @@ export function validateExchangeInventory(
             record.openingProjectId,
             record.collaboration.lastSeq,
             noticesPresent,
+            formatVersion,
           )
         : null;
     if (
@@ -206,6 +209,7 @@ export function validateExchangeInventory(
           members,
           lifecycle ?? undefined,
           noticesPresent,
+          formatVersion,
         ))
     ) {
       return corrupt("An Exchange collaboration record has invalid fields or associations.");
@@ -268,7 +272,11 @@ export function validateExchangeInventory(
 export type ExchangeSnapshotValidator = (projects: Pick<SnapshotProject, "id">[]) => Result<ExchangeSnapshotRecord[]>;
 
 /** Admit the required representation before reading the other snapshot families. */
-export function openExchangeSnapshot(raw: string, count: number): Result<ExchangeSnapshotValidator> {
+export function openExchangeSnapshot(
+  raw: string,
+  count: number,
+  formatVersion: number = 6,
+): Result<ExchangeSnapshotValidator> {
   const parsed = parseUniqueSnapshotJson(raw);
   if (!parsed.ok) return parsed;
   const value = parsed.value;
@@ -285,7 +293,7 @@ export function openExchangeSnapshot(raw: string, count: number): Result<Exchang
   }
   const representation = value.representation;
   return ok((projects) => {
-    const validated = validateExchangeInventory(value.records, projects, count, representation);
+    const validated = validateExchangeInventory(value.records, projects, count, representation, formatVersion);
     if (!validated.ok) return validated;
     if (serialize(validated.value, representation) !== raw)
       return corrupt("The Exchange inventory digest or canonical bytes disagree.");
@@ -297,8 +305,9 @@ export function parseExchangeSnapshot(
   raw: string,
   projects: Pick<SnapshotProject, "id">[],
   count: number,
+  formatVersion: number = 6,
 ): Result<ExchangeSnapshotRecord[]> {
-  const opened = openExchangeSnapshot(raw, count);
+  const opened = openExchangeSnapshot(raw, count, formatVersion);
   return opened.ok ? opened.value(projects) : opened;
 }
 
@@ -480,7 +489,13 @@ const exchangesV5Codec: SnapshotDomainCodec<SnapshotDataV5> = {
   placement: "after-manifest",
   validate: (data, context) => {
     const representation = data.exchangeRepresentation ?? FOUNDATION_REPRESENTATION;
-    const inventory = validateExchangeInventory(data.exchanges, data.projects, data.exchanges.length, representation);
+    const inventory = validateExchangeInventory(
+      data.exchanges,
+      data.projects,
+      data.exchanges.length,
+      representation,
+      5,
+    );
     if (!inventory.ok) return inventory;
     preparedExchangeState.set(context, { records: inventory.value, representation });
     return ok(undefined);

@@ -10,7 +10,7 @@ import {
   validateMessageRef,
 } from "../../channel/channel-validation";
 import { compareHandles } from "../../channel/channel-views";
-import { CONTENT_INLINE_MAX_UTF8_BYTES, isUtf8ExactText } from "../../content/content";
+import { HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES, isUtf8ExactText } from "../../content/content";
 import type {
   ChannelContentFileExport,
   SnapshotChannelMessage,
@@ -111,7 +111,11 @@ function isMessageKind(value: unknown): value is SnapshotChannelMessage["kind"] 
  * the deterministic array orders — participants by handle under exact
  * code-point comparison, messages by `seq` ascending.
  */
-export function validateSnapshotChannelShard(value: unknown): Result<SnapshotChannelShard, AppError> {
+export function validateSnapshotChannelShard(
+  value: unknown,
+  formatVersion: number = 6,
+): Result<SnapshotChannelShard, AppError> {
+  const historicalBounds = formatVersion <= 6;
   if (!memoObject(value, SHARD_KEYS)) return corrupt("Format-3 Channel shard fields are invalid");
   const shard = value as Record<string, unknown>;
   if (
@@ -203,7 +207,7 @@ export function validateSnapshotChannelShard(value: unknown): Result<SnapshotCha
       return corrupt("A Channel message that is not a relay request names a target handle");
     }
     if (message.ref !== null) {
-      const reference = validateMessageRef(message.ref);
+      const reference = validateMessageRef(message.ref, { historicalBounds });
       if (!reference.ok || reference.value !== message.ref)
         return corrupt("A Channel message reference is outside the recorded reference rules");
     }
@@ -214,7 +218,7 @@ export function validateSnapshotChannelShard(value: unknown): Result<SnapshotCha
     } else if (!isCanonicalUtcTimestamp(message.handledAt)) {
       return corrupt("A handled Channel message carries no handling time");
     }
-    if (message.handleNote !== null && !validateHandleNote(message.handleNote).ok)
+    if (message.handleNote !== null && !validateHandleNote(message.handleNote, { historicalBounds }).ok)
       return corrupt("A Channel handling note is outside the recorded note rules");
     const body = parseSnapshotBodyContent(message.bodyContent);
     if (!body.ok) return body;
@@ -223,7 +227,7 @@ export function validateSnapshotChannelShard(value: unknown): Result<SnapshotCha
       if (!isUtf8ExactText(text)) return corrupt("An inline Channel message body cannot be stored byte-exactly");
       if (text.includes("\0")) return corrupt("An inline Channel message body carries a NUL byte");
       if (text.trim().length === 0) return corrupt("An inline Channel message body is empty after trimming");
-      if (utf8ByteLength(text) > CONTENT_INLINE_MAX_UTF8_BYTES)
+      if (utf8ByteLength(text) > HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES)
         return corrupt("An inline Channel message body exceeds the inline routing threshold");
     } else {
       const contentId = body.value.contentPath.split("/")[3] as string;
@@ -245,7 +249,11 @@ export function validateSnapshotChannelShard(value: unknown): Result<SnapshotCha
  * record. A manifest never carries an authoritative shard digest, so nothing
  * here claims one; the checks are the closed integrity scope above.
  */
-export function parseChannelSnapshotShard(path: string, bytes: Uint8Array): Result<SnapshotChannelShard, AppError> {
+export function parseChannelSnapshotShard(
+  path: string,
+  bytes: Uint8Array,
+  formatVersion: number = 6,
+): Result<SnapshotChannelShard, AppError> {
   const id = channelIdFromSnapshotPath(path);
   if (!id.ok) return id;
   let text: string;
@@ -256,7 +264,7 @@ export function parseChannelSnapshotShard(path: string, bytes: Uint8Array): Resu
   }
   const parsed = parseUniqueSnapshotJson(text);
   if (!parsed.ok) return parsed;
-  const shard = validateSnapshotChannelShard(parsed.value);
+  const shard = validateSnapshotChannelShard(parsed.value, formatVersion);
   if (!shard.ok) return shard;
   if (shard.value.id !== id.value) return corrupt("Channel snapshot record does not match its path");
   if (canonicalJson(parsed.value) !== text) return corrupt("Channel snapshot bytes are not canonical");
@@ -310,6 +318,7 @@ export function proveChannelContentBytes(bytes: Uint8Array): Result<void, AppErr
 export function validateSnapshotChannelContent(
   data: SnapshotDataV3,
   manifest: Pick<ContentSnapshotManifest, "counts" | "contentDigests">,
+  formatVersion: number = 6,
 ): Result<void, AppError> {
   const channels = data.channels ?? [];
   if (channels.length !== manifest.counts.channels)
@@ -321,7 +330,7 @@ export function validateSnapshotChannelContent(
   const channelNames = new Set<string>();
   const messageContentPaths = new Set<string>();
   for (const channel of channels) {
-    const shard = validateSnapshotChannelShard(channel);
+    const shard = validateSnapshotChannelShard(channel, formatVersion);
     if (!shard.ok) return shard;
     if (channelIds.has(channel.id)) return corrupt("The snapshot repeats a Channel identity");
     channelIds.add(channel.id);

@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   type AppError,
   appError,
-  CONTENT_INLINE_MAX_UTF8_BYTES,
+  CONTENT_INLINE_ROUTING_THRESHOLD_BYTES,
   decodeStrictUtf8,
   type ExchangeCleanupResult,
   type ExchangeActivationWarning,
@@ -59,7 +59,8 @@ interface ExchangeWorkingBody {
   /** The upstream domain surface decides whether it accepts text or binary. */
   classification: "text" | "binary";
   chunks: Iterable<Uint8Array>;
-  maxBytes: number;
+  /** @deprecated Ignored at runtime (ADR-0046). */
+  maxBytes?: number;
 }
 
 interface ExchangeWorkingIdentity {
@@ -315,8 +316,8 @@ export function createExchangeWorkingStore(options: ExchangeWorkingStoreOptions)
   /** Prepare bytes without creating database authority. */
   function prepare(input: ExchangeWorkingBody): Result<PreparedExchangeBody> {
     if (paused()) return err(pauseRefusal());
-    if (!isCanonicalUuid(input.exchangeId) || !Number.isSafeInteger(input.maxBytes) || input.maxBytes < 0) {
-      return err(appError("INTERNAL_ERROR", "Invalid Exchange working-content identity or byte bound."));
+    if (!isCanonicalUuid(input.exchangeId)) {
+      return err(appError("INTERNAL_ERROR", "Invalid Exchange working-content identity."));
     }
     const id = randomUUID();
     const staging = `staging/${id}`;
@@ -356,16 +357,12 @@ export function createExchangeWorkingStore(options: ExchangeWorkingStoreOptions)
       // don't require a pre-existing state subdirectory for an inline body.
       workingBoundary(options);
       for (const chunk of input.chunks) {
-        if (chunk.byteLength > input.maxBytes - length) {
-          return err(
-            appError("ARTIFACT_TOO_LARGE", "The Exchange body crossed artifact.maxBytes.", {
-              maxBytes: input.maxBytes,
-            }),
-          );
-        }
         length += chunk.byteLength;
         hash.update(chunk);
-        if (handle === undefined && (input.classification === "binary" || length > CONTENT_INLINE_MAX_UTF8_BYTES)) {
+        if (
+          handle === undefined &&
+          (input.classification === "binary" || length > CONTENT_INLINE_ROUTING_THRESHOLD_BYTES)
+        ) {
           startFile();
         }
         if (handle !== undefined) writeBytes(chunk);

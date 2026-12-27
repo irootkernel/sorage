@@ -57,13 +57,18 @@ export interface ExchangeSnapshotManifest extends Omit<ContentSnapshotManifest, 
 export interface ContextRefsSnapshotManifest extends Omit<ExchangeSnapshotManifest, "formatVersion"> {
   formatVersion: 6;
 }
+/** Format 7 (milestone M15, ADR-0046): lifts historical Exchange/Channel byte bounds while preserving Format 6 framing and <= 65,536-byte inline acceptance. */
+export interface UnboundedSizeCapsSnapshotManifest extends Omit<ExchangeSnapshotManifest, "formatVersion"> {
+  formatVersion: 7;
+}
 export type VersionedSnapshotManifest =
   | LegacySnapshotManifest
   | MemoSnapshotManifest
   | ContentSnapshotManifest
   | HandoffReportingSnapshotManifest
   | ExchangeSnapshotManifest
-  | ContextRefsSnapshotManifest;
+  | ContextRefsSnapshotManifest
+  | UnboundedSizeCapsSnapshotManifest;
 export interface MemoSnapshotEvent extends SnapshotEvent {
   memoId: string | null;
 }
@@ -154,12 +159,17 @@ export function parseVersionedSnapshotManifest(text: string): Result<VersionedSn
     value.formatVersion !== 3 &&
     value.formatVersion !== 4 &&
     value.formatVersion !== 5 &&
-    value.formatVersion !== 6
+    value.formatVersion !== 6 &&
+    value.formatVersion !== 7
   )
     return err(appError("VAULT_SCHEMA_UNSUPPORTED", "Snapshot format is not supported"));
   const version2 = value.formatVersion === 2;
   const version3 =
-    value.formatVersion === 3 || value.formatVersion === 4 || value.formatVersion === 5 || value.formatVersion === 6;
+    value.formatVersion === 3 ||
+    value.formatVersion === 4 ||
+    value.formatVersion === 5 ||
+    value.formatVersion === 6 ||
+    value.formatVersion === 7;
   if (
     !memoObject(
       value,
@@ -178,7 +188,7 @@ export function parseVersionedSnapshotManifest(text: string): Result<VersionedSn
     "artifacts",
     ...(version2 || version3 ? ["memos"] : []),
     ...(version3 ? ["channels"] : []),
-    ...(value.formatVersion === 5 || value.formatVersion === 6 ? ["exchanges"] : []),
+    ...(value.formatVersion === 5 || value.formatVersion === 6 || value.formatVersion === 7 ? ["exchanges"] : []),
   ];
   if (
     !memoObject(value.counts, countFields) ||
@@ -381,8 +391,10 @@ export function validateMemoInventory(
   const projects = new Set(data.projects.map((project) => project.id));
   const owners = new Map<string, LegacyMemoMetadata>();
   for (const memo of memos) {
-    if (manifest.formatVersion === 6) {
-      if (!Object.hasOwn(memo, "context_refs")) return corrupt("Format-6 Memo snapshot omits context_refs");
+    if (manifest.formatVersion === 6 || manifest.formatVersion === 7) {
+      if (!Object.hasOwn(memo, "context_refs")) {
+        return corrupt(`Format-${String(manifest.formatVersion)} Memo snapshot omits context_refs`);
+      }
       const validRefs = validateSnapshotContextRefs((memo as { context_refs?: unknown }).context_refs);
       if (!validRefs.ok) return validRefs;
     }
@@ -391,7 +403,12 @@ export function validateMemoInventory(
       context_refs: _contextRefs,
       ...rest
     } = memo as LegacyMemoMetadata & { bodyContent?: unknown; context_refs?: unknown };
-    const metadata = manifest.formatVersion === 6 ? rest : Object.hasOwn(memo, "context_refs") ? memo : rest;
+    const metadata =
+      manifest.formatVersion === 6 || manifest.formatVersion === 7
+        ? rest
+        : Object.hasOwn(memo, "context_refs")
+          ? memo
+          : rest;
     const valid = manifest.formatVersion >= 3 ? parseMemoMetadata(metadata) : parseLegacyMemoDetail(memo);
     if (!valid.ok || owners.has(memo.id) || !projects.has(memo.projectId))
       return corrupt("Memo identity, fields or owning Project are invalid");
@@ -418,7 +435,9 @@ export function validateMemoInventory(
     }
     const parsed = parseMemoEventAssociation(
       event,
-      manifest.formatVersion === 5 || manifest.formatVersion === 6 ? 4 : manifest.formatVersion,
+      manifest.formatVersion === 5 || manifest.formatVersion === 6 || manifest.formatVersion === 7
+        ? 4
+        : manifest.formatVersion,
       owners,
     );
     if (!parsed.ok) return parsed;

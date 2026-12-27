@@ -135,7 +135,11 @@ export function backupVerify(ports: BackupVerifyPorts, options: { now: Date }): 
   if (manifest.value === null) {
     findings.push("snapshots/manifest.json is missing; a backup run has not exported the current snapshots yet.");
   } else {
-    if (manifest.value.formatVersion === 5 || manifest.value.formatVersion === 6) {
+    if (
+      manifest.value.formatVersion === 5 ||
+      manifest.value.formatVersion === 6 ||
+      manifest.value.formatVersion === 7
+    ) {
       const { exchanges, ...publicCounts } = manifest.value.counts;
       manifestChecked = { present: true, ...publicCounts };
       if (exchanges !== census.value.exchanges) {

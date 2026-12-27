@@ -141,6 +141,7 @@ export type ChannelContentPlan =
 
 export interface ChannelCommandPorts {
   installationId: string;
+  /** @deprecated Retained for cross-package compatibility until TASK-200; ignored at runtime (ADR-0046). */
   maxBytes: number;
   defaultPageSize: number;
   channels: ChannelRepository;

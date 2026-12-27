@@ -1,3 +1,4 @@
+import { CONTENT_INLINE_ROUTING_THRESHOLD_BYTES } from "../content/content";
 import { validateExplicitContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type AppError, type Result } from "../shared/errors";
 import type { MemoEventType } from "../shared/events";
@@ -9,6 +10,7 @@ export type MemoState = (typeof MEMO_STATES)[number];
 export type MemoUser = { kind: "user"; id: null };
 export const MEMO_TITLE_SCALARS = 200;
 export const MEMO_TEXT_BYTES = 800;
+/** @deprecated Retained for historical inline Format 1–7 checks; use CONTENT_INLINE_ROUTING_THRESHOLD_BYTES or HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES (ADR-0046). */
 export const MEMO_BODY_BYTES = 65_536;
 export const MEMO_PREVIEW_BYTES = 512;
 
@@ -140,24 +142,19 @@ export function normalizeMemoTitle(value: unknown): Result<string> {
   return ok(title);
 }
 
-export function validateMemoBody(value: unknown, bound: number = MEMO_BODY_BYTES): Result<string> {
+export function validateMemoBody(value: unknown, bound?: number): Result<string> {
   if (typeof value !== "string" || !value.isWellFormed() || value.includes("\0")) {
     return err(appError("MEMO_INVALID_INPUT", "Memo body must be valid Unicode without NUL"));
   }
-  if (Buffer.byteLength(value) > bound) {
+  if (bound !== undefined && Buffer.byteLength(value) > bound) {
     return err(appError("MEMO_TOO_LARGE", `Memo body exceeds ${String(bound)} UTF-8 bytes`));
   }
   return ok(value);
 }
 
 export function validateMemoQuery(value: unknown): Result<string> {
-  if (
-    typeof value !== "string" ||
-    !value.isWellFormed() ||
-    [...value].length > MEMO_TITLE_SCALARS ||
-    Buffer.byteLength(value) > MEMO_TEXT_BYTES
-  ) {
-    return err(appError("MEMO_INVALID_INPUT", "Memo query must contain at most 200 scalars and 800 UTF-8 bytes"));
+  if (typeof value !== "string" || !value.isWellFormed()) {
+    return err(appError("MEMO_INVALID_INPUT", "Memo query must be valid Unicode text"));
   }
   return ok(value);
 }
@@ -226,12 +223,12 @@ export function createMemoSnapshot(
 
 /**
  * Validates a routed replacement body's shape and derives its snapshot fields.
- * The routed kind carries the fixed threshold invariant (SHR-002): an inline
- * body is at most 65,536 UTF-8 bytes and a file-backed body strictly exceeds
- * it, so a legal larger source string must arrive through the file accepted
- * path with its once-computed identity — never as an oversized inline record.
- * Acceptance bounds belong to the accepting surface; the frozen legacy
- * embedded-receipt and format-2 readers keep this same 65,536 cap.
+ * The routed kind carries the fixed new-write threshold invariant (SHR-002,
+ * ADR-0046): an inline body is at most 16,384 UTF-8 bytes and a file-backed
+ * body strictly exceeds it, so a legal larger source string must arrive
+ * through the file accepted path with its once-computed identity — never as
+ * an oversized inline record. Historical embedded receipts and Format 1–7
+ * inline snapshot readers separately retain the 65,536-byte ceiling.
  */
 function snapshotBodyOf(body: MemoBodyReplacement): Result<{ body: string | null; bodyRef: MemoBodyRef }, AppError> {
   if (body.kind === "file") {
@@ -242,7 +239,7 @@ function snapshotBodyOf(body: MemoBodyReplacement): Result<{ body: string | null
       typeof body.identity.sizeBytes !== "number" ||
       !Number.isSafeInteger(body.identity.sizeBytes) ||
       body.identity.sizeBytes < 0 ||
-      body.identity.sizeBytes <= MEMO_BODY_BYTES
+      body.identity.sizeBytes <= CONTENT_INLINE_ROUTING_THRESHOLD_BYTES
     ) {
       return err(
         appError("MEMO_INVALID_INPUT", "A Vault-backed Memo body must exceed the inline threshold with a safe size"),
@@ -253,7 +250,7 @@ function snapshotBodyOf(body: MemoBodyReplacement): Result<{ body: string | null
     }
     return ok({ body: null, bodyRef: body.identity });
   }
-  const checked = validateMemoBody(body.text, MEMO_BODY_BYTES);
+  const checked = validateMemoBody(body.text, CONTENT_INLINE_ROUTING_THRESHOLD_BYTES);
   if (!checked.ok) return checked;
   const text = checked.value;
   return ok({ body: text, bodyRef: { recordId: "", sizeBytes: utf8ByteLength(text), sha256: sha256OfText(text) } });

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { CONTENT_INLINE_MAX_UTF8_BYTES } from "@sorage/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureMemoBodyFile, captureMemoBodyText } from "../../src/memo-body-file";
+import { releaseMemoInputSpool } from "../../src/memo-input-spool";
 
 const faults = vi.hoisted(() => ({
   read: false,
@@ -197,11 +198,16 @@ describe("bounded text encoding of in-memory bodies", () => {
     }
   });
 
-  it("refuses a text body above the configured cap without leaving a spool behind", () => {
-    expect(captureMemoBodyText(body, { ...options(), maxBytes: 64 * 1024 })).toMatchObject({
-      ok: false,
-      error: { code: "MEMO_TOO_LARGE" },
-    });
+  it("ignores deprecated maxBytes on in-memory text bodies and spills above 16 KiB (ADR-0046)", () => {
+    const captured = captureMemoBodyText(body, { ...options(), maxBytes: 64 * 1024 });
+    expect(captured.ok).toBe(true);
+    if (captured.ok) {
+      expect(captured.value.kind).toBe("spool");
+      if (captured.value.kind === "spool") {
+        expect(captured.value.sizeBytes).toBe(Buffer.byteLength(body, "utf8"));
+        releaseMemoInputSpool(captured.value.spoolPath);
+      }
+    }
     expect(spoolEntries()).toEqual([]);
   });
 

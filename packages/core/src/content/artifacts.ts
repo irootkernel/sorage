@@ -31,8 +31,8 @@ export interface StagedFile {
 
 export interface StageRequest {
   sourcePath: string;
-  /** The configured `artifact.maxBytes`; the copy aborts mid-stream past it. */
-  maxBytes: number;
+  /** Deprecated and ignored at runtime (ADR-0046). */
+  maxBytes?: number;
 }
 
 export interface ActivateRequest {

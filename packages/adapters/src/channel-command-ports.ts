@@ -59,11 +59,17 @@ const CHANNEL_BODY_CAPTURE_CODES: AcceptedBodyCaptureCodes = {
 };
 
 /** The Channel surface's once-only accepted-input capture over the one shared capture primitive (SHR-012, P3 step 1). */
-export function captureChannelBodyFile(path: string, options: { maxBytes: number; stateDir: string; spoolId: string }) {
+export function captureChannelBodyFile(
+  path: string,
+  options: { maxBytes?: number; stateDir: string; spoolId: string },
+) {
   return captureMemoBodyFile(path, { ...options, codes: CHANNEL_BODY_CAPTURE_CODES });
 }
 
-export function captureChannelBodyText(text: string, options: { maxBytes: number; stateDir: string; spoolId: string }) {
+export function captureChannelBodyText(
+  text: string,
+  options: { maxBytes?: number; stateDir: string; spoolId: string },
+) {
   if (!text.isWellFormed()) {
     return err(appError("CHN_INVALID_INPUT", "Channel message body must be valid Unicode without NUL"));
   }
@@ -154,7 +160,7 @@ export function createNodeChannelPorts(options: NodeChannelPortsOptions = {}): N
     };
     return {
       installationId: config.installationId,
-      maxBytes: config.artifact.maxBytes,
+      maxBytes: Number.MAX_SAFE_INTEGER,
       defaultPageSize: config.ui.defaultPageSize,
       clock,
       ids: new UuidGenerator(),
@@ -183,7 +189,6 @@ export function createNodeChannelPorts(options: NodeChannelPortsOptions = {}): N
           if (accepted.kind === "spool") {
             const staged = boundStore(binding).stage({
               sourcePath: accepted.spoolPath,
-              maxBytes: config.artifact.maxBytes,
               tooLargeCode: "CHN_TOO_LARGE",
             });
             if (!staged.ok) return staged;
@@ -202,7 +207,6 @@ export function createNodeChannelPorts(options: NodeChannelPortsOptions = {}): N
           // exit; the accepted input itself stays immutable.
           const spoolId = randomUUID();
           const captured = captureMemoBodyText(accepted.text, {
-            maxBytes: config.artifact.maxBytes,
             stateDir: home.stateDir,
             spoolId,
             codes: CHANNEL_BODY_CAPTURE_CODES,
@@ -214,7 +218,6 @@ export function createNodeChannelPorts(options: NodeChannelPortsOptions = {}): N
           try {
             const staged = boundStore(binding).stage({
               sourcePath: captured.value.spoolPath,
-              maxBytes: config.artifact.maxBytes,
               tooLargeCode: "CHN_TOO_LARGE",
             });
             if (!staged.ok) return staged;

@@ -20,7 +20,7 @@ import {
   classifyPreparedBody,
   classifyTextRouting,
   type Clock,
-  CONTENT_INLINE_MAX_UTF8_BYTES,
+  CONTENT_INLINE_ROUTING_THRESHOLD_BYTES,
   type ContentBodyHandle,
   type ContentBodyOpenPolicy,
   type ContentCleanupReport,
@@ -125,7 +125,7 @@ export interface SqliteContentStore extends ContentStore {
   /** Stages in-memory bytes directly into Vault staging under managed-path, Vault-guard, and move-fence checks. */
   stageBytes(request: {
     bytes: Uint8Array;
-    maxBytes: number;
+    maxBytes?: number;
     tooLargeCode?: StageContentRequest["tooLargeCode"];
   }): Result<StagedContentFile, AppError>;
   /** Reads one record row; null when no such record exists. */
@@ -204,17 +204,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
     write(input) {
       const opened = guard();
       if (!opened.ok) return err(opened.error);
-      const tooLarge = input.tooLargeCode ?? "ARTIFACT_TOO_LARGE";
       const bytes = input.body.kind === "text" ? Buffer.from(input.body.text, "utf8") : Buffer.from(input.body.bytes);
-      if (bytes.byteLength > input.maxBytes) {
-        return err(
-          appError(
-            tooLarge,
-            `The accepted body crossed the shared bound artifact.maxBytes ${String(input.maxBytes)} bytes.`,
-            { maxBytes: input.maxBytes, sizeBytes: bytes.byteLength },
-          ),
-        );
-      }
       if (input.body.kind === "text") {
         if (!isUtf8ExactText(input.body.text)) {
           return err(
@@ -242,7 +232,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
           });
         }
       }
-      const staged = stageBytes(bytes, input.maxBytes, tooLarge);
+      const staged = stageBytes(bytes);
       if (!staged.ok) return staged;
       const written = this.writeFile({
         owner: input.owner,
@@ -257,7 +247,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
 
     stageBytes(request: {
       bytes: Uint8Array;
-      maxBytes: number;
+      maxBytes?: number;
       tooLargeCode?: StageContentRequest["tooLargeCode"];
     }): Result<StagedContentFile, AppError> {
       const opened = guard();
@@ -266,7 +256,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
       const buffer = Buffer.isBuffer(request.bytes)
         ? request.bytes
         : Buffer.from(request.bytes.buffer, request.bytes.byteOffset, request.bytes.byteLength);
-      return stageBytes(buffer, request.maxBytes, request.tooLargeCode ?? "ARTIFACT_TOO_LARGE");
+      return stageBytes(buffer);
     },
 
     stage(request: StageContentRequest): Result<StagedContentFile, AppError> {
@@ -286,15 +276,6 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
             {
               sourcePath: request.sourcePath,
             },
-          ),
-        );
-      }
-      if (sourceStat.size > request.maxBytes) {
-        return err(
-          appError(
-            request.tooLargeCode ?? "ARTIFACT_TOO_LARGE",
-            `The source ${request.sourcePath} exceeds the shared bound artifact.maxBytes ${String(request.maxBytes)} bytes.`,
-            { sourcePath: request.sourcePath, maxBytes: request.maxBytes },
           ),
         );
       }
@@ -328,25 +309,6 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
         for (;;) {
           const read = readSync(source, buffer, 0, buffer.length, null);
           if (read === 0) break;
-          if (total + read > request.maxBytes) {
-            closeSync(source);
-            closeSync(staged);
-            source = undefined;
-            staged = undefined;
-            try {
-              const safeStagingPath = managedFile(vaultPath, relative(managedRoot(vaultPath), stagingPath));
-              if (safeStagingPath.stat !== undefined) unlinkSync(safeStagingPath.path);
-            } catch {
-              // The staging sweep after the grace window removes any survivor.
-            }
-            return err(
-              appError(
-                request.tooLargeCode ?? "ARTIFACT_TOO_LARGE",
-                `The source ${request.sourcePath} crossed artifact.maxBytes ${String(request.maxBytes)} mid-stream.`,
-                { sourcePath: request.sourcePath, maxBytes: request.maxBytes, readSoFar: total + read },
-              ),
-            );
-          }
           hash.update(buffer.subarray(0, read));
           try {
             let written = 0;
@@ -517,11 +479,11 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
         );
       }
       const sizeBytes = Buffer.byteLength(input.text, "utf8");
-      if (sizeBytes > CONTENT_INLINE_MAX_UTF8_BYTES) {
+      if (sizeBytes > CONTENT_INLINE_ROUTING_THRESHOLD_BYTES) {
         return err(
           appError(
             "INTERNAL_ERROR",
-            `Inline content exceeds the routing threshold of ${String(CONTENT_INLINE_MAX_UTF8_BYTES)} bytes; route the body through the application boundary.`,
+            `Inline content exceeds the routing threshold of ${String(CONTENT_INLINE_ROUTING_THRESHOLD_BYTES)} bytes; route the body through the application boundary.`,
           ),
         );
       }
@@ -850,12 +812,11 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
     prepareArtifactBody(request: ArtifactBodyPrepareRequest): Result<PreparedArtifactBody, AppError> {
       const opened = guard();
       if (!opened.ok) return err(opened.error);
-      const tooLarge = request.bounds.tooLargeCode ?? "ARTIFACT_TOO_LARGE";
       const contextBase = {
         classification: request.classification,
         handoffId: request.identities.handoffId,
         artifactId: request.identities.artifactId,
-        maxBytes: request.bounds.maxBytes,
+        ...(request.bounds.maxBytes === undefined ? {} : { maxBytes: request.bounds.maxBytes }),
         ...(request.bounds.tooLargeCode === undefined ? {} : { tooLargeCode: request.bounds.tooLargeCode }),
       };
       const importedFromPath = request.provenance.importedFromPath;
@@ -890,7 +851,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
             importedFromPath,
           });
         }
-        const staged = stageBytes(bytes, request.bounds.maxBytes, tooLarge);
+        const staged = stageBytes(bytes);
         if (!staged.ok) return staged;
         return ok({
           kind: "file",
@@ -921,16 +882,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
           ),
         );
       }
-      if (sourceStat.size > request.bounds.maxBytes) {
-        return err(
-          appError(
-            tooLarge,
-            `The source ${source.physicalPath} exceeds the shared bound artifact.maxBytes ${String(request.bounds.maxBytes)} bytes.`,
-            { sourcePath: source.physicalPath, maxBytes: request.bounds.maxBytes },
-          ),
-        );
-      }
-      const limit = Math.min(CONTENT_INLINE_MAX_UTF8_BYTES + 1, request.bounds.maxBytes + 1);
+      const limit = CONTENT_INLINE_ROUTING_THRESHOLD_BYTES + 1;
       const preRead = preReadSource(source.physicalPath, limit);
       if (!preRead.ok) return preRead;
       const routing = classifyPreparedBody(
@@ -963,7 +915,7 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
       }
       const staged = this.stage({
         sourcePath: source.physicalPath,
-        maxBytes: request.bounds.maxBytes,
+        ...(request.bounds.maxBytes === undefined ? {} : { maxBytes: request.bounds.maxBytes }),
         ...(request.bounds.tooLargeCode === undefined ? {} : { tooLargeCode: request.bounds.tooLargeCode }),
       });
       if (!staged.ok) return staged;
@@ -1129,20 +1081,8 @@ export function createSqliteContentStore(options: SqliteContentStoreOptions): Sq
     },
   };
 
-  /** Stages exact in-memory bytes with the same-pass hash and mid-stream bound enforcement. */
-  function stageBytes(
-    bytes: Buffer,
-    maxBytes: number,
-    tooLarge: NonNullable<StageContentRequest["tooLargeCode"]>,
-  ): Result<StagedContentFile, AppError> {
-    if (bytes.byteLength > maxBytes) {
-      return err(
-        appError(tooLarge, `The accepted body crossed the shared bound artifact.maxBytes ${String(maxBytes)} bytes.`, {
-          maxBytes,
-          sizeBytes: bytes.byteLength,
-        }),
-      );
-    }
+  /** Stages exact in-memory bytes with the same-pass hash (artifact.maxBytes abolished under ADR-0046). */
+  function stageBytes(bytes: Buffer): Result<StagedContentFile, AppError> {
     let stagingPath = join(vaultPath, "staging", ids.next());
     let staged: number | undefined;
     let created = false;

@@ -882,6 +882,10 @@ describe("Exchange representation rules (D1) and manifest/framing duplicate JSON
     });
     expect(parseVersionedSnapshotManifest('{"formatVersion":7}')).toMatchObject({
       ok: false,
+      error: { code: "VAULT_INTEGRITY_ERROR", message: "Snapshot manifest fields are invalid" },
+    });
+    expect(parseVersionedSnapshotManifest('{"formatVersion":8}')).toMatchObject({
+      ok: false,
       error: { code: "VAULT_SCHEMA_UNSUPPORTED", message: "Snapshot format is not supported" },
     });
 

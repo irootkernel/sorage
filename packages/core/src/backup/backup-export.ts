@@ -4,7 +4,7 @@ import type { SnapshotDataV3 } from "./snapshot/content-snapshot";
 import {
   redactSnapshotDataV6,
   type SnapshotDataV6,
-  snapshotFilesV6,
+  snapshotFilesV7,
   upgradeSnapshotHandoffToV6,
   upgradeSnapshotMemoToV6,
 } from "./snapshot/context-refs-snapshot";
@@ -50,7 +50,7 @@ export function exportSnapshot(ports: BackupExportPorts): Result<BackupExportRep
       exchangeRepresentation: exchangeRepresentation ?? "foundation",
     };
     const data = ports.redactWorkspacePaths ? redactSnapshotDataV6(v6) : v6;
-    const built = snapshotFilesV6(data);
+    const built = snapshotFilesV7(data);
     if (!built.ok) return built;
     const written = ports.writeSnapshotTree(built.value.files);
     if (!written.ok) return err(written.error);

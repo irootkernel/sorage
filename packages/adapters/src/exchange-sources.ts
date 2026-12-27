@@ -116,7 +116,7 @@ export function* exchangeSourceChunks(fd: number, offset: number, length: number
 
 export function digestExchangeSource(
   chunks: Iterable<Uint8Array>,
-  maxBytes: number,
+  _maxBytes?: number,
 ): {
   sizeBytes: number;
   sha256: string;
@@ -127,9 +127,6 @@ export function digestExchangeSource(
   let sizeBytes = 0;
   let text = true;
   for (const chunk of chunks) {
-    if (chunk.byteLength > maxBytes - sizeBytes) {
-      return fail(appError("ARTIFACT_TOO_LARGE", "The Exchange body crossed artifact.maxBytes.", { maxBytes }));
-    }
     sizeBytes += chunk.byteLength;
     digest.update(chunk);
     if (text) {

@@ -81,27 +81,30 @@ describe("channel bounds and identity rules", () => {
     const reference = validateMessageRef("  pr-42 ");
     expect(reference.ok && reference.value).toBe("pr-42");
     expect(validateMessageRef(null).ok && (validateMessageRef(null) as { value: string | null }).value).toBeNull();
-    expect(validateMessageRef("x".repeat(201)).ok).toBe(false);
-    expect(validateMessageRef("x".repeat(801)).ok).toBe(false);
+    expect(validateMessageRef("x".repeat(201)).ok).toBe(true);
+    expect(validateMessageRef("x".repeat(801)).ok).toBe(true);
+    expect(validateMessageRef("x".repeat(201), { historicalBounds: true }).ok).toBe(false);
+    expect(validateMessageRef("x".repeat(801), { historicalBounds: true }).ok).toBe(false);
     expect(validateMessageRef("line\nbreak").ok).toBe(false);
   });
 
-  it("bounds the handling note and the body text", () => {
+  it("validates handling note verbatim and removes the old byte cap (with historical cap opt-in)", () => {
     expect(validateHandleNote(null).ok).toBe(true);
+    expect(validateHandleNote("").ok).toBe(true);
     expect(validateHandleNote("done").ok).toBe(true);
-    expect(validateHandleNote("x".repeat(8001)).ok).toBe(false);
+    expect(validateHandleNote("x".repeat(8001)).ok).toBe(true);
+    expect(validateHandleNote("x".repeat(8001), { historicalBounds: true }).ok).toBe(false);
+    expect(validateHandleNote("\ud800").ok).toBe(false);
     expect(checkChannelBodyText(" \r\n\t ", 1024).ok).toBe(false);
     expect(checkChannelBodyText("report", 1024).ok).toBe(true);
     const nulBody = `bad${String.fromCharCode(0)}body`;
     expect(checkChannelBodyText(nulBody, 1024).ok).toBe(false);
-    const tooLarge = checkChannelBodyText("x".repeat(11), 10);
-    expect(tooLarge.ok).toBe(false);
-    expect(!tooLarge.ok && tooLarge.error.code).toBe("CHN_TOO_LARGE");
+    expect(checkChannelBodyText("x".repeat(11), 10).ok).toBe(true);
   });
 
-  it("routes a body to the Vault only above the shared inline threshold", () => {
-    expect(channelBodyRoutesFile({ ...BODY, sizeBytes: 65_536, text: "x" })).toBe(false);
-    expect(channelBodyRoutesFile({ ...BODY, sizeBytes: 65_537, text: "x" })).toBe(true);
+  it("routes a body to the Vault only above the 16 KiB inline routing threshold", () => {
+    expect(channelBodyRoutesFile({ ...BODY, sizeBytes: 16_384, text: "x" })).toBe(false);
+    expect(channelBodyRoutesFile({ ...BODY, sizeBytes: 16_385, text: "x" })).toBe(true);
   });
 });
 
@@ -694,8 +697,9 @@ describe("the rebuilt command behavior", () => {
     expect(closedPage.items.map((item) => item.id)).toEqual([c2.id]);
     expect(closedPage.nextCursor).toBeNull();
 
-    // Bounds & state validation fail CHN_INVALID_INPUT.
-    for (const badInput of [{ state: "active" }, { limit: 0 }, { limit: -1 }, { limit: 201 }, { limit: 1.5 }]) {
+    // Bounds & state validation fail CHN_INVALID_INPUT; limit > 200 is now allowed.
+    expect(listChannelsPage(h.ports, { limit: 201 }).ok).toBe(true);
+    for (const badInput of [{ state: "active" }, { limit: 0 }, { limit: -1 }, { limit: 1.5 }]) {
       const res = listChannelsPage(h.ports, badInput);
       expect(!res.ok && res.error.code, JSON.stringify(badInput)).toBe("CHN_INVALID_INPUT");
     }

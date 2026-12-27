@@ -74,7 +74,7 @@ export function postMessage(
 
   // The prepared material, computed once before any transaction (the P3 discipline).
   if (input.accepted.kind === "text") {
-    const text = checkChannelBodyText(input.accepted.text, ports.maxBytes);
+    const text = checkChannelBodyText(input.accepted.text);
     if (!text.ok) return text;
   } else {
     const nonBlank = ports.bodies.proveAcceptedNonBlank(input.accepted);

@@ -296,15 +296,19 @@ describe("vault-backed Memo bodies", () => {
         },
       ),
     );
-    // Lower the configured bound below the recorded size; reads stay bounded by the record.
+    // Deprecated artifact.maxBytes is ignored at runtime under ADR-0046; historical bodies remain readable and replayable.
     const configPath = join(home, "config.yaml");
     const config = readFileSync(configPath, "utf8");
-    writeFileSync(configPath, config.replace(/maxBytes:\s*\d+/, "maxBytes: 1024"), "utf8");
+    writeFileSync(
+      configPath,
+      config.replace(/externalSourcePolicy:/, "maxBytes: 1024\n  externalSourcePolicy:"),
+      "utf8",
+    );
     const lowered = portsOf(home);
     const shown = showMemo(lowered, created.ok ? created.value.memo.id : "");
     expect(shown.ok).toBe(true);
     if (shown.ok) expect(shown.value.body).toBe(body);
-    // A bodyless state request recovers its original full body under the lower cap.
+    // A bodyless state request recovers its original full body.
     const replayed = mutateMemo(
       lowered,
       "done",
@@ -314,13 +318,13 @@ describe("vault-backed Memo bodies", () => {
     );
     expect(replayed.ok && replayed.value.replayed).toBe(true);
     expect(unwrap(replayed).memo).toEqual(completed.memo);
-    // A new body-bearing input over the lowered cap is refused before lookup, replay-only included.
-    const over = addMemo(
+    // A new body-bearing input above deprecated artifact.maxBytes is also accepted (ADR-0046).
+    const acceptedOver = addMemo(
       lowered,
       { projectId: MEMO_PROJECT, title: "history", body },
       { mode: "replay-only", idempotencyKey: key },
     );
-    expect(over.ok === false && over.error.code).toBe("MEMO_TOO_LARGE");
+    expect(acceptedOver.ok).toBe(true);
   });
 });
 
@@ -1378,14 +1382,6 @@ describe("owned accepted-input spool area", () => {
       spoolId: randomUUID(),
     });
     expect(bad.ok === false && bad.error.code).toBe("MEMO_INVALID_INPUT");
-    const overPath = join(home, "over.md");
-    writeFileSync(overPath, Buffer.alloc(ports.maxBytes + 1, 0x61));
-    const over = captureMemoBodyFile(overPath, {
-      maxBytes: ports.maxBytes,
-      stateDir: ports.stateDir,
-      spoolId: randomUUID(),
-    });
-    expect(over.ok === false && over.error.code).toBe("MEMO_TOO_LARGE");
     expect(readdirSync(memoInputDirectory(join(home, "state")))).toEqual([]);
   });
 });

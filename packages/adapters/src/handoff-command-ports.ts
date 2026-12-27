@@ -298,7 +298,7 @@ export function createNodeSendPorts(options: NodeHandoffCommandPortsOptions = {}
       config: {
         vaultPath: effective.vault.path,
         resolvedVaultPath: resolvePhysicalPath(effective.vault.path),
-        maxBytes: effective.artifact.maxBytes,
+        maxBytes: Number.MAX_SAFE_INTEGER,
         allowUnregisteredSenders: effective.handoff.allowUnregisteredSenders,
       },
       bindingDirectories: bindingDirectoriesOf(db),
@@ -488,7 +488,7 @@ export function createNodeRevisionPorts(options: NodeHandoffCommandPortsOptions 
       config: {
         vaultPath: effective.vault.path,
         resolvedVaultPath: resolvePhysicalPath(effective.vault.path),
-        maxBytes: effective.artifact.maxBytes,
+        maxBytes: Number.MAX_SAFE_INTEGER,
         verifyChecksumOnFetch: effective.artifact.verifyChecksumOnFetch,
       },
       bindingDirectories: bindingDirectoriesOf(db),

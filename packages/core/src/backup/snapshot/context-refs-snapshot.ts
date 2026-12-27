@@ -12,7 +12,12 @@ import {
   proveChannelContentBytes,
   validateSnapshotChannelShard,
 } from "./channel-snapshot";
-import { runV6SnapshotCodecs, type SnapshotCodecContext, type SnapshotDomainCodec } from "./codec-snapshot";
+import {
+  runV6SnapshotCodecs,
+  runV7SnapshotCodecs,
+  type SnapshotCodecContext,
+  type SnapshotDomainCodec,
+} from "./codec-snapshot";
 import {
   type MemoSnapshotV3Import,
   type SnapshotHandoffV3,
@@ -36,6 +41,7 @@ import {
 import {
   type ContextRefsSnapshotManifest,
   type MemoSnapshotShard,
+  type UnboundedSizeCapsSnapshotManifest,
   memoContentFilePath,
   memoIdFromSnapshotPath,
   memoSnapshotPath,
@@ -67,6 +73,8 @@ export interface SnapshotDataV6 extends Omit<SnapshotDataV5, "handoffs" | "memos
   handoffs: SnapshotHandoffV6[];
   memos?: SnapshotMemoV6[];
 }
+
+export type SnapshotDataV7 = SnapshotDataV6;
 
 const FOUNDATION_REPRESENTATION: ExchangeSnapshotRepresentation = "foundation";
 
@@ -375,67 +383,72 @@ const memosV6Codec: SnapshotDomainCodec<SnapshotDataV6> = {
   },
 };
 
-const channelsV6Codec: SnapshotDomainCodec<SnapshotDataV6> = {
-  id: "channels",
-  validate: (data, context) => {
-    const files: SnapshotFile[] = [];
-    const contentDigests: Record<string, string> = {};
-    for (const carried of data.channelContentFiles ?? []) {
-      const carriedPath = channelContentFilePath(carried.channelId, carried.contentId);
-      if (!carriedPath.ok) return carriedPath;
-      if (context.carriedContent.has(carriedPath.value)) return corrupt("Duplicate Channel content file identity");
-      const proof = proveChannelContentBytes(carried.bytes);
-      if (!proof.ok) return proof;
-      const digest = createHash("sha256").update(carried.bytes).digest("hex");
-      context.carriedContent.set(carriedPath.value, carried.bytes);
-      context.contentDigests[carriedPath.value] = digest;
-      contentDigests[carriedPath.value] = digest;
-    }
-    const channels = data.channels ?? [];
-    const channelIds = new Set<string>();
-    for (const channel of [...channels].sort((a, b) => compareSnapshotStrings(a.id, b.id))) {
-      const shard = validateSnapshotChannelShard(channel);
-      if (!shard.ok) return shard;
-      if (channelIds.has(channel.id)) return corrupt("Duplicate Channel snapshot ID");
-      channelIds.add(channel.id);
-      const shardPath = channelSnapshotPath(channel.id);
-      if (!shardPath.ok) return shardPath;
-      files.push({ path: shardPath.value, content: canonicalJson(channel) });
-      for (const message of channel.messages) {
-        if (!("contentPath" in message.bodyContent)) continue;
-        const body = message.bodyContent;
-        if (context.referencedContent.has(body.contentPath)) {
-          return corrupt("Two file-backed records name one content file");
-        }
-        context.referencedContent.add(body.contentPath);
-        const bytes = context.carriedContent.get(body.contentPath);
-        if (bytes === undefined) {
-          return corrupt("A file-backed Channel message names a content file the export does not carry");
-        }
-        if (bytes.byteLength !== body.sizeBytes || context.contentDigests[body.contentPath] !== body.sha256) {
-          return corrupt("A file-backed Channel message disagrees with its carried content file");
-        }
-        files.push({ path: body.contentPath, content: bytes });
+function makeChannelsV6Codec(formatVersion: 6 | 7): SnapshotDomainCodec<SnapshotDataV6> {
+  return {
+    id: "channels",
+    validate: (data, context) => {
+      const files: SnapshotFile[] = [];
+      const contentDigests: Record<string, string> = {};
+      for (const carried of data.channelContentFiles ?? []) {
+        const carriedPath = channelContentFilePath(carried.channelId, carried.contentId);
+        if (!carriedPath.ok) return carriedPath;
+        if (context.carriedContent.has(carriedPath.value)) return corrupt("Duplicate Channel content file identity");
+        const proof = proveChannelContentBytes(carried.bytes);
+        if (!proof.ok) return proof;
+        const digest = createHash("sha256").update(carried.bytes).digest("hex");
+        context.carriedContent.set(carriedPath.value, carried.bytes);
+        context.contentDigests[carriedPath.value] = digest;
+        contentDigests[carriedPath.value] = digest;
       }
-    }
-    if (context.carriedContent.size !== context.referencedContent.size) {
-      return corrupt("The export carries a content file no shard names");
-    }
-    for (const contentPath of context.carriedContent.keys()) {
-      if (!context.referencedContent.has(contentPath)) {
+      const channels = data.channels ?? [];
+      const channelIds = new Set<string>();
+      for (const channel of [...channels].sort((a, b) => compareSnapshotStrings(a.id, b.id))) {
+        const shard = validateSnapshotChannelShard(channel, formatVersion);
+        if (!shard.ok) return shard;
+        if (channelIds.has(channel.id)) return corrupt("Duplicate Channel snapshot ID");
+        channelIds.add(channel.id);
+        const shardPath = channelSnapshotPath(channel.id);
+        if (!shardPath.ok) return shardPath;
+        files.push({ path: shardPath.value, content: canonicalJson(channel) });
+        for (const message of channel.messages) {
+          if (!("contentPath" in message.bodyContent)) continue;
+          const body = message.bodyContent;
+          if (context.referencedContent.has(body.contentPath)) {
+            return corrupt("Two file-backed records name one content file");
+          }
+          context.referencedContent.add(body.contentPath);
+          const bytes = context.carriedContent.get(body.contentPath);
+          if (bytes === undefined) {
+            return corrupt("A file-backed Channel message names a content file the export does not carry");
+          }
+          if (bytes.byteLength !== body.sizeBytes || context.contentDigests[body.contentPath] !== body.sha256) {
+            return corrupt("A file-backed Channel message disagrees with its carried content file");
+          }
+          files.push({ path: body.contentPath, content: bytes });
+        }
+      }
+      if (context.carriedContent.size !== context.referencedContent.size) {
         return corrupt("The export carries a content file no shard names");
       }
-    }
-    preparedChannelStateV6.set(context, { files, contentDigests });
-    return ok(undefined);
-  },
-  files: (_data, context) => ok(preparedChannelStateV6.get(context)?.files ?? []),
-  counts: (data) => ({ channels: (data.channels ?? []).length }),
-  digests: (_data, context) => {
-    const state = preparedChannelStateV6.get(context);
-    return state ? { contentDigests: state.contentDigests } : {};
-  },
-};
+      for (const contentPath of context.carriedContent.keys()) {
+        if (!context.referencedContent.has(contentPath)) {
+          return corrupt("The export carries a content file no shard names");
+        }
+      }
+      preparedChannelStateV6.set(context, { files, contentDigests });
+      return ok(undefined);
+    },
+    files: (_data, context) => ok(preparedChannelStateV6.get(context)?.files ?? []),
+    counts: (data) => ({ channels: (data.channels ?? []).length }),
+    digests: (_data, context) => {
+      const state = preparedChannelStateV6.get(context);
+      return state ? { contentDigests: state.contentDigests } : {};
+    },
+  };
+}
+
+const channelsV6Codec = makeChannelsV6Codec(6);
+const channelsV7Codec = makeChannelsV6Codec(7);
 
 const eventsV6Codec: SnapshotDomainCodec<SnapshotDataV6> = {
   id: "events",
@@ -451,26 +464,37 @@ const eventsV6Codec: SnapshotDomainCodec<SnapshotDataV6> = {
   counts: (data) => ({ events: data.events.length }),
 };
 
-const exchangesV6Codec: SnapshotDomainCodec<SnapshotDataV6> = {
-  id: "exchanges",
-  validationOrder: -1,
-  placement: "after-manifest",
-  validate: (data, context) => {
-    const representation = data.exchangeRepresentation ?? FOUNDATION_REPRESENTATION;
-    const inventory = validateExchangeInventory(data.exchanges, data.projects, data.exchanges.length, representation);
-    if (!inventory.ok) return inventory;
-    preparedExchangeStateV6.set(context, { records: inventory.value, representation });
-    return ok(undefined);
-  },
-  files: (_data, context) => {
-    const state = preparedExchangeStateV6.get(context);
-    if (!state) return corrupt("Exchange snapshot state was not prepared.");
-    return ok([
-      { path: EXCHANGE_SNAPSHOT_FILE, content: serializeExchangeSnapshot(state.records, state.representation) },
-    ]);
-  },
-  counts: (data) => ({ exchanges: data.exchanges.length }),
-};
+function makeExchangesV6Codec(formatVersion: 6 | 7): SnapshotDomainCodec<SnapshotDataV6> {
+  return {
+    id: "exchanges",
+    validationOrder: -1,
+    placement: "after-manifest",
+    validate: (data, context) => {
+      const representation = data.exchangeRepresentation ?? FOUNDATION_REPRESENTATION;
+      const inventory = validateExchangeInventory(
+        data.exchanges,
+        data.projects,
+        data.exchanges.length,
+        representation,
+        formatVersion,
+      );
+      if (!inventory.ok) return inventory;
+      preparedExchangeStateV6.set(context, { records: inventory.value, representation });
+      return ok(undefined);
+    },
+    files: (_data, context) => {
+      const state = preparedExchangeStateV6.get(context);
+      if (!state) return corrupt("Exchange snapshot state was not prepared.");
+      return ok([
+        { path: EXCHANGE_SNAPSHOT_FILE, content: serializeExchangeSnapshot(state.records, state.representation) },
+      ]);
+    },
+    counts: (data) => ({ exchanges: data.exchanges.length }),
+  };
+}
+
+const exchangesV6Codec = makeExchangesV6Codec(6);
+const exchangesV7Codec = makeExchangesV6Codec(7);
 
 const V6_SNAPSHOT_CODECS: readonly SnapshotDomainCodec<SnapshotDataV6>[] = [
   projectsV6Codec,
@@ -481,9 +505,25 @@ const V6_SNAPSHOT_CODECS: readonly SnapshotDomainCodec<SnapshotDataV6>[] = [
   exchangesV6Codec,
 ];
 
+const V7_SNAPSHOT_CODECS: readonly SnapshotDomainCodec<SnapshotDataV6>[] = [
+  projectsV6Codec,
+  handoffsV6Codec,
+  memosV6Codec,
+  channelsV7Codec,
+  eventsV6Codec,
+  exchangesV7Codec,
+];
+
 /** Builds the complete Format-6 snapshot export (M14, CTX-006, SHR-010). */
 export function snapshotFilesV6(
   data: SnapshotDataV6,
 ): Result<{ files: SnapshotFile[]; manifest: ContextRefsSnapshotManifest }, AppError> {
   return runV6SnapshotCodecs(data, V6_SNAPSHOT_CODECS);
+}
+
+/** Builds the complete Format-7 snapshot export (M15, ADR-0046, SHR-010). */
+export function snapshotFilesV7(
+  data: SnapshotDataV7,
+): Result<{ files: SnapshotFile[]; manifest: UnboundedSizeCapsSnapshotManifest }, AppError> {
+  return runV7SnapshotCodecs(data, V7_SNAPSHOT_CODECS);
 }

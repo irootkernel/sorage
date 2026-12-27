@@ -553,16 +553,15 @@ describe("identity and persistence over the real engine", () => {
     }
   });
 
-  it("binds CHN_TOO_LARGE and CHN_INVALID_INPUT when stageAccepted captures in-memory text (TASK-149 #4)", () => {
+  it("binds CHN_INVALID_INPUT and ignores deprecated maxBytes when stageAccepted captures in-memory text (ADR-0046)", () => {
     const ports = initializedPorts("sorage-channels-stage-codes-");
     const binding = unwrap(ports.staging.freshBinding());
-    const oversized = "x".repeat(ports.maxBytes + 1);
-    const tooLarge = ports.staging.stageAccepted(
-      { kind: "text", text: oversized, sizeBytes: oversized.length, sha256: "0".repeat(64) },
+    const large = "x".repeat(70_000);
+    const accepted = ports.staging.stageAccepted(
+      { kind: "text", text: large, sizeBytes: large.length, sha256: "0".repeat(64) },
       binding,
     );
-    expect(tooLarge.ok).toBe(false);
-    if (!tooLarge.ok) expect(tooLarge.error.code).toBe("CHN_TOO_LARGE");
+    expect(accepted.ok).toBe(true);
 
     const nulBody = `hello\u0000${"y".repeat(70_000)}`;
     const invalid = ports.staging.stageAccepted(

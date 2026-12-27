@@ -32,7 +32,8 @@ export interface Configuration {
     inboxMarker: boolean;
   };
   artifact: {
-    maxBytes: number;
+    /** Deprecated optional property retained for existing config files; ignored at runtime (ADR-0046). */
+    maxBytes?: number;
     externalSourcePolicy: "workspace_only" | "workspace_or_explicit";
     verifyChecksumOnFetch: boolean;
   };
@@ -144,7 +145,6 @@ export const CONFIGURATION_DEFAULTS = {
     inboxMarker: false,
   },
   artifact: {
-    maxBytes: 104_857_600,
     externalSourcePolicy: "workspace_or_explicit",
     verifyChecksumOnFetch: false,
   },
@@ -343,12 +343,15 @@ function validateObject(raw: unknown, path: string, issues: Issues): Configurati
   ) {
     issues.add("artifact.externalSourcePolicy", "must be workspace_only or workspace_or_explicit");
   }
-  config.artifact = {
-    maxBytes: minNumber(artifact, "maxBytes", 1, "artifact", issues),
+  const artifactConfig: Configuration["artifact"] = {
     externalSourcePolicy: (externalSourcePolicy ??
       "workspace_or_explicit") as Configuration["artifact"]["externalSourcePolicy"],
     verifyChecksumOnFetch: expectBoolean(artifact, "verifyChecksumOnFetch", "artifact", issues),
   };
+  if (Object.hasOwn(artifact, "maxBytes") && artifact.maxBytes !== undefined) {
+    artifactConfig.maxBytes = minNumber(artifact, "maxBytes", 1, "artifact", issues);
+  }
+  config.artifact = artifactConfig;
 
   const gitBackup = section(root, "gitBackup", path, issues, [
     "enabled",

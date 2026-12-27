@@ -1,6 +1,6 @@
-import { CONTENT_INLINE_MAX_UTF8_BYTES } from "../content/content";
+import { CONTENT_INLINE_ROUTING_THRESHOLD_BYTES } from "../content/content";
 import { utf8ByteLength } from "../primitives/validation";
-import { appError, err, ok, type Result } from "../shared/errors";
+import { ok, type Result } from "../shared/errors";
 import { invalid } from "./channel-internal";
 import {
   type AcceptedChannelBody,
@@ -79,33 +79,46 @@ export function normalizeChannelTitle(value: unknown): Result<string | null> {
 }
 
 /**
- * A `--ref` reference: null when absent, else a trimmed single line of 1 to
- * 200 scalars and at most 800 UTF-8 bytes without control characters,
- * recorded verbatim as untrusted data (CHN-004).
+ * A `--ref` reference: null when absent, else a trimmed non-empty single line
+ * without control characters, recorded verbatim as untrusted data (CHN-004,
+ * ADR-0046). Historical Format <= 6 snapshot validation opts into the legacy
+ * 200-scalar / 800-byte ceiling.
  */
-export function validateMessageRef(value: unknown): Result<string | null> {
+export function validateMessageRef(
+  value: unknown,
+  options: { historicalBounds?: boolean } = {},
+): Result<string | null> {
   if (value === null || value === undefined) return ok(null);
   if (!isSingleLineWellFormed(value)) {
     return invalid("Message reference must be valid single-line Unicode text");
   }
   const reference = (value as string).trim();
+  if (reference.length === 0) {
+    return invalid("Message reference must be non-empty single-line Unicode text");
+  }
   if (
-    reference.length === 0 ||
-    [...reference].length > CHANNEL_REF_SCALARS ||
-    utf8ByteLength(reference) > CHANNEL_REF_BYTES
+    options.historicalBounds === true &&
+    ([...reference].length > CHANNEL_REF_SCALARS || utf8ByteLength(reference) > CHANNEL_REF_BYTES)
   ) {
     return invalid("Message reference must contain 1 to 200 scalars and at most 800 UTF-8 bytes");
   }
   return ok(reference);
 }
 
-/** A handling note: at most 8,000 UTF-8 bytes of verbatim text; null means no note was supplied. */
-export function validateHandleNote(value: unknown): Result<string | null> {
+/**
+ * A handling note: verbatim well-formed Unicode text including empty strings;
+ * null means no note was supplied (ADR-0046). Historical Format <= 6 snapshot
+ * validation opts into the legacy 8,000-byte ceiling.
+ */
+export function validateHandleNote(
+  value: unknown,
+  options: { historicalBounds?: boolean } = {},
+): Result<string | null> {
   if (value === null || value === undefined) return ok(null);
   if (typeof value !== "string" || !value.isWellFormed()) {
     return invalid("Handling note must be valid Unicode text");
   }
-  if (utf8ByteLength(value) > CHANNEL_NOTE_BYTES) {
+  if (options.historicalBounds === true && utf8ByteLength(value) > CHANNEL_NOTE_BYTES) {
     return invalid("Handling note must carry at most 8,000 UTF-8 bytes");
   }
   return ok(value);
@@ -113,29 +126,16 @@ export function validateHandleNote(value: unknown): Result<string | null> {
 
 /**
  * The Channel body's domain rule beyond the shared exact-bytes text rules: the
- * body must be nonempty after trimming and at most the shared accepted-body
- * bound, while the stored bytes stay the exact accepted bytes — trim never
- * rewrites them (CHN-004, SHR-002).
+ * body must be nonempty after trimming and NUL-free, while the stored bytes
+ * stay exact — trim never rewrites them (CHN-004, SHR-002, ADR-0046).
  */
-export function checkChannelBodyText(text: string, maxBytes: number): Result<void> {
+export function checkChannelBodyText(text: string, _maxBytes?: number): Result<void> {
   if (text.includes("\0")) return invalid("Channel message body must not contain NUL");
   if (text.trim().length === 0) return invalid("Channel message body must be nonempty after trimming");
-  if (utf8ByteLength(text) > maxBytes) {
-    return err(
-      appError(
-        "CHN_TOO_LARGE",
-        `The Channel body crossed the accepted bound artifact.maxBytes ${String(maxBytes)} bytes`,
-        {
-          maxBytes,
-          sizeBytes: utf8ByteLength(text),
-        },
-      ),
-    );
-  }
   return ok(undefined);
 }
 
-/** True when the accepted body routes to the Vault's shared content store rather than inline text (SHR-005). */
+/** True when the accepted body routes to the Vault's shared content store rather than inline text (SHR-005, ADR-0046). */
 export function channelBodyRoutesFile(accepted: AcceptedChannelBody): boolean {
-  return accepted.sizeBytes > CONTENT_INLINE_MAX_UTF8_BYTES;
+  return accepted.sizeBytes > CONTENT_INLINE_ROUTING_THRESHOLD_BYTES;
 }

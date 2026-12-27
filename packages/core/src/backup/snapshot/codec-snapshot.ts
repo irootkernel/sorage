@@ -1,6 +1,10 @@
 import type { SnapshotFile } from "./backup-snapshot";
 import { type AppError, ok, type Result } from "../../shared/errors";
-import type { ContextRefsSnapshotManifest, ExchangeSnapshotManifest } from "./memo-snapshot";
+import type {
+  ContextRefsSnapshotManifest,
+  ExchangeSnapshotManifest,
+  UnboundedSizeCapsSnapshotManifest,
+} from "./memo-snapshot";
 import { canonicalJson } from "../../primitives/json";
 
 /**
@@ -33,12 +37,19 @@ export interface SnapshotDomainCodec<T> {
   ): Partial<Pick<ExchangeSnapshotManifest, "memoDigests" | "contentDigests">>;
 }
 
-function runVersionedSnapshotCodecs<T, V extends 5 | 6>(
+function runVersionedSnapshotCodecs<T, V extends 5 | 6 | 7>(
   data: T,
   codecs: readonly SnapshotDomainCodec<T>[],
   formatVersion: V,
 ): Result<
-  { files: SnapshotFile[]; manifest: V extends 6 ? ContextRefsSnapshotManifest : ExchangeSnapshotManifest },
+  {
+    files: SnapshotFile[];
+    manifest: V extends 7
+      ? UnboundedSizeCapsSnapshotManifest
+      : V extends 6
+        ? ContextRefsSnapshotManifest
+        : ExchangeSnapshotManifest;
+  },
   AppError
 > {
   const context: SnapshotCodecContext = {
@@ -86,7 +97,11 @@ function runVersionedSnapshotCodecs<T, V extends 5 | 6>(
     },
     memoDigests,
     contentDigests,
-  } as V extends 6 ? ContextRefsSnapshotManifest : ExchangeSnapshotManifest;
+  } as V extends 7
+    ? UnboundedSizeCapsSnapshotManifest
+    : V extends 6
+      ? ContextRefsSnapshotManifest
+      : ExchangeSnapshotManifest;
 
   return ok({
     files: [...beforeManifest, { path: "manifest.json", content: canonicalJson(manifest) }, ...afterManifest],
@@ -113,4 +128,12 @@ export function runV6SnapshotCodecs<T>(
   codecs: readonly SnapshotDomainCodec<T>[],
 ): Result<{ files: SnapshotFile[]; manifest: ContextRefsSnapshotManifest }, AppError> {
   return runVersionedSnapshotCodecs(data, codecs, 6);
+}
+
+/** Executes a format-7 snapshot export in one pass over the ordered domain codecs (M15, ADR-0046). */
+export function runV7SnapshotCodecs<T>(
+  data: T,
+  codecs: readonly SnapshotDomainCodec<T>[],
+): Result<{ files: SnapshotFile[]; manifest: UnboundedSizeCapsSnapshotManifest }, AppError> {
+  return runVersionedSnapshotCodecs(data, codecs, 7);
 }

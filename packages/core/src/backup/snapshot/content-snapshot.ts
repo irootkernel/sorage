@@ -17,7 +17,7 @@ import {
   validateSnapshotChannelShard,
 } from "./channel-snapshot";
 import {
-  CONTENT_INLINE_MAX_UTF8_BYTES,
+  HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES,
   isUtf8ExactText,
   validateCommonContentEventMetadata,
 } from "../../content/content";
@@ -283,7 +283,7 @@ export function validateSnapshotHandoffV3(value: unknown): Result<void, AppError
       // (SHR-002).
       if (!isUtf8ExactText(artifact.inlineBody))
         return corrupt("An inline format-3 Artifact body cannot be stored byte-exactly");
-      if (utf8ByteLength(artifact.inlineBody) > CONTENT_INLINE_MAX_UTF8_BYTES)
+      if (utf8ByteLength(artifact.inlineBody) > HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES)
         return corrupt("An inline format-3 Artifact body exceeds the inline routing threshold");
       if (
         utf8ByteLength(artifact.inlineBody) !== artifact.sizeBytes ||

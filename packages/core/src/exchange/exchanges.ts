@@ -524,14 +524,14 @@ export function exchangeText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "" && !value.includes("\0") && isUtf8ExactText(value);
 }
 
-export function exchangeWorkflowText(text: unknown, criteria: unknown): boolean {
+export function exchangeWorkflowText(text: unknown, criteria: unknown, maxBytes?: number): boolean {
   return (
     exchangeText(text) &&
     Array.isArray(criteria) &&
     criteria.length > 0 &&
     criteria.every(exchangeText) &&
-    utf8ByteLength(text) + criteria.reduce((sum: number, item: string) => sum + utf8ByteLength(item), 0) <=
-      EXCHANGE_WORKFLOW_BYTES
+    (maxBytes === undefined ||
+      utf8ByteLength(text) + criteria.reduce((sum: number, item: string) => sum + utf8ByteLength(item), 0) <= maxBytes)
   );
 }
 

@@ -14,8 +14,18 @@ import { sha256OfBytes, utf8ByteLength } from "../primitives/validation";
  * Core owns the pure contract; the SQLite/filesystem mechanics live in adapters.
  */
 
-/** The fixed normative routing threshold of SHR-002: 65,536 UTF-8 bytes. */
-export const CONTENT_INLINE_MAX_UTF8_BYTES = 65_536;
+/** The fixed normative new-write inline routing threshold of SHR-002 / ADR-0046: 16,384 UTF-8 bytes (16 KiB). */
+export const CONTENT_INLINE_ROUTING_THRESHOLD_BYTES = 16_384;
+
+/** Alias of the new-write inline routing threshold (16,384 UTF-8 bytes). */
+export const CONTENT_INLINE_MAX_UTF8_BYTES = CONTENT_INLINE_ROUTING_THRESHOLD_BYTES;
+
+/**
+ * Historical inline record ceiling preserved for pre-M15 SQLite rows,
+ * `exchange_working_content`, legacy embedded receipts, and Format 1–7 inline
+ * snapshot validation with zero repacking (SHR-009, ADR-0046).
+ */
+export const HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES = 65_536;
 
 /** The owner domains of file-backed shared content; Handoff Artifacts keep `artifacts/` (section 38.1). */
 export const CONTENT_OWNER_DOMAINS = ["memo", "channel"] as const;
@@ -193,14 +203,15 @@ export function decodeStrictUtf8(bytes: Uint8Array): string | null {
 export type ContentTextRouting = { kind: "inline" | "vault"; sizeBytes: number };
 
 /**
- * Routes a text body by the fixed threshold: text of at most 65,536 UTF-8 bytes
- * is inline, every larger accepted text body is Vault-backed (SHR-002). A
- * binary-classified body stays Vault-backed at every size; that classification
- * is the Handoff MIME policy's decision, not this function's.
+ * Routes a text body by the fixed new-write threshold: text of at most 16,384
+ * UTF-8 bytes is inline, every larger accepted text body is Vault-backed
+ * (SHR-002, ADR-0046). A binary-classified body stays Vault-backed at every
+ * size; that classification is the Handoff MIME policy's decision, not this
+ * function's.
  */
 export function classifyTextRouting(text: string): ContentTextRouting {
   const sizeBytes = utf8ByteLength(text);
-  return { kind: sizeBytes <= CONTENT_INLINE_MAX_UTF8_BYTES ? "inline" : "vault", sizeBytes };
+  return { kind: sizeBytes <= CONTENT_INLINE_ROUTING_THRESHOLD_BYTES ? "inline" : "vault", sizeBytes };
 }
 
 /**
@@ -425,8 +436,8 @@ export type ContentBodyInput = { kind: "text"; text: string } | { kind: "binary"
 export interface WriteContentInput {
   body: ContentBodyInput;
   owner: { domain: ContentOwnerDomain; ownerId: string };
-  /** The configured `artifact.maxBytes`, the shared accepted-body bound of every domain (SHR-002). */
-  maxBytes: number;
+  /** Deprecated and ignored at runtime (ADR-0046). */
+  maxBytes?: number;
   createdAt: string;
   /** The symbolic code a bound crossing surfaces as for this surface; the shared bound's existing code is the default. */
   tooLargeCode?: StageContentRequest["tooLargeCode"];
@@ -449,8 +460,8 @@ export interface WriteContentOutcome {
 
 export interface StageContentRequest {
   sourcePath: string;
-  /** The configured `artifact.maxBytes`, the shared accepted-body bound (SHR-002). */
-  maxBytes: number;
+  /** Deprecated and ignored at runtime (ADR-0046). */
+  maxBytes?: number;
   /**
    * The symbolic code a mid-stream bound crossing surfaces as; the shared bound's
    * existing code is `ARTIFACT_TOO_LARGE`, and a domain surface with its own
@@ -594,7 +605,8 @@ export interface BodyPrepareContext {
   classification: "mime-first";
   handoffId: string;
   artifactId: string;
-  maxBytes: number;
+  /** Deprecated and ignored at runtime (ADR-0046). */
+  maxBytes?: number;
   tooLargeCode?: StageContentRequest["tooLargeCode"];
 }
 
@@ -630,19 +642,6 @@ export function classifyPreparedBody(
   context: BodyPrepareContext,
   bytes: Uint8Array,
 ): Result<PreparedBodyRouting, AppError> {
-  const tooLarge = context.tooLargeCode ?? "ARTIFACT_TOO_LARGE";
-  if (bytes.byteLength > context.maxBytes) {
-    return err(
-      appError(
-        tooLarge,
-        `The accepted body crossed the shared bound artifact.maxBytes ${String(context.maxBytes)} bytes.`,
-        {
-          maxBytes: context.maxBytes,
-          sizeBytes: bytes.byteLength,
-        },
-      ),
-    );
-  }
   const key = buildStorageKey({
     handoffId: context.handoffId,
     artifactId: context.artifactId,
@@ -658,7 +657,7 @@ export function classifyPreparedBody(
     return ok({ kind: "vault", mimeType, storageKey: key.value, text: null });
   }
   const sizeBytes = utf8ByteLength(text);
-  if (sizeBytes > CONTENT_INLINE_MAX_UTF8_BYTES) {
+  if (sizeBytes > CONTENT_INLINE_ROUTING_THRESHOLD_BYTES) {
     return ok({ kind: "vault", mimeType, storageKey: key.value, text: null });
   }
   return ok({ kind: "inline", text, sizeBytes, sha256: sha256OfBytes(bytes), mimeType, storageKey: null });
@@ -679,7 +678,7 @@ export interface ArtifactBodyPrepareRequest {
   body: ArtifactBodySource;
   classification: "mime-first";
   identities: { handoffId: string; artifactId: string };
-  bounds: { maxBytes: number; tooLargeCode?: StageContentRequest["tooLargeCode"] };
+  bounds: { maxBytes?: number; tooLargeCode?: StageContentRequest["tooLargeCode"] };
   provenance: { importedFromPath: string | null };
 }
 

@@ -11,7 +11,8 @@
     "formats/v2": "snapshotFilesV2(v2)",
     "formats/v3": "snapshotFilesV3(v3)",
     "formats/v4": "snapshotFilesV4(v4)",
-    "formats/v5": "exportSnapshot(createNodeBackupCommandPorts().exportPorts()) [exchangeRepresentation='notices']"
+    "formats/v5": "exportSnapshot(createNodeBackupCommandPorts().exportPorts()) [exchangeRepresentation='notices']",
+    "formats/v6": "exportSnapshot(createNodeBackupCommandPorts().exportPorts()) [TASK-199 pre-Format-7 capture, context_refs populated]"
   },
   "trees": [
     "v5-foundation",
@@ -21,9 +22,10 @@
     "formats/v2",
     "formats/v3",
     "formats/v4",
-    "formats/v5"
+    "formats/v5",
+    "formats/v6"
   ],
-  "fileCount": 120,
+  "fileCount": 137,
   "sha256": {
     ".gitattributes": "85e48d232edc7b02f6cecf8fbbf905f3b126c467b594d8dd16c4f8fa283a8320",
     "formats/v1/.gitattributes": "bbef05fc79990ef06f853676a939634acd7de9ddfaf48f2b554350c9a9df94b5",
@@ -94,6 +96,23 @@
     "formats/v5/snapshots/memos/31/31000000-0000-4000-8000-000000000001.json": "472b6e42af06998725322ca9a338381ba41345c3f8a7af24cb2f5712af1d3310",
     "formats/v5/snapshots/memos/31/31000000-0000-4000-8000-000000000002.json": "8378d33ddcf210e67c8587899a29dd683adbf961669a94fc75ea166eef9a0e0c",
     "formats/v5/snapshots/projects.json": "0b2fd4e2dd8dd170b3b265ac8a656949020797be88ee54651bdc6db7163525c8",
+    "formats/v6/.gitattributes": "bbef05fc79990ef06f853676a939634acd7de9ddfaf48f2b554350c9a9df94b5",
+    "formats/v6/.gitignore": "172740425ab9996346bd64b8d9e28769389ebcc3000366871c1fd5b934c0cfa1",
+    "formats/v6/.sorage-vault.json": "f1093fcdcabc74605a818f33fe3320220d674f7e124516664060c4d26e2a4534",
+    "formats/v6/artifacts/21000000-0000-4000-8000-000000000001/22000000-0000-4000-8000-000000000001/brief.md": "bd3daf8408a492559e048bb8061311085f3056001415289100548212d51ab1c5",
+    "formats/v6/snapshots/channels/41/41000000-0000-4000-8000-000000000001.json": "03ce9f9a4a9246d9c8ff192bc361973be3d951a6ea646d4f4074536891e2dba1",
+    "formats/v6/snapshots/channels/41/41000000-0000-4000-8000-000000000002.json": "4d65190691e23f6380bb12fda06c18504742c2ae988bbbc966c923a1b81d0ce8",
+    "formats/v6/snapshots/content/channel/41000000-0000-4000-8000-000000000001/42000000-0000-4000-8000-000000000002": "dabbc80409fbd699ee5e79486ae9e587858ea3928ad5aadfd34b6821d6b93700",
+    "formats/v6/snapshots/content/memo/31000000-0000-4000-8000-000000000002/32000000-0000-4000-8000-000000000002": "db55efa35e2517f01e2646087f65aaf4f90adc3cf9b9dc922415aff024a07f2d",
+    "formats/v6/snapshots/events.jsonl": "d781f2582824478c07380cb3f711be85c4eb714554781f8bb8458a49918a211f",
+    "formats/v6/snapshots/exchanges.json": "570e363269888da3b3ca7bc88eb986738660b01a398e615340645007461c8ff3",
+    "formats/v6/snapshots/handoffs/21/21000000-0000-4000-8000-000000000001.json": "269193ce74fb006432fe00bf3a73cf0a6dc81eae666b536a8fb0917cc807971c",
+    "formats/v6/snapshots/handoffs/21/21000000-0000-4000-8000-000000000002.json": "6ed2d5d3ce438130ad73ba4c17a64d5af11b52d34859ffa7b08ca79461cf8244",
+    "formats/v6/snapshots/handoffs/21/21000000-0000-4000-8000-000000000003.json": "2fb75f0beb189c9cce849412833b2df3ab3a68f40d402cdb75070070d30e98c8",
+    "formats/v6/snapshots/manifest.json": "d11a1bcc59bbea2c0a2595f6989fa6d6cec869d2384ba3cf4d79fc50782c80cc",
+    "formats/v6/snapshots/memos/31/31000000-0000-4000-8000-000000000001.json": "d73d37d7c2e43fe4d85e7edaf7ddc49259cb7279d110e5da17db96c2b7a5853d",
+    "formats/v6/snapshots/memos/31/31000000-0000-4000-8000-000000000002.json": "31718fb30fe984d819f50adee8edebcc813ba64ab64b1fe678bd5d854e287a9c",
+    "formats/v6/snapshots/projects.json": "0b2fd4e2dd8dd170b3b265ac8a656949020797be88ee54651bdc6db7163525c8",
     "v5-collaboration/.gitattributes": "bbef05fc79990ef06f853676a939634acd7de9ddfaf48f2b554350c9a9df94b5",
     "v5-collaboration/.gitignore": "172740425ab9996346bd64b8d9e28769389ebcc3000366871c1fd5b934c0cfa1",
     "v5-collaboration/.sorage-vault.json": "f1093fcdcabc74605a818f33fe3320220d674f7e124516664060c4d26e2a4534",

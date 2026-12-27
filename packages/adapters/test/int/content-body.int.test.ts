@@ -175,7 +175,7 @@ describe("prepareArtifactBody: one routing implementation for the Handoff seam",
     }
   });
 
-  it("enforces the shared accepted bound before staging and leaves no staged file behind", () => {
+  it("ignores deprecated maxBytes on prepareArtifactBody and stages cleanly (ADR-0046)", () => {
     const f = fixture();
     const source = join(f.stateDir, "opaque-spool-uuid");
     writeFileSync(source, Buffer.from("x".repeat(64), "utf8"));
@@ -186,8 +186,8 @@ describe("prepareArtifactBody: one routing implementation for the Handoff seam",
       bounds: { maxBytes: 10 },
       provenance: { importedFromPath: null },
     });
-    expect(prepared.ok).toBe(false);
-    if (!prepared.ok) expect(prepared.error.code).toBe("ARTIFACT_TOO_LARGE");
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) expect(prepared.value.kind).toBe("inline");
     expect(stagingEntries(f.vaultPath)).toEqual([]);
   });
 

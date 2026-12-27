@@ -46,8 +46,9 @@ function fileSnapshot(sizeBytes: number, sha256: string): MemoSnapshot {
 }
 
 describe("routed body invariants", () => {
-  it("accepts an inline body at the threshold and rejects one byte above", () => {
-    const atThreshold = "a".repeat(MEMO_BODY_BYTES);
+  it("accepts an inline body at the 16 KiB threshold and rejects one byte above", () => {
+    const threshold = 16_384;
+    const atThreshold = "a".repeat(threshold);
     expect(inlineSnapshot(atThreshold).body).toBe(atThreshold);
     const created = createMemoSnapshot(
       MEMO,
@@ -59,8 +60,9 @@ describe("routed body invariants", () => {
     expect(created.ok === false && created.error.code).toBe("MEMO_TOO_LARGE");
   });
 
-  it("requires a file body to exceed the threshold with a complete identity", () => {
-    const valid = fileSnapshot(MEMO_BODY_BYTES + 1, "0".repeat(64));
+  it("requires a file body to exceed the 16 KiB threshold with a complete identity", () => {
+    const threshold = 16_384;
+    const valid = fileSnapshot(threshold + 1, "0".repeat(64));
     expect(valid.body).toBeNull();
     expect(valid.bodyRef.recordId).toBe(RECORD);
     const tooSmall = createMemoSnapshot(
@@ -68,7 +70,7 @@ describe("routed body invariants", () => {
       PROJECT,
       {
         title: "t",
-        body: { kind: "file", identity: { recordId: RECORD, sizeBytes: MEMO_BODY_BYTES, sha256: "0".repeat(64) } },
+        body: { kind: "file", identity: { recordId: RECORD, sizeBytes: threshold, sha256: "0".repeat(64) } },
       },
       NOW,
     );
@@ -78,7 +80,7 @@ describe("routed body invariants", () => {
       PROJECT,
       {
         title: "t",
-        body: { kind: "file", identity: { recordId: RECORD, sizeBytes: MEMO_BODY_BYTES + 1, sha256: "X".repeat(64) } },
+        body: { kind: "file", identity: { recordId: RECORD, sizeBytes: threshold + 1, sha256: "X".repeat(64) } },
       },
       NOW,
     );

@@ -1,3 +1,4 @@
+import { HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES } from "../content/content";
 import { validateExplicitContextRefs, validateSnapshotContextRefs } from "../shared/context-refs";
 import { appError, err, ok, type Result } from "../shared/errors";
 import {
@@ -5,7 +6,6 @@ import {
   type MemoBodyRef,
   type MemoSnapshot,
   type MemoState,
-  MEMO_BODY_BYTES,
   MEMO_PREVIEW_BYTES,
   isMemoRowVersion,
   isMemoState,
@@ -102,7 +102,7 @@ function invalid(message: string): Result<never> {
   return err(appError("MEMO_INVALID_INPUT", message));
 }
 
-export function parseMemoCreate(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<MemoCreateRequest> {
+export function parseMemoCreate(value: unknown, bodyBound?: number): Result<MemoCreateRequest> {
   if (!memoObject(value, ["projectId", "title"], ["body", "context_refs"]) || !isMemoUuid(value.projectId))
     return invalid("Invalid Memo create fields");
   let contextRefs: string[] | undefined;
@@ -138,7 +138,7 @@ export function parseMemoStateRequest(value: unknown): Result<MemoStateRequest> 
 
 export function parseMemoUpdate(
   value: unknown,
-  bodyBound: number = MEMO_BODY_BYTES,
+  bodyBound?: number,
   options: { externalBody?: boolean } = {},
 ): Result<MemoUpdateRequest> {
   if (!memoObject(value, ["expectedRowVersion"], ["projectId", "title", "body"]))
@@ -197,8 +197,8 @@ export function parseMemoListFilter(value: unknown, defaultPageSize: number): Re
   const query = validateMemoQuery(Object.hasOwn(value, "query") ? value.query : "");
   if (!query.ok) return query;
   const limit = Object.hasOwn(value, "limit") ? value.limit : defaultPageSize;
-  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 200)
-    return invalid("Memo limit must be between 1 and 200");
+  if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)
+    return invalid("Memo limit must be a positive safe integer");
   if (Object.hasOwn(value, "cursor") && (typeof value.cursor !== "string" || value.cursor.length === 0))
     return err(appError("CURSOR_INVALID", "Invalid Memo cursor"));
   return ok({
@@ -242,7 +242,10 @@ function isUser(value: unknown): boolean {
 }
 
 /** Validates the closed 12-field legacy Memo shape (no `context_refs`) for Format 2–5 snapshots and legacy receipts. */
-export function parseLegacyMemoDetail(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<LegacyMemo> {
+export function parseLegacyMemoDetail(
+  value: unknown,
+  bodyBound: number = HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES,
+): Result<LegacyMemo> {
   if (
     !memoObject(value, MEMO_FIELDS) ||
     !validateMemoDetailFields(value) ||
@@ -253,7 +256,7 @@ export function parseLegacyMemoDetail(value: unknown, bodyBound: number = MEMO_B
 }
 
 /** Used for complete public Memo detail responses and M14 receipts (includes strict `context_refs`), without normalizing stored values. */
-export function parseMemoDetail(value: unknown, bodyBound: number = MEMO_BODY_BYTES): Result<MemoDetail> {
+export function parseMemoDetail(value: unknown, bodyBound?: number): Result<MemoDetail> {
   if (
     !memoObject(value, MEMO_DETAIL_FIELDS) ||
     !validateMemoDetailFields(value) ||
@@ -379,7 +382,7 @@ export function parseStoredMemoReceipt(value: unknown): Result<StoredMemoReceipt
     });
   }
   if (Object.hasOwn(memo, "context_refs")) {
-    const current = parseMemoDetail(memo);
+    const current = parseMemoDetail(memo, HISTORICAL_CONTENT_INLINE_MAX_UTF8_BYTES);
     if (!current.ok) return storedCorrupt("A stored Memo receipt's embedded form is invalid");
     return ok({
       memo: snapshotOfInlineMemo(current.value),

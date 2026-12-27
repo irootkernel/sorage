@@ -27,6 +27,10 @@ import { type AppError, appError } from "./errors";
  * Version 18 (`m14-context-refs-v1`) appends additive `context_refs_json`
  * columns on `handoffs` and `project_memos` under CTX-006 and SHR-009 with
  * no table rebuilds and no surface-floor changes.
+ * Version 19 (`m15-unbounded-exchange-goal-v1`) rebuilds `exchanges` under
+ * SHR-009 and ADR-0046 to lift the 8,192-byte CHECK on `exchanges.goal` while
+ * preserving all eight v18 columns, all nine child foreign-key tables, and
+ * `exchange_working_content` (`size_bytes <= 65536`) with zero repacking.
  */
 
 export interface KnownSchemaVersion {
@@ -53,6 +57,7 @@ export const KNOWN_SCHEMA_HISTORY: readonly KnownSchemaVersion[] = [
   { version: 16, name: "exchange-notices" },
   { version: 17, name: "m11-secondary-indexes-v1" },
   { version: 18, name: "m14-context-refs-v1" },
+  { version: 19, name: "m15-unbounded-exchange-goal-v1" },
 ];
 
 /** The highest database schema version this build knows. */

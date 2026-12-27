@@ -601,8 +601,10 @@ export interface HandoffEventView {
   createdAt: string;
 }
 
-/** The bounded number of timeline events the detail surface reads (WEB-004). */
-export const HANDOFF_TIMELINE_LIMIT = 50;
+/** The default number of timeline events the detail surface reads (WEB-004, CLI-023, ADR-0046). */
+export const HANDOFF_TIMELINE_DEFAULT_LIMIT = 50;
+/** Alias of `HANDOFF_TIMELINE_DEFAULT_LIMIT`. */
+export const HANDOFF_TIMELINE_LIMIT = HANDOFF_TIMELINE_DEFAULT_LIMIT;
 
 export interface HandoffDetailReadPorts extends HandoffReadPorts {
   reviews: {
@@ -639,17 +641,23 @@ export function readReviewNote(
 }
 
 /**
- * Reads the bounded recent timeline, participant-gated and newest-first, including
- * for a tombstone; the timeline never implies historical content is retrievable.
+ * Reads the recent timeline, participant-gated and newest-first, including for
+ * a tombstone; the timeline never implies historical content is retrievable.
+ * Omitting `limit` keeps the default 50; passing a positive safe integer sets
+ * the limit with no upper ceiling (CLI-023, SVC-005, ADR-0046).
  */
 export function readHandoffTimeline(
   ports: HandoffDetailReadPorts,
   actorInput: ReadActorInput,
   id: string,
+  limit?: number,
 ): Result<HandoffEventView[], AppError> {
+  if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)) {
+    return err(appError("HANDOFF_INVALID_INPUT", "Timeline limit must be a positive safe integer", { limit }));
+  }
   const gated = gatedHandoffView(ports, actorInput, id);
   if (!gated.ok) return err(gated.error);
-  return ports.events.listRecent(id, HANDOFF_TIMELINE_LIMIT);
+  return ports.events.listRecent(id, limit ?? HANDOFF_TIMELINE_DEFAULT_LIMIT);
 }
 
 export interface FetchedHandoff {

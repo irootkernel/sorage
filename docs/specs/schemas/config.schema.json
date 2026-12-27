@@ -124,16 +124,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "maxBytes",
         "externalSourcePolicy",
         "verifyChecksumOnFetch"
       ],
       "properties": {
         "maxBytes": {
-          "description": "Maximum accepted body size for Handoff Artifacts, Project Memo bodies, and Channel messages, enforced mid-stream during import and never by buffering the whole body (VLT-015, NFR-005, SHR-002).",
+          "description": "Deprecated optional integer retained for backward compatibility with existing config.yaml files; ignored at runtime (VLT-015, SHR-002, ADR-0046).",
           "type": "integer",
           "minimum": 1,
-          "default": 104857600
+          "deprecated": true
         },
         "externalSourcePolicy": {
           "description": "`workspace_or_explicit` allows a source outside the resolved sender workspace with `--allow-external-source`; `workspace_only` removes that override (VLT-016).",

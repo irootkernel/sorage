@@ -112,9 +112,12 @@ describe("core Exchange admission and fences", () => {
     expect(requireExchangeAcceptance(request, "alpha", 3, 3, true).ok).toBe(false);
   });
 
-  it("counts aggregate UTF-8 workflow text, preserves gaps and keeps external descriptors inert", () => {
+  it("accepts unbounded valid UTF-8 workflow text (with historical 8,192-byte check opt-in), preserves gaps and keeps external descriptors inert", () => {
     expect(exchangeWorkflowText("é".repeat(4_094), ["ab", "cd"])).toBe(true);
-    expect(exchangeWorkflowText("é".repeat(4_094), ["ab", "cde"])).toBe(false);
+    expect(exchangeWorkflowText("é".repeat(4_094), ["ab", "cde"])).toBe(true);
+    expect(exchangeWorkflowText("é".repeat(4_094), ["ab", "cd"], 8_192)).toBe(true);
+    expect(exchangeWorkflowText("é".repeat(4_094), ["ab", "cde"], 8_192)).toBe(false);
+    expect(exchangeWorkflowText("é".repeat(4_094), [""])).toBe(false);
     expect(
       normalizeExchangeRanges([
         { firstSeq: 6, lastSeq: 7 },

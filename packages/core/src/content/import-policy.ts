@@ -137,7 +137,7 @@ export interface ImportRequest {
   workspaceRoot: string | null;
   externalPolicy: ExternalSourcePolicy;
   allowExternalSource: boolean;
-  maxBytes: number;
+  maxBytes?: number;
   handoffId: string;
   artifactId: string;
   resolvedVaultPath: string;
@@ -185,7 +185,7 @@ export function prepareArtifactImport(
   if (!storageKey.ok) return err(storageKey.error);
   const staged = ports.artifactStore.stage({
     sourcePath: request.resolvedSourcePath,
-    maxBytes: request.maxBytes,
+    ...(request.maxBytes === undefined ? {} : { maxBytes: request.maxBytes }),
   });
   if (!staged.ok) return err(staged.error);
   return ok({

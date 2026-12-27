@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { relative } from "node:path";
 import {
   appError,
-  CONTENT_INLINE_MAX_UTF8_BYTES,
+  CONTENT_INLINE_ROUTING_THRESHOLD_BYTES,
   err,
   decodeStrictUtf8,
   SystemClock,
@@ -161,7 +161,7 @@ export function createNodeMemoPorts(options: NodeMemoPortsOptions = {}): MemoCom
           });
     return {
       installationId: config.installationId,
-      maxBytes: config.artifact.maxBytes,
+      maxBytes: Number.MAX_SAFE_INTEGER,
       defaultPageSize: config.ui.defaultPageSize,
       clock,
       ids: new UuidGenerator(),
@@ -222,7 +222,6 @@ export function createNodeMemoPorts(options: NodeMemoPortsOptions = {}): MemoCom
           if (accepted.kind === "spool") {
             const staged = boundStore(binding).stage({
               sourcePath: accepted.spoolPath,
-              maxBytes: config.artifact.maxBytes,
               tooLargeCode: "MEMO_TOO_LARGE",
             });
             if (!staged.ok) return staged;
@@ -237,10 +236,10 @@ export function createNodeMemoPorts(options: NodeMemoPortsOptions = {}): MemoCom
           // with the exact Memo text rules and stages directly into the Vault via
           // the content store's guarded `stageBytes` primitive, avoiding a redundant
           // intermediate state spool write/fsync/read/unlink cycle (TASK-154).
-          const validated = validateMemoBody(accepted.text, config.artifact.maxBytes);
+          const validated = validateMemoBody(accepted.text);
           if (!validated.ok) return validated;
           const bytes = Buffer.from(accepted.text, "utf8");
-          if (bytes.byteLength <= CONTENT_INLINE_MAX_UTF8_BYTES) {
+          if (bytes.byteLength <= CONTENT_INLINE_ROUTING_THRESHOLD_BYTES) {
             return {
               ok: false,
               error: appError(
@@ -251,7 +250,6 @@ export function createNodeMemoPorts(options: NodeMemoPortsOptions = {}): MemoCom
           }
           const staged = boundStore(binding).stageBytes({
             bytes,
-            maxBytes: config.artifact.maxBytes,
             tooLargeCode: "MEMO_TOO_LARGE",
           });
           if (!staged.ok) return staged;

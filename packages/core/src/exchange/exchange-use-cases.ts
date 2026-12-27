@@ -161,7 +161,7 @@ export function planExchangeBusiness(
   const { kind } = input;
   if (kind === "create") {
     if (!exchangeWorkflowText(input.goal, input.criteria) || input.peers.length === 0) {
-      return invalid("Supply a peer Project, goal and completion criteria totaling at most 8192 UTF-8 bytes.");
+      return invalid("Supply a peer Project, goal and completion criteria.");
     }
     const peers = new Set([repository.actorId]);
     for (const peer of input.peers) {
@@ -227,7 +227,7 @@ export function planExchangeBusiness(
   }
   if (kind === "request") {
     if (!exchangeWorkflowText(input.condition, input.criteria))
-      return invalid("A request condition and criteria must fit 8192 UTF-8 bytes.");
+      return invalid("A request condition and criteria must contain valid non-empty UTF-8 text.");
     if (input.replyTo !== undefined && !exchangeCount(input.replyTo, 1))
       return invalid("The reply must name an existing message on this Exchange.");
     const assignee = projectId(repository, input.assignee);

@@ -691,7 +691,8 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
 
     const plan = productionMigrationPlan();
     const v16Migrations = plan.migrations.filter((step) => step.version <= 16);
-    const initial = openAndMigrate(fixture.database, v16Migrations, { rebuilds: plan.rebuilds });
+    const v16Rebuilds = plan.rebuilds.filter((step) => step.version <= 16);
+    const initial = openAndMigrate(fixture.database, v16Migrations, { rebuilds: v16Rebuilds });
     let beforeRows: Record<string, unknown[]>;
     try {
       // Preserve installation row expected by preflight.
@@ -727,7 +728,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
       const v17Migrations = plan.migrations.filter((step) => step.version <= 17);
       const outcomeV17 = migrate(instrumentedUpgrade, v17Migrations, () => NOW, {
         databasePath: fixture.database,
-        rebuilds: plan.rebuilds,
+        rebuilds: v16Rebuilds,
         connectionFactory: (path: string) => {
           rebuildConnections += 1;
           return openSorageDatabase(path);
@@ -752,7 +753,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
       });
       expect(rawUpgrade.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 
-      // Complete the ordinary upgrade to the latest known schema (v18).
+      // Complete the upgrade to the latest known schema (v18 ordinary + v19 exchanges rebuild).
       const outcomeLatest = migrate(instrumentedUpgrade, plan.migrations, () => NOW, {
         databasePath: fixture.database,
         rebuilds: plan.rebuilds,
@@ -761,9 +762,8 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
           return openSorageDatabase(path);
         },
       });
-      expect(outcomeLatest).toEqual({ appliedVersions: [18], alreadyUpToDate: false });
-      expect(rebuildConnections).toBe(0);
-      expect(upgradeSql.some((sql) => /PRAGMA\s+foreign_keys\s*=\s*OFF/i.test(sql))).toBe(false);
+      expect(outcomeLatest).toEqual({ appliedVersions: [18, 19], alreadyUpToDate: false });
+      expect(rebuildConnections).toBe(1);
     } finally {
       rawUpgrade.close();
     }
@@ -816,7 +816,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
         databasePath: dbPath,
         rebuilds: plan.rebuilds,
       });
-      expect(outcome.appliedVersions).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+      expect(outcome.appliedVersions).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
       const rows = db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all();
       expect(rows).toEqual([...KNOWN_SCHEMA_HISTORY]);
       const indexNames = (
@@ -847,6 +847,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
     const fixture = initIsolatedHome("sorage-v17-refusals-");
     const plan = productionMigrationPlan();
     const v16Migrations = plan.migrations.filter((step) => step.version <= 16);
+    const v16Rebuilds = plan.rebuilds.filter((step) => step.version <= 16);
 
     // Checkpoint cleanly so main file bytes represent full state.
     const checkpointDb = openSorageDatabase(fixture.database);
@@ -857,10 +858,10 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
     }
     const v17BytesBefore = readFileSync(fixture.database);
 
-    // Guarded v0.1.5 (schema-16-max catalog) refuses v17 DB with STORAGE_SCHEMA_UNSUPPORTED.
+    // Guarded v0.1.5 (schema-16-max catalog) refuses v19 DB with STORAGE_SCHEMA_UNSUPPORTED.
     let v16Refusal: unknown;
     try {
-      const opened = openAndMigrate(fixture.database, v16Migrations, { rebuilds: plan.rebuilds });
+      const opened = openAndMigrate(fixture.database, v16Migrations, { rebuilds: v16Rebuilds });
       opened.db.close();
     } catch (error) {
       v16Refusal = error;
@@ -907,6 +908,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
     const freshV17 = initIsolatedHome("sorage-v17-fmt5-fresh-");
     const plan = productionMigrationPlan();
     const v16Migrations = plan.migrations.filter((step) => step.version <= 16);
+    const v16Rebuilds = plan.rebuilds.filter((step) => step.version <= 16);
 
     // Rebuild fromV16 strictly at schema 16, then seed identical logical records into both homes
     // (removing transient pending_fs_ops so backup export runs cleanly on settled state).
@@ -925,7 +927,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
       ),
     );
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${fromV16.database}${suffix}`, { force: true });
-    const dbV16 = openAndMigrate(fromV16.database, v16Migrations, { rebuilds: plan.rebuilds }).db;
+    const dbV16 = openAndMigrate(fromV16.database, v16Migrations, { rebuilds: v16Rebuilds }).db;
     try {
       dbV16
         .prepare("INSERT INTO installation (id, installation_id, schema_version, created_at) VALUES (1, ?, 1, ?)")
@@ -956,7 +958,7 @@ describe("schema 17 / m11-secondary-indexes-v1 (TASK-152)", () => {
     const manifest = JSON.parse(readFileSync(join(fromV16.snapshots, "manifest.json"), "utf8")) as {
       formatVersion: number;
     };
-    expect(manifest.formatVersion).toBe(6);
+    expect(manifest.formatVersion).toBe(7);
 
     const walkFiles = (root: string, rel = ""): string[] => {
       const entries = readdirSync(join(root, rel), { withFileTypes: true }).sort((a, b) =>

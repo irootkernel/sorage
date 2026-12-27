@@ -45,7 +45,7 @@ describe("Memo application validation before storage", () => {
     for (const input of [
       { projectId, title: "\ud800" },
       { projectId, title: "valid", body: "\udfff" },
-      { projectId, title: "valid", body: "x".repeat(65537) },
+      { projectId, title: "valid", body: "x\0y" },
       { projectId, title: "valid", body: null },
       { projectId, title: "valid", createdBy: { kind: "user", id: null } },
     ])
@@ -62,8 +62,8 @@ describe("Memo application validation before storage", () => {
       {},
       { projectId, allProjects: true },
       { projectId, cursor: "tampered" },
-      { projectId, limit: 201 },
-      { projectId, query: "x".repeat(201) },
+      { projectId, limit: 0 },
+      { projectId, query: "\ud800" },
     ])
       expect(listMemos(ports, input).ok).toBe(false);
   });

@@ -791,13 +791,22 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
     const reporting =
       snapshotManifest.formatVersion === 4 ||
       snapshotManifest.formatVersion === 5 ||
-      snapshotManifest.formatVersion === 6;
-    const hasContextRefs = snapshotManifest.formatVersion === 6;
+      snapshotManifest.formatVersion === 6 ||
+      snapshotManifest.formatVersion === 7;
+    const hasContextRefs = snapshotManifest.formatVersion === 6 || snapshotManifest.formatVersion === 7;
     let validateExchange: ExchangeSnapshotValidator | undefined;
-    if (snapshotManifest.formatVersion === 5 || snapshotManifest.formatVersion === 6) {
+    if (
+      snapshotManifest.formatVersion === 5 ||
+      snapshotManifest.formatVersion === 6 ||
+      snapshotManifest.formatVersion === 7
+    ) {
       const exchangeRaw = readSourceFile(sourcePath, `snapshots/${EXCHANGE_SNAPSHOT_FILE}`);
       if (!exchangeRaw.ok) return exchangeRaw;
-      const exchange = openExchangeSnapshot(exchangeRaw.value, snapshotManifest.counts.exchanges);
+      const exchange = openExchangeSnapshot(
+        exchangeRaw.value,
+        snapshotManifest.counts.exchanges,
+        snapshotManifest.formatVersion,
+      );
       if (!exchange.ok) return exchange;
       validateExchange = exchange.value;
     } else {
@@ -1074,7 +1083,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
         }
         const bytes = readSnapshotBytes(join(sourcePath, "snapshots"), shardPath);
         if (!bytes.ok) return err(bytes.error);
-        const shard = parseChannelSnapshotShard(shardPath, bytes.value);
+        const shard = parseChannelSnapshotShard(shardPath, bytes.value, snapshotManifest.formatVersion);
         if (!shard.ok) return shard;
         for (const message of shard.value.messages) {
           if (!("contentPath" in message.bodyContent)) continue;
@@ -1117,7 +1126,10 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
           ? { ...common, handoffs: v3Handoffs }
           : { projects: common.projects, handoffs: legacyHandoffs, events, memos };
     let valid: Result<{ reviewNotes: number }, AppError>;
-    if (snapshotManifest.formatVersion === 6 && validateExchange !== undefined) {
+    if (
+      (snapshotManifest.formatVersion === 6 || snapshotManifest.formatVersion === 7) &&
+      validateExchange !== undefined
+    ) {
       const exchanges = validateExchange(common.projects);
       if (!exchanges.ok) return exchanges;
       const v6Data: SnapshotDataV6 = {
@@ -1139,7 +1151,7 @@ export function createNodeBackupCommandPorts(options: NodeBackupCommandPortsOpti
         counts: v4Counts,
         formatVersion: 4,
       };
-      valid = validateSnapshot(v4Data, v4Manifest);
+      valid = validateSnapshot(v4Data, v4Manifest, 5);
       if (!valid.ok) return valid;
       data = { ...v4Data, exchanges: exchanges.value };
     } else {

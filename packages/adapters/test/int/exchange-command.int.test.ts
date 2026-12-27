@@ -1644,7 +1644,7 @@ describe("Exchange SQLite and working storage through the application entrypoint
         },
         cwd,
       );
-    expect(propose("too-long", `${"é".repeat(32_768)}x`)).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
+    expect(propose("empty-summary", "   ")).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
     expect(unwrap(propose("incomplete", "Omitted evidence"))).toMatchObject({ proposalVersion: 1 });
     unwrap(vote("initial-approval", 1, alpha));
     expect(vote("incomplete-attempt", 1, beta, f.beta)).toMatchObject(error("ROW_VERSION_CONFLICT"));
@@ -1657,11 +1657,11 @@ describe("Exchange SQLite and working storage through the application entrypoint
       vote: "object" as const,
       accept: [],
     };
-    expect(f.run({ ...objection, objection: "é".repeat(4097) }, f.beta)).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
-    unwrap(f.run({ ...objection, objection: "Need a newer verified result" }, f.beta));
+    expect(f.run({ ...objection, objection: "   " }, f.beta)).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
+    unwrap(f.run({ ...objection, objection: "é".repeat(4097) }, f.beta));
     const revised = largeReport("revised-report");
     expect(vote("stale-vote", 1, alpha)).toMatchObject(error("ROW_VERSION_CONFLICT"));
-    const summary = "é".repeat(32_768);
+    const summary = `${"é".repeat(32_768)}x`;
     expect(
       unwrap(
         propose("new-proposal", summary, [{ requestId: request.requestId, reportVersion: revised.reportVersion }]),
@@ -2337,10 +2337,23 @@ describe("Exchange SQLite and working storage through the application entrypoint
         condition,
         criteria,
       });
-    expect(request("too-long", "x".repeat(8_190), ["ab", "c"])).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
+    const longExchange = unwrap(
+      f.run({ ...creation, peers: ["beta"], criteria: ["a".repeat(8_192)], operationId: "long-goal-ok" }),
+    );
+    const longExchangeId = String(longExchange.exchangeId);
+    const longAlphaClaim = joinExchange(f, longExchangeId, f.alpha);
     expect(
-      f.run({ ...creation, peers: ["beta"], criteria: ["a".repeat(8_192)], operationId: "oversized" }),
-    ).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
+      f.run({
+        kind: "request",
+        exchangeId: longExchangeId,
+        claim: longAlphaClaim,
+        operationId: "long-ok",
+        replayOnly: false,
+        assignee: "beta",
+        condition: "x".repeat(8_190),
+        criteria: ["ab", "c"],
+      }).ok,
+    ).toBe(true);
     const requests = ["req1", "req2", "req3"].map((id) => String(unwrap(request(id)).requestId));
     expect(unwrap(f.run({ kind: "inspect", exchangeId }, f.beta)).requests).toHaveLength(3);
     const betaClaim = joinExchange(f, exchangeId, f.beta);
@@ -2467,7 +2480,8 @@ describe("Exchange SQLite and working storage through the application entrypoint
     const reported = unwrap(f.run(reportBundle));
     unwrap(exportSnapshot(unwrap(f.ports.exportPorts())));
     const retained = JSON.parse(readFileSync(join(f.vault, "snapshots", "exchanges.json"), "utf8"));
-    expect(retained.records[0].collaboration.acceptances).toEqual(
+    const record = retained.records.find((entry: { id: string }) => entry.id === exchangeId);
+    expect(record.collaboration.acceptances).toEqual(
       expect.arrayContaining([
         ...bundle.accept.map((choice) =>
           expect.objectContaining({ ...choice, receipt: { operationId: "bundle", kind: "send" } }),
@@ -2973,25 +2987,21 @@ describe("Exchange SQLite and working storage through the application entrypoint
     expect(register("live", outside)).toMatchObject(error("SOURCE_OUTSIDE_WORKSPACE"));
     const config = join(f.home, "config.yaml");
     const initial = readFileSync(config, "utf8");
-    writeFileSync(config, initial.replace(/maxBytes: \d+/, "maxBytes: 1024"));
-    expect(f.run(send(exchangeId, claim, "too-large", "x".repeat(1_025)))).toMatchObject(error("ARTIFACT_TOO_LARGE"));
+    writeFileSync(config, initial.replace(/externalSourcePolicy:/, "maxBytes: 1024\n  externalSourcePolicy:"));
+    expect(f.run(send(exchangeId, claim, "large-text-ok", "x".repeat(1_025))).ok).toBe(true);
     rmSync(source);
     writeFileSync(source, large);
-    const refused = tree(f.home);
-    expect(f.run({ ...send(exchangeId, claim, "large-file-too-many"), body: { file: source } })).toMatchObject(
-      error("ARTIFACT_TOO_LARGE"),
-    );
+    expect(f.run({ ...send(exchangeId, claim, "large-file-ok"), body: { file: source } }).ok).toBe(true);
     expect(
       f.run({
         kind: "material-register",
         exchangeId,
         claim,
-        operationId: "large-copy-too-many",
+        operationId: "large-copy-ok",
         replayOnly: false,
         material: { kind: "copy", path: source, offset: 0, length: null },
-      }),
-    ).toMatchObject(error("ARTIFACT_TOO_LARGE"));
-    expect(tree(f.home)).toEqual(refused);
+      }).ok,
+    ).toBe(true);
     const beforeReplay = tree(f.home);
     expect(
       unwrap(
@@ -3079,9 +3089,7 @@ describe("Exchange SQLite and working storage through the application entrypoint
       expect(
         materialPage(f.run({ kind: "material-read", exchangeId, materialId: emptyId, offset: 0, limit: 1 }, f.beta)),
       ).toMatchObject({ bytes: "", sizeBytes: 0, end: true, nextOffset: null });
-      expect(f.run({ kind: "history", exchangeId, afterSeq: 0, limit: 201 }, f.beta)).toMatchObject(
-        error("EXCHANGE_INVALID_INPUT"),
-      );
+      expect(f.run({ kind: "history", exchangeId, afterSeq: 0, limit: 201 }, f.beta).ok).toBe(true);
       expect(
         f.run({ kind: "material-read", exchangeId, materialId: emptyId, offset: 0, limit: 65_537 }, f.beta),
       ).toMatchObject(error("EXCHANGE_INVALID_INPUT"));
@@ -3235,7 +3243,7 @@ describe("Exchange SQLite and working storage through the application entrypoint
           target.database,
           plan.migrations.filter((step) => step.version <= 13),
           {
-            rebuilds: plan.rebuilds,
+            rebuilds: plan.rebuilds.filter((step) => step.version <= 13),
           },
         );
         try {

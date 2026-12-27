@@ -6,6 +6,7 @@ import {
   currentExchangeProposal,
   exchangeAcceptanceChangesWork,
   exchangeDecisionText,
+  exchangeDecisionTextBounded,
   exchangeLifecycleHead,
   exchangeTransitionChangesWork,
   EXCHANGE_SUMMARY_BYTES,
@@ -15,6 +16,7 @@ import {
 import {
   type ExchangeAcceptanceInput,
   type ExchangeCollaboration,
+  EXCHANGE_WORKFLOW_BYTES,
   exchangeCount,
   exchangeOperationId,
   exchangeText,
@@ -39,7 +41,13 @@ function ids(value: unknown, allowed: Set<string>): value is string[] {
   );
 }
 
-function ownership(value: unknown, members: Set<string>): value is ExchangeRequestOwnership {
+function decisionTextValid(formatVersion: number, ...fields: (string | null | undefined)[]): boolean {
+  return formatVersion <= 6
+    ? exchangeDecisionTextBounded(EXCHANGE_WORKFLOW_BYTES, ...fields)
+    : exchangeDecisionText(...fields);
+}
+
+function ownership(value: unknown, members: Set<string>, formatVersion: number): value is ExchangeRequestOwnership {
   if (
     !memoObject(value, [
       "requestId",
@@ -62,7 +70,7 @@ function ownership(value: unknown, members: Set<string>): value is ExchangeReque
     choice === null ||
     (memoObject(choice, ["kind", "reason", "followUpProjectId"]) &&
       exchangeText(choice.reason) &&
-      exchangeDecisionText(choice.reason) &&
+      decisionTextValid(formatVersion, choice.reason) &&
       ((choice.kind === "cancel" && choice.followUpProjectId === null) ||
         (choice.kind === "transfer" &&
           isCanonicalUuid(choice.followUpProjectId) &&
@@ -80,7 +88,7 @@ function versions(value: unknown, key: string): boolean {
   );
 }
 
-function validTransition(input: unknown, members: Set<string>): input is ExchangeTransition {
+function validTransition(input: unknown, members: Set<string>, formatVersion: number): input is ExchangeTransition {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const value = input as Record<string, unknown>;
   switch (value.kind) {
@@ -91,18 +99,18 @@ function validTransition(input: unknown, members: Set<string>): input is Exchang
         ids(value.add, members) &&
         ids(value.remove, members) &&
         exchangeText(value.reason) &&
-        exchangeDecisionText(value.reason) &&
+        decisionTextValid(formatVersion, value.reason) &&
         Array.isArray(value.ownership) &&
-        value.ownership.every((row) => ownership(row, members)) &&
+        value.ownership.every((row) => ownership(row, members, formatVersion)) &&
         new Set(value.ownership.map((row) => row.requestId)).size === value.ownership.length
       );
     case "owner-correct":
     case "request-disposition":
       return (
         memoObject(value, ["kind", "ownership", "reason"]) &&
-        ownership(value.ownership, members) &&
+        ownership(value.ownership, members, formatVersion) &&
         exchangeText(value.reason) &&
-        exchangeDecisionText(value.reason) &&
+        decisionTextValid(formatVersion, value.reason) &&
         (value.kind === "owner-correct" || value.ownership.disposition?.reason === value.reason)
       );
     case "pause":
@@ -114,14 +122,14 @@ function validTransition(input: unknown, members: Set<string>): input is Exchang
         exchangeCount(version, 1) &&
         exchangeText(reason) &&
         (value.kind === "pause" ? exchangeText(question) : question === null) &&
-        exchangeDecisionText(reason, typeof question === "string" ? question : null)
+        decisionTextValid(formatVersion, reason, typeof question === "string" ? question : null)
       );
     }
     case "resume":
       return (
         memoObject(value, ["kind", "pauseVersion", "decision"]) &&
         exchangeCount(value.pauseVersion, 1) &&
-        (value.decision === null || (exchangeText(value.decision) && exchangeDecisionText(value.decision)))
+        (value.decision === null || (exchangeText(value.decision) && decisionTextValid(formatVersion, value.decision)))
       );
     case "propose": {
       if (
@@ -150,7 +158,7 @@ function validTransition(input: unknown, members: Set<string>): input is Exchang
         Array.isArray(proposal.criterion) &&
         proposal.criterion.every(exchangeText) &&
         exchangeText(proposal.summary) &&
-        utf8ByteLength(proposal.summary) <= EXCHANGE_SUMMARY_BYTES &&
+        (formatVersion > 6 || utf8ByteLength(proposal.summary) <= EXCHANGE_SUMMARY_BYTES) &&
         versions(proposal.report, "reportVersion") &&
         versions(proposal.disposition, "version") &&
         new Set(
@@ -172,7 +180,7 @@ function validTransition(input: unknown, members: Set<string>): input is Exchang
           ? value.objection === null
           : value.vote === "object" &&
             exchangeText(value.objection) &&
-            exchangeDecisionText(value.objection) &&
+            decisionTextValid(formatVersion, value.objection) &&
             !value.completed &&
             value.acceptanceSequences.length === 0)
       );
@@ -189,6 +197,7 @@ export function openExchangeLifecycle(
   opener: string,
   lastSeq: unknown,
   noticeTiming = false,
+  formatVersion = 6,
 ): ExchangeLifecycle | null {
   if (
     !memoObject(value, ["initialMembers", "workRevision", "transitions"]) ||
@@ -216,7 +225,7 @@ export function openExchangeLifecycle(
       !isCanonicalUuid(record.actorId) ||
       !historical.has(record.actorId) ||
       !exchangeOperationId(record.operationId) ||
-      !validTransition(record.transition, historical)
+      !validTransition(record.transition, historical, formatVersion)
     )
       return null;
     previous = record.seq;

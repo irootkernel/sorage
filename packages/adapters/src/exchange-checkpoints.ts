@@ -144,10 +144,7 @@ function readRevalidationCheckpoint(
       actor.binding,
       ({ fd, size, observedVersion }): Result<void, AppError> => {
         if (material.kind === "live") return ok(undefined);
-        const proof = digestExchangeSource(
-          exchangeSourceChunks(fd, custody.offset, size),
-          context.config.artifact.maxBytes,
-        );
+        const proof = digestExchangeSource(exchangeSourceChunks(fd, custody.offset, size), Number.MAX_SAFE_INTEGER);
         if (proof.sizeBytes !== material.sizeBytes || proof.sha256 !== material.sha256)
           return err(
             appError("EXCHANGE_MATERIAL_UNAVAILABLE", "The original version no longer matches.", { reason: "changed" }),

@@ -189,7 +189,7 @@ export function editConfiguration(
 
 /** Parses one command-line scalar against the declared type of its leaf. */
 export function parseLeafValue(key: string, rawValue: string): Result<unknown, AppError> {
-  const current = readLeaf(CONFIGURATION_DEFAULTS, key.split("."));
+  const current = key === "artifact.maxBytes" ? 1 : readLeaf(CONFIGURATION_DEFAULTS, key.split("."));
   if (current === undefined) {
     return err(appError("CONFIG_INVALID", `${key} is not a known configuration key`, { key }));
   }
@@ -229,7 +229,7 @@ export function withLeaf(config: Configuration, key: string, value: unknown): Re
     cursor = next as Record<string, unknown>;
   }
   const leaf = segments[segments.length - 1];
-  if (leaf === undefined || !(leaf in cursor)) {
+  if (leaf === undefined || (key !== "artifact.maxBytes" && !(leaf in cursor))) {
     return err(appError("CONFIG_INVALID", `${key} is not a known configuration key`, { key }));
   }
   cursor[leaf] = value;

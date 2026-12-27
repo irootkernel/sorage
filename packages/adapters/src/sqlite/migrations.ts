@@ -1160,6 +1160,61 @@ ALTER TABLE project_memos ADD COLUMN context_refs_json TEXT NOT NULL DEFAULT '[]
 `,
 };
 
+/**
+ * The M15 Exchange goal rebuild (SHR-009, ADR-0046, interface section 46.3):
+ * rebuilds `exchanges` on the dedicated non-operational rebuild connection
+ * (`PRAGMA foreign_keys = OFF` outside the transaction, whole-database
+ * `PRAGMA foreign_key_check` before commit) to replace the 8,192-byte CHECK on
+ * `exchanges.goal` with `CHECK (length(CAST(goal AS BLOB)) >= 1)`. Preserves
+ * all eight v18 columns verbatim, leaves all nine dependent FK tables intact,
+ * and leaves `exchange_working_content` (`size_bytes <= 65536`) untouched with
+ * zero repacking.
+ */
+export const M15_UNBOUNDED_EXCHANGE_GOAL_REBUILD_MIGRATION: Migration = {
+  version: 19,
+  name: "m15-unbounded-exchange-goal-v1",
+  sql: `
+CREATE TABLE exchanges_new (
+  id TEXT PRIMARY KEY,
+  opening_project_id TEXT NOT NULL REFERENCES projects(id),
+  goal TEXT NOT NULL CHECK (length(CAST(goal AS BLOB)) >= 1),
+  criteria_json TEXT NOT NULL CHECK (json_valid(criteria_json) AND json_type(criteria_json) = 'array'),
+  created_at TEXT NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seq >= 0),
+  work_revision INTEGER NOT NULL DEFAULT 1 CHECK (work_revision >= 1),
+  notice_compatibility_at TEXT
+);
+
+INSERT INTO exchanges_new
+  (id, opening_project_id, goal, criteria_json, created_at, last_seq, work_revision, notice_compatibility_at)
+SELECT id, opening_project_id, goal, criteria_json, created_at, last_seq, work_revision, notice_compatibility_at
+  FROM exchanges;
+
+CREATE TABLE migration_v19_assertions (
+  name TEXT PRIMARY KEY,
+  expected INTEGER NOT NULL,
+  actual INTEGER NOT NULL,
+  CHECK (expected = actual)
+);
+
+INSERT INTO migration_v19_assertions (name, expected, actual) VALUES
+  ('exchange-count', (SELECT COUNT(*) FROM exchanges), (SELECT COUNT(*) FROM exchanges_new)),
+  ('exchange-column-fidelity', (SELECT COUNT(*) FROM exchanges),
+    (SELECT COUNT(*) FROM exchanges e JOIN exchanges_new n ON n.id = e.id
+      WHERE n.opening_project_id IS e.opening_project_id
+        AND n.goal IS e.goal
+        AND n.criteria_json IS e.criteria_json
+        AND n.created_at IS e.created_at
+        AND n.last_seq IS e.last_seq
+        AND n.work_revision IS e.work_revision
+        AND n.notice_compatibility_at IS e.notice_compatibility_at));
+
+DROP TABLE migration_v19_assertions;
+DROP TABLE exchanges;
+ALTER TABLE exchanges_new RENAME TO exchanges;
+`,
+};
+
 export interface ProductionMigrationPlan {
   migrations: Migration[];
   rebuilds: Migration[];
@@ -1194,7 +1249,11 @@ export function productionMigrationPlan(): ProductionMigrationPlan {
       M11_SECONDARY_INDEXES_MIGRATION,
       M14_CONTEXT_REFS_MIGRATION,
     ],
-    rebuilds: [HANDOFF_SHARED_CONTENT_REBUILD_MIGRATION, MEMO_SHARED_CONTENT_REBUILD_MIGRATION],
+    rebuilds: [
+      HANDOFF_SHARED_CONTENT_REBUILD_MIGRATION,
+      MEMO_SHARED_CONTENT_REBUILD_MIGRATION,
+      M15_UNBOUNDED_EXCHANGE_GOAL_REBUILD_MIGRATION,
+    ],
   };
 }
 

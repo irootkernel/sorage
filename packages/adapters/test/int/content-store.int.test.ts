@@ -4,7 +4,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   rmSync,
   statSync,
   utimesSync,
@@ -176,25 +175,16 @@ describe("the shared content store application boundary", () => {
     expect(decoded.value.representation).toBe("file");
   });
 
-  it("enforces the shared bound before the accepting transaction", () => {
+  it("ignores deprecated maxBytes on content store write (ADR-0046)", () => {
     const f = fixture();
-    const refused = f.store.write({
+    const written = f.store.write({
       body: { kind: "text", text: "y".repeat(11) },
       owner: { domain: "memo", ownerId: OWNER },
       maxBytes: 10,
       createdAt: "2026-01-01T00:00:00.000Z",
     });
-    expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.error.code).toBe("ARTIFACT_TOO_LARGE");
-    const custom = f.store.write({
-      body: { kind: "text", text: "y".repeat(11) },
-      owner: { domain: "memo", ownerId: OWNER },
-      maxBytes: 10,
-      createdAt: "2026-01-01T00:00:00.000Z",
-      tooLargeCode: "MEMO_TOO_LARGE",
-    });
-    expect(custom.ok).toBe(false);
-    if (!custom.ok) expect(custom.error.code).toBe("MEMO_TOO_LARGE");
+    expect(written.ok).toBe(true);
+    if (written.ok) expect(written.value.representation).toBe("inline");
   });
 
   it("keeps an allowed empty text inline without a file or physical event", () => {
@@ -215,19 +205,16 @@ describe("the shared content store application boundary", () => {
     expect(f.db.prepare("SELECT id FROM pending_fs_ops").all()).toEqual([]);
   });
 
-  it("rejects an oversized source at the configured bound without retaining a staged copy", () => {
+  it("ignores deprecated maxBytes on content store stage and copies the source intact (ADR-0046)", () => {
     const f = fixture();
     const text = "x".repeat(2 * 1024 * 1024);
     const source = writeTempSource(f, text);
     const before = statSync(source);
     const staged = f.store.stage({ sourcePath: source, maxBytes: 1024 * 1024 + 1 });
-    expect(staged.ok).toBe(false);
-    if (!staged.ok) expect(staged.error.code).toBe("ARTIFACT_TOO_LARGE");
+    expect(staged.ok).toBe(true);
+    if (staged.ok) expect(staged.value.sizeBytes).toBe(text.length);
     expect(readFileSync(source, "utf8")).toBe(text);
     expect(statSync(source).mtimeMs).toBe(before.mtimeMs);
-    expect(readdirSync(join(f.vaultPath, "staging"))).toEqual([]);
-    expect(f.db.prepare("SELECT id FROM content_records").all()).toEqual([]);
-    expect(f.db.prepare("SELECT id FROM pending_fs_ops").all()).toEqual([]);
   });
 
   it("flags the large-content Git-growth disclosure seam", () => {

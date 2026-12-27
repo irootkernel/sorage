@@ -27,16 +27,22 @@ describe("default configuration", () => {
     expect(config).toEqual(expected);
   });
 
-  it("declares the same fixed default as every schema leaf except installationId", () => {
+  it("declares the same fixed default as every schema leaf except installationId and deprecated optional leaves", () => {
     const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as unknown;
     const leaves: Array<{ path: string[]; schema: Record<string, unknown> }> = [];
     collectLeaves(schema, [], leaves);
     expect(leaves.length).toBeGreaterThan(30);
     let withoutDefault = 0;
+    let deprecatedWithoutDefault = 0;
     let checked = 0;
     const defaults = defaultConfiguration(UUID) as unknown as Record<string, unknown>;
     for (const leaf of leaves) {
       if (!("default" in leaf.schema)) {
+        if (leaf.schema.deprecated === true) {
+          expect(readAtPath(defaults, leaf.path)).toBeUndefined();
+          deprecatedWithoutDefault += 1;
+          continue;
+        }
         expect(leaf.path).toEqual(["installationId"]);
         withoutDefault += 1;
         continue;
@@ -45,7 +51,8 @@ describe("default configuration", () => {
       checked += 1;
     }
     expect(withoutDefault).toBe(1);
-    expect(checked).toBe(leaves.length - 1);
+    expect(deprecatedWithoutDefault).toBe(1);
+    expect(checked).toBe(leaves.length - withoutDefault - deprecatedWithoutDefault);
   });
 });
 

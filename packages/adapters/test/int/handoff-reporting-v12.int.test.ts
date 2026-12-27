@@ -13,6 +13,9 @@ import {
   sha256OfText,
   snapshotFilesV4,
   snapshotFilesV5,
+  snapshotFilesV6,
+  upgradeSnapshotHandoffToV6,
+  upgradeSnapshotMemoToV6,
 } from "@sorage/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createNodeBackupCommandPorts } from "../../src/backup-command-ports";
@@ -85,14 +88,15 @@ describe("schema-12 reporting persistence and current snapshot", () => {
       const database = join(home, "old.sqlite3");
       const plan = productionMigrationPlan();
       const old = plan.migrations.filter((migration) => migration.version <= 11);
-      const initial = openAndMigrate(database, old, { rebuilds: plan.rebuilds });
+      const oldRebuilds = plan.rebuilds.filter((migration) => migration.version <= 11);
+      const initial = openAndMigrate(database, old, { rebuilds: oldRebuilds });
       seed(initial.db, state);
       initial.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       initial.db.close();
       const backup = join(home, "pre-upgrade.sqlite3");
       copyFileSync(database, backup);
       const current = openAndMigrate(database, plan.migrations, { rebuilds: plan.rebuilds });
-      expect(current.outcome.appliedVersions).toEqual([12, 13, 14, 15, 16, 17, 18]);
+      expect(current.outcome.appliedVersions).toEqual([12, 13, 14, 15, 16, 17, 18, 19]);
       expect(current.db.prepare("SELECT purpose,active,body FROM review_notes").get()).toEqual({
         purpose: "change_request",
         active: state === "changes_requested" ? 1 : 0,
@@ -111,8 +115,8 @@ describe("schema-12 reporting persistence and current snapshot", () => {
       expect(() => current.db.prepare("UPDATE review_notes SET purpose='general',active=1").run()).toThrow();
       expect(() => current.db.prepare("INSERT INTO review_notes SELECT * FROM review_notes").run()).toThrow();
       current.db.close();
-      expect(() => openAndMigrate(database, old, { rebuilds: plan.rebuilds })).toThrow(SchemaAdmissionError);
-      const rollback = openAndMigrate(backup, old, { rebuilds: plan.rebuilds });
+      expect(() => openAndMigrate(database, old, { rebuilds: oldRebuilds })).toThrow(SchemaAdmissionError);
+      const rollback = openAndMigrate(backup, old, { rebuilds: oldRebuilds });
       expect(rollback.db.prepare("SELECT body FROM review_notes").get()).toEqual({ body: "\uFEFFFeedback\r\n" });
       expect(rollback.db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
         version: 11,
@@ -121,111 +125,125 @@ describe("schema-12 reporting persistence and current snapshot", () => {
     },
   );
 
-  it.each([4, 5, 6])("round-trips deterministic reports and one general comment through format %s", (formatVersion) => {
-    const source = fresh();
-    const target = fresh();
-    const db = openSorageDatabase(source.database);
-    seed(db, "accepted");
-    db.prepare("UPDATE review_notes SET purpose='general',active=0").run();
-    db.prepare(
-      "UPDATE handoffs SET read_status='read',read_revision=1,revision_read_at=?,processing_status='completed',processing_completed_at=?",
-    ).run(TIME, TIME);
-    const before = reports(db);
-    db.close();
-    const exp = unwrap(ports(source).exportPorts());
-    const writeSnapshot = () => {
-      if (formatVersion === 4 || formatVersion === 5) {
-        const data = unwrap(exp.readSnapshotData());
-        if (!("exchanges" in data)) throw new Error("Expected the current export's full source data.");
-        const v5Data = {
-          ...data,
-          handoffs: data.handoffs.map((handoff) =>
-            "context_refs" in handoff ? contextRefsHandoffBase(handoff) : handoff,
-          ),
-          ...(data.memos === undefined
-            ? {}
-            : { memos: data.memos.map((memo) => ("context_refs" in memo ? contextRefsMemoBase(memo) : memo)) }),
-        };
-        const files =
-          formatVersion === 4 ? unwrap(snapshotFilesV4(v5Data)).files : unwrap(snapshotFilesV5(v5Data)).files;
-        unwrap(exp.writeSnapshotTree(files));
-      } else {
-        unwrap(exportSnapshot(exp));
-      }
-    };
-    writeSnapshot();
-    const manifestFile = join(source.vault, "snapshots/manifest.json");
-    const beforeManifest = readFileSync(manifestFile);
-    const shardFile = join(source.vault, "snapshots/handoffs", HANDOFF.slice(0, 2), `${HANDOFF}.json`);
-    const beforeShard = readFileSync(shardFile);
-    const shard = JSON.parse(beforeShard.toString());
-    expect(JSON.parse(beforeManifest.toString()).formatVersion).toBe(formatVersion);
-    expect(shard).not.toHaveProperty("reviewNote");
-    expect(shard.comment).toMatchObject({ purpose: "general", active: false });
-    writeSnapshot();
-    expect(readFileSync(manifestFile)).toEqual(beforeManifest);
-    expect(readFileSync(shardFile)).toEqual(beforeShard);
-    expect(backupVerify(unwrap(ports(source).verifyPorts()), { now: new Date(TIME) }).ok).toBe(true);
-    const restoring = unwrap(ports(target, source).restorePorts());
-    expect(backupRestore(restoring, { dryRun: true }).ok).toBe(true);
-    unwrap(backupRestore(restoring, { dryRun: false }));
-    const restored = openSorageDatabase(target.database);
-    expect(reports(restored)).toEqual(before);
-    expect(
-      restored
-        .prepare(
-          `SELECT p.id AS projectId, a.id AS artifactId, c.inline_text AS body
+  it.each([4, 5, 6, 7])(
+    "round-trips deterministic reports and one general comment through format %s",
+    (formatVersion) => {
+      const source = fresh();
+      const target = fresh();
+      const db = openSorageDatabase(source.database);
+      seed(db, "accepted");
+      db.prepare("UPDATE review_notes SET purpose='general',active=0").run();
+      db.prepare(
+        "UPDATE handoffs SET read_status='read',read_revision=1,revision_read_at=?,processing_status='completed',processing_completed_at=?",
+      ).run(TIME, TIME);
+      const before = reports(db);
+      db.close();
+      const exp = unwrap(ports(source).exportPorts());
+      const writeSnapshot = () => {
+        if (formatVersion === 4 || formatVersion === 5 || formatVersion === 6) {
+          const data = unwrap(exp.readSnapshotData());
+          if (!("exchanges" in data)) throw new Error("Expected the current export's full source data.");
+          const v5Data = {
+            ...data,
+            handoffs: data.handoffs.map((handoff) =>
+              "context_refs" in handoff ? contextRefsHandoffBase(handoff) : handoff,
+            ),
+            ...(data.memos === undefined
+              ? {}
+              : { memos: data.memos.map((memo) => ("context_refs" in memo ? contextRefsMemoBase(memo) : memo)) }),
+          };
+          const { handoffs, memos, ...rest } = data;
+          const files =
+            formatVersion === 4
+              ? unwrap(snapshotFilesV4(v5Data)).files
+              : formatVersion === 5
+                ? unwrap(snapshotFilesV5(v5Data)).files
+                : unwrap(
+                    snapshotFilesV6({
+                      ...rest,
+                      handoffs: handoffs.map(upgradeSnapshotHandoffToV6),
+                      ...(memos === undefined ? {} : { memos: memos.map(upgradeSnapshotMemoToV6) }),
+                    }),
+                  ).files;
+          unwrap(exp.writeSnapshotTree(files));
+        } else {
+          unwrap(exportSnapshot(exp));
+        }
+      };
+      writeSnapshot();
+      const manifestFile = join(source.vault, "snapshots/manifest.json");
+      const beforeManifest = readFileSync(manifestFile);
+      const shardFile = join(source.vault, "snapshots/handoffs", HANDOFF.slice(0, 2), `${HANDOFF}.json`);
+      const beforeShard = readFileSync(shardFile);
+      const shard = JSON.parse(beforeShard.toString());
+      expect(JSON.parse(beforeManifest.toString()).formatVersion).toBe(formatVersion);
+      expect(shard).not.toHaveProperty("reviewNote");
+      expect(shard.comment).toMatchObject({ purpose: "general", active: false });
+      writeSnapshot();
+      expect(readFileSync(manifestFile)).toEqual(beforeManifest);
+      expect(readFileSync(shardFile)).toEqual(beforeShard);
+      expect(backupVerify(unwrap(ports(source).verifyPorts()), { now: new Date(TIME) }).ok).toBe(true);
+      const restoring = unwrap(ports(target, source).restorePorts());
+      expect(backupRestore(restoring, { dryRun: true }).ok).toBe(true);
+      unwrap(backupRestore(restoring, { dryRun: false }));
+      const restored = openSorageDatabase(target.database);
+      expect(reports(restored)).toEqual(before);
+      expect(
+        restored
+          .prepare(
+            `SELECT p.id AS projectId, a.id AS artifactId, c.inline_text AS body
           FROM handoffs h JOIN projects p ON p.id = h.recipient_project_id
           JOIN artifacts a ON a.id = h.current_artifact_id AND a.handoff_id = h.id
           JOIN content_records c ON c.id = a.content_record_id WHERE h.id = ?`,
-        )
-        .get(HANDOFF),
-    ).toEqual({ projectId: PROJECT, artifactId: ARTIFACT, body: "body" });
-    expect(restored.prepare("SELECT purpose,active,body FROM review_notes").get()).toEqual({
-      purpose: "general",
-      active: 0,
-      body: "\uFEFFFeedback\r\n",
-    });
-    const store = createSqliteReviewStore(restored, createSqliteEventLedger(restored));
-    expect(unwrap(store.findNote(HANDOFF))).toBeNull();
-    unwrap(
-      store.applyReportMutation({
-        handoffId: HANDOFF,
-        expectedRowVersion: 1,
-        reviewState: "changes_requested",
-        engage: true,
-        now: TIME,
-        comment: {
+          )
+          .get(HANDOFF),
+      ).toEqual({ projectId: PROJECT, artifactId: ARTIFACT, body: "body" });
+      expect(restored.prepare("SELECT purpose,active,body FROM review_notes").get()).toEqual({
+        purpose: "general",
+        active: 0,
+        body: "\uFEFFFeedback\r\n",
+      });
+      const store = createSqliteReviewStore(restored, createSqliteEventLedger(restored));
+      expect(unwrap(store.findNote(HANDOFF))).toBeNull();
+      unwrap(
+        store.applyReportMutation({
           handoffId: HANDOFF,
-          purpose: "change_request",
-          active: true,
-          authorKind: "registered_project",
-          authorProjectId: PROJECT,
-          targetRevision: 1,
-          body: "Replaced",
-          createdAt: TIME,
-          updatedAt: TIME,
-        },
-        events: [
-          {
-            id: randomUUID(),
+          expectedRowVersion: 1,
+          reviewState: "changes_requested",
+          engage: true,
+          now: TIME,
+          comment: {
             handoffId: HANDOFF,
-            eventType: "REVIEW_NOTE_UPDATED",
-            actor: { kind: "registered_project", id: PROJECT },
-            rowVersion: 2,
-            metadata: { targetRevision: 1, authorKind: "registered_project" },
+            purpose: "change_request",
+            active: true,
+            authorKind: "registered_project",
+            authorProjectId: PROJECT,
+            targetRevision: 1,
+            body: "Replaced",
             createdAt: TIME,
+            updatedAt: TIME,
           },
-        ],
-      }),
-    );
-    expect(restored.prepare("SELECT purpose,active,body FROM review_notes").get()).toEqual({
-      purpose: "change_request",
-      active: 1,
-      body: "Replaced",
-    });
-    restored.close();
-  });
+          events: [
+            {
+              id: randomUUID(),
+              handoffId: HANDOFF,
+              eventType: "REVIEW_NOTE_UPDATED",
+              actor: { kind: "registered_project", id: PROJECT },
+              rowVersion: 2,
+              metadata: { targetRevision: 1, authorKind: "registered_project" },
+              createdAt: TIME,
+            },
+          ],
+        }),
+      );
+      expect(restored.prepare("SELECT purpose,active,body FROM review_notes").get()).toEqual({
+        purpose: "change_request",
+        active: 1,
+        body: "Replaced",
+      });
+      restored.close();
+    },
+  );
 
   it.each(["future-target", "duplicate-comment", "bad-status", "bad-timestamp", "tombstone-content"])(
     "rejects malformed %s before changing an empty restore target",

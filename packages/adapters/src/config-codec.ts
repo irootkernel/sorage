@@ -123,7 +123,9 @@ export function applyConfigurationToDocument(document: Document, config: Configu
   setLeaf(document, ["handoff", "allowUnregisteredSenders"], config.handoff.allowUnregisteredSenders);
   setLeaf(document, ["handoff", "requireRegisteredRecipient"], config.handoff.requireRegisteredRecipient);
   setLeaf(document, ["handoff", "inboxMarker"], config.handoff.inboxMarker);
-  setLeaf(document, ["artifact", "maxBytes"], config.artifact.maxBytes);
+  if (config.artifact.maxBytes !== undefined) {
+    setLeaf(document, ["artifact", "maxBytes"], config.artifact.maxBytes);
+  }
   setLeaf(document, ["artifact", "externalSourcePolicy"], config.artifact.externalSourcePolicy);
   setLeaf(document, ["artifact", "verifyChecksumOnFetch"], config.artifact.verifyChecksumOnFetch);
   setLeaf(document, ["gitBackup", "enabled"], config.gitBackup.enabled);

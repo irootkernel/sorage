@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import {
   appError,
-  CONTENT_INLINE_MAX_UTF8_BYTES,
+  CONTENT_INLINE_ROUTING_THRESHOLD_BYTES,
   err,
   ok,
   validateMemoBody,
@@ -63,7 +63,8 @@ const MEMO_BODY_CAPTURE_CODES: AcceptedBodyCaptureCodes = {
 };
 
 export interface MemoBodyCaptureOptions {
-  maxBytes: number;
+  /** @deprecated Ignored at runtime (ADR-0046); retained for cross-package compatibility until TASK-200. */
+  maxBytes?: number;
   stateDir: string;
   spoolId: string;
   /** The surface's error mapping; the Memo codes are the defaults. */
@@ -161,23 +162,8 @@ export function createAcceptedBodyCapture(options: MemoBodyCaptureOptions): Acce
         };
       }
       total += chunk.byteLength;
-      if (total > options.maxBytes) {
-        release();
-        return {
-          error: appError(
-            codes.tooLarge,
-            codes.invalidInput === "MEMO_INVALID_INPUT"
-              ? `The Memo body crossed the accepted bound artifact.maxBytes ${String(options.maxBytes)} bytes`
-              : `The Channel body crossed the accepted bound artifact.maxBytes ${String(options.maxBytes)} bytes`,
-            {
-              maxBytes: options.maxBytes,
-              sizeBytes: total,
-            },
-          ),
-        };
-      }
       hash.update(chunk);
-      if (total > CONTENT_INLINE_MAX_UTF8_BYTES) {
+      if (total > CONTENT_INLINE_ROUTING_THRESHOLD_BYTES) {
         if (!spilled) {
           const refusal = spill();
           if (refusal !== null) return refusal;
@@ -257,20 +243,6 @@ export function captureMemoBodyFile(path: string, options: MemoBodyCaptureOption
         ),
       );
     }
-    if (before.size > options.maxBytes) {
-      return err(
-        appError(
-          codes.tooLarge,
-          memoWording
-            ? `The Memo body crossed the accepted bound artifact.maxBytes ${String(options.maxBytes)} bytes`
-            : `The Channel body crossed the accepted bound artifact.maxBytes ${String(options.maxBytes)} bytes`,
-          {
-            maxBytes: options.maxBytes,
-            sizeBytes: before.size,
-          },
-        ),
-      );
-    }
     source = openSync(resolved, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     const opened = fstatSync(source);
     if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino)
@@ -280,20 +252,6 @@ export function captureMemoBodyFile(path: string, options: MemoBodyCaptureOption
           memoWording ? "Memo body file changed while opening" : "Channel body file changed while opening",
         ),
       );
-    if (opened.size > options.maxBytes) {
-      return err(
-        appError(
-          codes.tooLarge,
-          memoWording
-            ? `The Memo body crossed the accepted bound artifact.maxBytes ${String(options.maxBytes)} bytes`
-            : `The Channel body crossed the accepted bound artifact.maxBytes ${String(options.maxBytes)} bytes`,
-          {
-            maxBytes: options.maxBytes,
-            sizeBytes: opened.size,
-          },
-        ),
-      );
-    }
     const buffer = Buffer.allocUnsafe(READ_CHUNK_BYTES);
     for (;;) {
       const read = readSync(source, buffer, 0, buffer.byteLength, null);
@@ -330,7 +288,7 @@ export function captureMemoBodyText(text: string, options: MemoBodyCaptureOption
   // the Channel codes and the Channel blank rule runs later on the accepted
   // text, so no second ingest algorithm exists.
   if (codes.invalidInput === "MEMO_INVALID_INPUT") {
-    const validated = validateMemoBody(text, options.maxBytes);
+    const validated = validateMemoBody(text);
     if (!validated.ok) return validated;
   }
   const capture = createAcceptedBodyCapture(options);
