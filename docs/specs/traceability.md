@@ -75,6 +75,10 @@ TASK-139 binds the initial EXC and affected shared rows to EPIC-021 and the M10 
 
 [EPIC-029](../roadmap/README.md#epic-029-shipped-skill-split-and-use-sorage-diet) (`TASK-194` through `TASK-197`) executes in milestone `M15` under [accepted ADR-0045](../architecture-decision-records/README.md#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration) and [governance section 22](../governance/README.md#22-m15-skill-split-registration-boundary). `TASK-194` adopted `ADR-0045`, added `CHN-015`, updated the affected `GEN`, `CHN`, and `HPR` rows, adopted Gate M15 (`EPIC-029` scope), and populated the matching reverse-index entries below; this adoption is normative design authority rather than implementation evidence.
 
+### M15 size-cap abolition and `16 KiB` routing registration
+
+[EPIC-030](../roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (`TASK-198` through `TASK-201`) registers in milestone `M15` with [Proposed ADR-0046](../architecture-decision-records/README.md#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15), [the standalone EPIC-030 execution dossier](../todo/skill-split-and-size-cap-dossier.md), and [governance section 23](../governance/README.md#23-m15-size-cap-abolition-and-16-kib-routing-registration-boundary). Its Task `Requirements` cells temporarily use `None` at registration until `TASK-198` adopts `ADR-0046`, updates the canonical specifications and Gate M15 (`EPIC-030` scope), and populates the group map above and reverse index below.
+
 ## 3. Reverse index
 
 This section lists every requirement identifier in the specification with the Tasks whose `Requirements` cell cites it, and it is generated from the roadmap rather than maintained by hand.
