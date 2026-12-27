@@ -10,19 +10,19 @@ Do not expose authentication material or copy output containing secrets into an 
 
 ## Release-candidate verification
 
-The commands below verify the v0.1.6 packaging identity. Follow the [M11 schema v17 upgrade and rollback procedure](#m11-schema-v17-upgrade-and-rollback) before replacing the executable for an existing Installation, and keep the retained predecessor executable outside `dist/` before packaging. For an earlier schema, use its matching historical procedure, such as the [M10 procedure](#m10-exchange-storage-upgrade-and-rollback) for schema 15 to 16.
+The commands below verify the v0.2.0 packaging identity. Follow the [v0.2.0 upgrade procedure](#m13-web-ui-retirement-and-v020-upgrade) and [M15 Schema 19 / Format 7 procedure](#m15-size-cap-abolition-and-16-kib-write-routing-schema-19-and-format-7-epic-030) before replacing the executable for an existing Installation, and keep the retained predecessor executable outside `dist/` before packaging. For an earlier schema, use its matching historical procedure, such as the [M11 procedure](#m11-schema-v17-upgrade-and-rollback) for schema 16 to 17 or the [M10 procedure](#m10-exchange-storage-upgrade-and-rollback) for schema 15 to 16.
 
 Before publication, build and inspect the Apple Silicon macOS candidate from the reviewed checkout:
 
 ```sh
 make package
 cd dist
-shasum -a 256 -c sorage-v0.1.6-darwin-arm64.sha256
-codesign --verify --strict sorage-v0.1.6-darwin-arm64
-./sorage-v0.1.6-darwin-arm64 version
+shasum -a 256 -c sorage-v0.2.0-darwin-arm64.sha256
+codesign --verify --strict sorage-v0.2.0-darwin-arm64
+./sorage-v0.2.0-darwin-arm64 version
 ```
 
-The checksum file must contain the digest, two spaces, the asset basename, and one newline. The adjacent manifest must report version `0.1.6`, target `darwin-arm64`, binary `sorage-v0.1.6-darwin-arm64`, the same signed digest, signature mode `ad-hoc`, and the reviewed HEAD revision. `dist/sorage` must have the same signed digest so the source-install path and release candidate cannot diverge. These checks establish a local candidate only; they do not prove a hosted download, publication, notarization, Developer ID signing, or Gatekeeper behavior.
+The checksum file must contain the digest, two spaces, the asset basename, and one newline. The adjacent manifest must report version `0.2.0`, target `darwin-arm64`, binary `sorage-v0.2.0-darwin-arm64`, the same signed digest, signature mode `ad-hoc`, and the reviewed HEAD revision. `dist/sorage` must have the same signed digest so the source-install path and release candidate cannot diverge. These checks establish a local candidate only; they do not prove a hosted download, publication, notarization, Developer ID signing, or Gatekeeper behavior.
 
 ## Replace the withdrawn v0.1.2 binary
 

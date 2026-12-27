@@ -4,7 +4,7 @@ Sorage (소라게) is a local broker for document handoffs between AI coding ses
 
 Copying a file into another repository, pasting it into chat, or passing around a temporary path can lose track of who owns the document, where its review stands, and which Revision was accepted. Sorage keeps that context. If one send names several recipients, Sorage creates a separate Handoff for each one, so their reviews and retention decisions stay independent.
 
-> **Release status:** Sorage `v0.1.6` is the current public release on GitHub Releases. The supported release target is Apple Silicon macOS. See [CHANGELOG.md](CHANGELOG.md) for shipped outcomes.
+> **Release status:** Sorage `v0.2.0` is the current public release on GitHub Releases. The supported release target is Apple Silicon macOS. See [CHANGELOG.md](CHANGELOG.md) for shipped outcomes.
 
 ## Shared v0.1.3 release
 
@@ -51,10 +51,10 @@ Pair the copy with an Exchange-capable executable verified by path and revision 
 - Independent Handoffs for each recipient
 - One current Artifact and one current Review Note per Handoff
 - Explicit accept, decline, withdraw, retention, and deletion workflows
-- A headless local daemon on unreleased `main` (intended `v0.2.0` candidate, [CHANGELOG.md](CHANGELOG.md)) serving `/api/v1` over loopback TCP (`api-token`) and an owner-only Unix domain socket (`<SORAGE_HOME>/run/daemon.sock`) for the Aquarium service profile (`/aquarium/v1/*`) and the Gul cockpit (the published `v0.1.6` binary still ships `sorage web` without `run/daemon.sock`, whereas unreleased `main` retires `sorage web` and the bundled Web UI under [ADR-0043](docs/architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13))
+- A headless local daemon serving `/api/v1` over loopback TCP (`api-token`) and an owner-only Unix domain socket (`<SORAGE_HOME>/run/daemon.sock`) for the Aquarium service profile (`/aquarium/v1/*`) and the Gul cockpit (`sorage web` and the bundled Web UI were retired in `v0.2.0` under [ADR-0043](docs/architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13); see [CHANGELOG.md](CHANGELOG.md))
 - Vault integrity checks, Git backup, restore, and macOS LaunchAgent support
 
-Sorage preserves accepted document bytes and tracks their custody and review. In this source candidate, newly accepted Handoff text up to 16,384 UTF-8 bytes is stored inline in SQLite (historical inline text up to 65,536 UTF-8 bytes remains valid without repacking); larger text and binary documents use Vault files. Existing file-backed Artifacts keep their recorded files. `sorage fetch` returns a readable local path for either representation. Copy the fetched document into your workspace before editing it; the database, Vault and derived fetch cache are managed storage.
+Sorage preserves accepted document bytes and tracks their custody and review. Newly accepted Handoff text up to 16,384 UTF-8 bytes is stored inline in SQLite (historical inline text up to 65,536 UTF-8 bytes remains valid without repacking); larger text and binary documents use Vault files. Existing file-backed Artifacts keep their recorded files. `sorage fetch` returns a readable local path for either representation. Copy the fetched document into your workspace before editing it; the database, Vault and derived fetch cache are managed storage.
 
 ## Requirements
 
@@ -62,25 +62,25 @@ Sorage preserves accepted document bytes and tracks their custody and review. In
 - Git
 - The project-pinned Bun and Node toolchains only when building or testing from source; see the [toolchain guide](docs/implementation-tips/toolchains.md)
 
-## Install v0.1.6
+## Install v0.2.0
 
-If you are upgrading an existing Installation, follow the [M11 schema v17 upgrade and rollback procedure](docs/ops/README.md#m11-schema-v17-upgrade-and-rollback) before replacing the executable.
+If you are upgrading an existing Installation, follow the [v0.2.0 upgrade and recovery procedure](docs/ops/README.md#m13-web-ui-retirement-and-v020-upgrade) and [Schema 19 and Format 7 runbook](docs/ops/README.md#m15-size-cap-abolition-and-16-kib-write-routing-schema-19-and-format-7-epic-030) before replacing the executable.
 
 Download the Apple Silicon macOS binary, its checksum, and its release manifest from GitHub Releases:
 
 ```sh
-release_url="https://github.com/irootkernel/sorage/releases/download/v0.1.6"
-curl -fLO "$release_url/sorage-v0.1.6-darwin-arm64"
-curl -fLO "$release_url/sorage-v0.1.6-darwin-arm64.sha256"
-curl -fLO "$release_url/sorage-v0.1.6-darwin-arm64.manifest.json"
-shasum -a 256 -c sorage-v0.1.6-darwin-arm64.sha256
-codesign --verify --strict sorage-v0.1.6-darwin-arm64
+release_url="https://github.com/irootkernel/sorage/releases/download/v0.2.0"
+curl -fLO "$release_url/sorage-v0.2.0-darwin-arm64"
+curl -fLO "$release_url/sorage-v0.2.0-darwin-arm64.sha256"
+curl -fLO "$release_url/sorage-v0.2.0-darwin-arm64.manifest.json"
+shasum -a 256 -c sorage-v0.2.0-darwin-arm64.sha256
+codesign --verify --strict sorage-v0.2.0-darwin-arm64
 mkdir -p "$HOME/.local/bin"
-install -m 0755 sorage-v0.1.6-darwin-arm64 "$HOME/.local/bin/sorage"
+install -m 0755 sorage-v0.2.0-darwin-arm64 "$HOME/.local/bin/sorage"
 "$HOME/.local/bin/sorage" version
 ```
 
-The expected version output is `sorage v0.1.6`. The adjacent manifest records the reviewed Git revision, target, binary name, signed SHA-256 digest, reproducible unsigned digest, and `ad-hoc` signature mode. This release does not claim Intel macOS, Linux, Homebrew, notarization, or Developer ID support.
+The expected version output is `sorage v0.2.0`. The adjacent manifest records the reviewed Git revision, target, binary name, signed SHA-256 digest, reproducible unsigned digest, and `ad-hoc` signature mode. This release does not claim Intel macOS, Linux, Homebrew, notarization, or Developer ID support.
 
 ## Install v0.1.2
 
@@ -212,9 +212,9 @@ sorage memo done <memo-id> --expected-row-version <observed-row-version> --idemp
 
 An omitted body is empty. `--body` and `--body-file` are mutually exclusive; files must be regular UTF-8 text (deprecated `artifact.maxBytes` is optional, omitted from fresh defaults, and no longer caps streamed CLI or HTTP multipart bodies). Newly accepted bodies of at most 16,384 UTF-8 bytes are stored inline (historical inline bodies up to 65,536 UTF-8 bytes remain valid without repacking); larger bodies use file-backed content records. Authenticated HTTP keeps the 512 KiB buffered JSON request cap (`MEMO_TOO_LARGE`) and adds streamed Memo multipart encoding for larger bodies. When Git backup is enabled and a newly accepted body — Handoff or Memo — exceeds `gitBackup.largeArtifactWarningBytes`, Git history retains every committed revision of that body forever; the CLI prints a warning naming the size and threshold, and HTTP or Aquarium service-profile clients such as Gul can read the current enable state and threshold from `GET /api/v1/config` — the HTTP success response itself carries no warning field and the daemon log records the diagnostic without being user delivery. Updates and lifecycle changes require the observed version. Generate a separate UUID idempotency key for each mutation and retain it with the original inputs and version before sending a request you may need to recover. If the outcome is unknown, repeat that exact request with its original key and `--replay-only`. A missing or expired receipt returns `MEMO_REPLAY_UNAVAILABLE` (exit 75), without executing; inspect current state before deciding on new work. See the [Memo contract](docs/specs/project-memos.md) for lifecycle and backup behavior.
 
-On unreleased `main` (intended `v0.2.0` candidate, [CHANGELOG.md](CHANGELOG.md)), interactive Memo browsing, editing, and pending-attempt recovery over `/api/v1` (`Idempotency-Mode: replay-only`) are provided by Aquarium service-profile clients such as Gul under the published `RET-004` and `RET-005` client obligations ([interfaces section 45.4](docs/specs/interfaces-and-operations.md#454-published-service-profile-client-obligations-replacing-mem-014-and-hpr-014)); `sorage web` and the bundled Web UI are retired in M13 (published `v0.1.6` binaries still ship the retired `sorage web` view without `run/daemon.sock`). CLI and MCP remain full authoring and recovery surfaces without a daemon.
+In `v0.2.0` ([CHANGELOG.md](CHANGELOG.md)), interactive Memo browsing, editing, and pending-attempt recovery over `/api/v1` (`Idempotency-Mode: replay-only`) are provided by Aquarium service-profile clients such as Gul under the published `RET-004` and `RET-005` client obligations ([interfaces section 45.4](docs/specs/interfaces-and-operations.md#454-published-service-profile-client-obligations-replacing-mem-014-and-hpr-014)); `sorage web` and the bundled Web UI were retired in M13. CLI and MCP remain full authoring and recovery surfaces without a daemon.
 
-The shipped [use-sorage skill](skills/use-sorage/SKILL.md), with its [Project Memo reference](skills/use-sorage/references/project-memos.md), distinguishes reading reminders, recording text, and explicitly requested work followed by completion. Reading or recording imperative text grants no execution authority. Failed work or a changed Memo stays open. CLI, MCP, and HTTP Memo mutations record User provenance, including AI actions on the user's behalf. Memos are local, with current-body storage and metadata events; backups and earlier Git history can retain private text. Done and dismissed do not erase it, and there is no Memo purge or cross-machine synchronization. Follow the [v0.2.0 upgrade and recovery instructions](docs/ops/README.md#m13-web-ui-retirement-and-v020-upgrade) and [M15 Schema 19 / Format 7 runbook](docs/ops/README.md#m15-size-cap-abolition-and-16-kib-write-routing-schema-19-and-format-7-epic-030) when upgrading to a `main` (`v0.2.0` candidate) build, or the [M11 schema v17 procedure](docs/ops/README.md#m11-schema-v17-upgrade-and-rollback) when installing published `v0.1.6`.
+The shipped [use-sorage skill](skills/use-sorage/SKILL.md), with its [Project Memo reference](skills/use-sorage/references/project-memos.md), distinguishes reading reminders, recording text, and explicitly requested work followed by completion. Reading or recording imperative text grants no execution authority. Failed work or a changed Memo stays open. CLI, MCP, and HTTP Memo mutations record User provenance, including AI actions on the user's behalf. Memos are local, with current-body storage and metadata events; backups and earlier Git history can retain private text. Done and dismissed do not erase it, and there is no Memo purge or cross-machine synchronization. Follow the [v0.2.0 upgrade and recovery instructions](docs/ops/README.md#m13-web-ui-retirement-and-v020-upgrade) and [M15 Schema 19 / Format 7 runbook](docs/ops/README.md#m15-size-cap-abolition-and-16-kib-write-routing-schema-19-and-format-7-epic-030) when upgrading an existing home to `v0.2.0`.
 
 ## Headless daemon, Gul cockpit, and diagnostics
 
@@ -224,7 +224,7 @@ sorage daemon status
 sorage doctor
 ```
 
-Built from unreleased `main` (intended `v0.2.0` candidate, [CHANGELOG.md](CHANGELOG.md)), Sorage operates as a headless local broker via the CLI, `sorage mcp`, the five shipped skills ([use-sorage](skills/use-sorage/SKILL.md), [supervise-channel](skills/supervise-channel/SKILL.md), [report-channel](skills/report-channel/SKILL.md), [start-exchange](skills/start-exchange/SKILL.md), and [join-exchange](skills/join-exchange/SKILL.md)), and the local daemon (loopback TCP `/api/v1` with `state/api-token` plus owner-only Unix domain socket `<SORAGE_HOME>/run/daemon.sock` for the Aquarium service profile `/aquarium/v1/*`), retiring `sorage web` and the bundled Web UI under [ADR-0043](docs/architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) in favor of the Gul cockpit; note that the published `v0.1.6` GitHub Release binary still includes `sorage web` and predates `run/daemon.sock`. Start and manage the daemon with `sorage daemon start|stop|restart|status` or the macOS LaunchAgent (`sorage init --reconfigure --install-service --non-interactive`). `sorage doctor` checks the installation, Vault, database, daemon, backup, and service state relevant to the current setup.
+In `v0.2.0` ([CHANGELOG.md](CHANGELOG.md)), Sorage operates as a headless local broker via the CLI, `sorage mcp`, the five shipped skills ([use-sorage](skills/use-sorage/SKILL.md), [supervise-channel](skills/supervise-channel/SKILL.md), [report-channel](skills/report-channel/SKILL.md), [start-exchange](skills/start-exchange/SKILL.md), and [join-exchange](skills/join-exchange/SKILL.md)), and the local daemon (loopback TCP `/api/v1` with `state/api-token` plus owner-only Unix domain socket `<SORAGE_HOME>/run/daemon.sock` for the Aquarium service profile `/aquarium/v1/*`), retiring `sorage web` and the bundled Web UI under [ADR-0043](docs/architecture-decision-records/README.md#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) in favor of the Gul cockpit. Start and manage the daemon with `sorage daemon start|stop|restart|status` or the macOS LaunchAgent (`sorage init --reconfigure --install-service --non-interactive`). `sorage doctor` checks the installation, Vault, database, daemon, backup, and service state relevant to the current setup.
 
 ## Data and safety
 

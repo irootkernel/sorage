@@ -16,33 +16,33 @@
     },
     "apps/cli": {
       "name": "@sorage/cli",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "dependencies": {
-        "@sorage/adapters": "0.1.6",
-        "@sorage/core": "0.1.6",
-        "@sorage/daemon": "0.1.6",
+        "@sorage/adapters": "0.2.0",
+        "@sorage/core": "0.2.0",
+        "@sorage/daemon": "0.2.0",
         "commander": "14.0.2",
       },
     },
     "apps/daemon": {
       "name": "@sorage/daemon",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "dependencies": {
-        "@sorage/adapters": "0.1.6",
-        "@sorage/core": "0.1.6",
+        "@sorage/adapters": "0.2.0",
+        "@sorage/core": "0.2.0",
       },
     },
     "packages/adapters": {
       "name": "@sorage/adapters",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "dependencies": {
-        "@sorage/core": "0.1.6",
+        "@sorage/core": "0.2.0",
         "yaml": "2.9.0",
       },
     },
     "packages/core": {
       "name": "@sorage/core",
-      "version": "0.1.6",
+      "version": "0.2.0",
     },
   },
   "packages": {
