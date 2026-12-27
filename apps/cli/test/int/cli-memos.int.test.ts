@@ -118,15 +118,26 @@ describe("native Memo CLI", () => {
     expect(error(add(["--body-file", file]))).toBe("MEMO_INVALID_INPUT");
     writeFileSync(file, "secret\0text");
     expect(error(add(["--body-file", file]))).toBe("MEMO_INVALID_INPUT");
-    writeFileSync(file, "x".repeat(65537));
-    const large = add(["--body-file", file]);
-    expect(large.status).toBe(65);
-    expect(error(large)).toBe("MEMO_TOO_LARGE");
     const fifo = join(f.home, "fifo");
     expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
     for (const path of [fifo, f.home, "/dev/null"])
       expect(error(add(["--body-file", path]))).toBe("MEMO_INVALID_INPUT");
     expect(inventory(f)).toEqual(before);
+    // Deprecated artifact.maxBytes (65536) is ignored at runtime under ADR-0046.
+    writeFileSync(file, "x".repeat(65537));
+    const overLegacyCap = f.run([
+      "memo",
+      "add",
+      "--title",
+      "safe",
+      "--idempotency-key",
+      randomUUID(),
+      "--body-file",
+      file,
+      "--json",
+    ]);
+    expect(overLegacyCap.status, overLegacyCap.stderr).toBe(0);
+    expect(Buffer.byteLength(cliData(overLegacyCap).memo.body)).toBe(65537);
     writeFileSync(file, "😀".repeat(16384));
     const link = join(f.home, "link.md");
     symlinkSync(file, link);

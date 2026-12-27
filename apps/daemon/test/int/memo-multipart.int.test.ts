@@ -194,7 +194,7 @@ describe("authenticated Memo multipart transport", () => {
     }
   });
 
-  it("accepts exact meta/framing limits and refuses each over-limit request as 413 with no effects", async () => {
+  it("streams body parts exceeding deprecated artifact.maxBytes and old totalRawBoundBytes while keeping meta/framing 413 guards (ADR-0046)", async () => {
     const f = await fixture();
     cap(f, 1024);
     const meta = JSON.stringify({ projectId: f.projectId, title: "Bounds" });
@@ -207,11 +207,18 @@ describe("authenticated Memo multipart transport", () => {
     const framing = base.length - Buffer.byteLength(meta) - 1;
     const exactFrame = Buffer.concat([base, Buffer.alloc(65536 - framing, 0x78)]);
     expect((await f.call("/api/v1/memos", { method: "POST", headers, raw: exactFrame })).status).toBe(200);
+    // Streamed body > old artifact.maxBytes (1024) AND > old totalRawBoundBytes (1024 + 589_824) succeeds.
+    const largeStreamed = await f.call("/api/v1/memos", {
+      method: "POST",
+      headers,
+      raw: wire(JSON.parse(meta), "x".repeat(600_000)),
+    });
+    expect(largeStreamed.status).toBe(200);
+    expect(value(largeStreamed).memo.body.length).toBe(600_000);
     const invalid = [
       Buffer.concat([part("meta", `${exactMeta} `), end]),
-      wire(JSON.parse(meta), "x".repeat(1025)),
       Buffer.concat([exactFrame, Buffer.from("x")]),
-      Buffer.alloc(1024 + 589825, 0x78),
+      Buffer.concat([part("meta", meta, `\r\nX-Header: ${"h".repeat(65_537)}`), part("body", "x"), end]),
     ];
     for (const raw of invalid) {
       const before = inventory(f);

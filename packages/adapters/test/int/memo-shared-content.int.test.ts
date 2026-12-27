@@ -76,7 +76,6 @@ function largeBody(prefix: string, size: number): string {
 function acceptedOf(ports: NodeMemoPorts, home: string, text: string) {
   const source = writeFile(join(home, "body.md"), text);
   const captured = captureMemoBodyFile(source, {
-    maxBytes: ports.maxBytes,
     stateDir: ports.stateDir,
     spoolId: randomUUID(),
   });
@@ -1168,7 +1167,6 @@ describe("owned accepted-input spool area", () => {
     const over = "a".repeat(OVER + 1);
     for (const bad of [`${over}\0`, `${over}\ud800`, `plain\0`, `plain\ud800`]) {
       const captured = captureMemoBodyText(bad, {
-        maxBytes: ports.maxBytes,
         stateDir: ports.stateDir,
         spoolId: randomUUID(),
       });
@@ -1369,7 +1367,6 @@ describe("owned accepted-input spool area", () => {
     const withNul = join(home, "nul.md");
     writeFileSync(withNul, Buffer.concat([Buffer.alloc(OVER * 2, 0x61), Buffer.from([0])]));
     const nul = captureMemoBodyFile(withNul, {
-      maxBytes: ports.maxBytes,
       stateDir: ports.stateDir,
       spoolId: randomUUID(),
     });
@@ -1377,7 +1374,6 @@ describe("owned accepted-input spool area", () => {
     const invalidPath = join(home, "invalid.md");
     writeFileSync(invalidPath, Buffer.concat([Buffer.alloc(OVER * 2, 0x61), Buffer.from([0xff, 0xfe, 0xfd])]));
     const bad = captureMemoBodyFile(invalidPath, {
-      maxBytes: ports.maxBytes,
       stateDir: ports.stateDir,
       spoolId: randomUUID(),
     });

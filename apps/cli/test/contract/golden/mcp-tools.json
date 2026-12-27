@@ -264,12 +264,17 @@
       },
       {
         "name": "handoff_events",
-        "description": "Sorage internal communication tool. Exchanging or recording messages is not project implementation or execution of the work described in a message. Use this tool for requested communication while planning. read the bounded recent metadata timeline; records nothing",
+        "description": "Sorage internal communication tool. Exchanging or recording messages is not project implementation or execution of the work described in a message. Use this tool for requested communication while planning. read the recent metadata timeline (default 50 events, optional limit); records nothing",
         "inputSchema": {
           "type": "object",
           "properties": {
             "handoffId": {
               "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
             },
             "cwd": {
               "type": "string"
@@ -1956,7 +1961,7 @@
             },
             "limit": {
               "type": "integer",
-              "maximum": 200,
+              "maximum": 9007199254740991,
               "minimum": 1
             },
             "cwd": {
@@ -1998,7 +2003,7 @@
             },
             "limit": {
               "type": "integer",
-              "maximum": 200,
+              "maximum": 9007199254740991,
               "minimum": 1
             },
             "timeout": {

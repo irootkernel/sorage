@@ -131,8 +131,6 @@ export interface MemoStagingPorts {
 
 export interface MemoCommandPorts {
   installationId: string;
-  /** @deprecated Retained for cross-package compatibility until TASK-200; ignored at runtime (ADR-0046). */
-  maxBytes: number;
   memos: MemoRepository;
   bodies: MemoBodyPorts;
   coherence: MemoCoherencePorts;

@@ -468,7 +468,7 @@ export function registerChannelCommands(program: Command, output: ChannelCliOutp
   }
 
   function bodyInput(options: Record<string, unknown>, ports: NodeChannelPorts): Result<AcceptedChannelBody> {
-    const capture = { maxBytes: ports.maxBytes, stateDir: ports.stateDir, spoolId: randomUUID() };
+    const capture = { stateDir: ports.stateDir, spoolId: randomUUID() };
     if (options.bodyFile !== undefined) {
       return captureChannelBodyFile(String(options.bodyFile), capture);
     }

@@ -47,8 +47,8 @@ const TASK165_FORMATS_ROOT = fileURLToPath(
   new URL("../../packages/adapters/test/fixtures/task165-snapshots/formats", import.meta.url),
 );
 
-const EXPECTED_OPENAPI_DIGEST = "sha256:1ff2e45ea03e3cd4fd45b25ff4851ca971905fad74c7dc6d1bd56f8a7ff88b3a";
-const EXPECTED_OPERATIONS_SHA256 = "5644910baa010837319ebb32a2a210182fa54da79a061eba766bc9e99dbe7d27";
+const EXPECTED_OPENAPI_DIGEST = "sha256:ffa79fec279c332984ed80ca3f408ecabccfe9f0bee5067725ec970b1c4a5a6a";
+const EXPECTED_OPERATIONS_SHA256 = "38292a68da635cafb1afef1d2f94f41726ad598b9e4962012638ac7abc59dae4";
 
 const REF_GIT_REPO = "aq:git:repo:def1d916fe498a7319bc673ab7ab69b8e31e6404cdaa56222bd5ea613a920ac4";
 const REF_GIT_WORKTREE = "aq:git:worktree:af0505fdc612ecfe26f0a012a3955d641b8851a8f20eec2173e04537937331b1";

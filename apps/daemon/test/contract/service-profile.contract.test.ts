@@ -120,7 +120,7 @@ const CLOSED_ACTION_CLASSES = new Set<ErrorActionClass>([
 
 /**
  * Independent normative oracle copied verbatim from interfaces-and-operations.md §43.6
- * covering all 76 published symbolic error codes (`SVC-008`, `API-011`).
+ * covering all 74 published symbolic error codes (`SVC-008`, `API-011`, ADR-0046).
  */
 const EXPECTED_ERROR_ORACLE_S43_6: ReadonlyArray<readonly [ErrorCode, number, ErrorActionClass, boolean]> = [
   // retry (4)
@@ -154,7 +154,7 @@ const EXPECTED_ERROR_ORACLE_S43_6: ReadonlyArray<readonly [ErrorCode, number, Er
   ["MEMO_REPLAY_UNAVAILABLE", 409, "reconcile", false],
   ["HANDOFF_REPLAY_UNAVAILABLE", 409, "reconcile", false],
   ["EXCHANGE_REPLAY_UNAVAILABLE", 409, "reconcile", false],
-  // fix_request (18)
+  // fix_request (16)
   ["CONFIG_INVALID", 422, "fix_request", false],
   ["UNREGISTERED_RECIPIENT", 422, "fix_request", false],
   ["AMBIGUOUS_PROJECT", 409, "fix_request", false],
@@ -167,11 +167,9 @@ const EXPECTED_ERROR_ORACLE_S43_6: ReadonlyArray<readonly [ErrorCode, number, Er
   ["NO_CHANGE_LIMIT", 409, "fix_request", false],
   ["PINNED_DELETE_CONFIRMATION", 422, "fix_request", false],
   ["IDEMPOTENCY_CONFLICT", 409, "fix_request", false],
-  ["ARTIFACT_TOO_LARGE", 413, "fix_request", false],
   ["MEMO_INVALID_INPUT", 422, "fix_request", false],
   ["MEMO_TOO_LARGE", 413, "fix_request", false],
   ["CHN_INVALID_INPUT", 422, "fix_request", false],
-  ["CHN_TOO_LARGE", 413, "fix_request", false],
   ["EXCHANGE_INVALID_INPUT", 422, "fix_request", false],
   // denied (6)
   ["FORBIDDEN_ACTOR", 403, "denied", false],
@@ -350,7 +348,7 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     const parsed = JSON.parse(uds.rawBody) as OperationManifestDocument;
     expect(parsed.schema).toBe("aquarium.operation-manifest/v1");
     expect("ok" in parsed).toBe(false);
-    expect(parsed.errors).toHaveLength(76);
+    expect(parsed.errors).toHaveLength(74);
 
     // R1-34 closed-key check at root, per-operation, shape, precondition, and error objects.
     for (const key of Object.keys(parsed)) {
@@ -409,14 +407,14 @@ describe("Aquarium service profile contract goldens (SVC-004, SVC-005)", () => {
     }
     expect(uds.rawBody).toBe(readFileSync(operationsGoldenPath, "utf8"));
     expect(createHash("sha256").update(Buffer.from(uds.rawBody, "utf8")).digest("hex")).toBe(
-      "5644910baa010837319ebb32a2a210182fa54da79a061eba766bc9e99dbe7d27",
+      "38292a68da635cafb1afef1d2f94f41726ad598b9e4962012638ac7abc59dae4",
     );
   });
 
-  it("publishes exact 76/76 ERROR_CODES with API-011 HTTP statuses, §43.6 action_class, and 4-code retryable set (SVC-008)", () => {
+  it("publishes exact 74/74 ERROR_CODES with API-011 HTTP statuses, §43.6 action_class, and 4-code retryable set (SVC-008)", () => {
     const manifest = buildOperationManifest();
-    expect(ERROR_CODES).toHaveLength(76);
-    expect(EXPECTED_ERROR_ORACLE_S43_6).toHaveLength(76);
+    expect(ERROR_CODES).toHaveLength(74);
+    expect(EXPECTED_ERROR_ORACLE_S43_6).toHaveLength(74);
     expect(manifest.errors).toHaveLength(ERROR_CODES.length);
 
     // 1:1 coverage with ERROR_CODES (no duplicates, no missing, no extra).

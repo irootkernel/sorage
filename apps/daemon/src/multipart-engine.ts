@@ -73,8 +73,8 @@ export interface MultipartEnginePolicy<T> {
    * a crossing fails mid-stream even after the terminator was seen. Undefined
    * keeps the legacy behavior of bounding only the streamed part bytes.
    */
-  totalRawBoundBytes?: number;
-  totalRawTooLargeError: (sizeBytes: number) => AppError;
+  totalRawBoundBytes?: number | null;
+  totalRawTooLargeError?: (sizeBytes: number) => AppError;
   /**
    * The aggregate framing bound: the whole raw request minus every part's
    * payload bytes — preamble, delimiters, part headers, the closing boundary,
@@ -84,9 +84,9 @@ export interface MultipartEnginePolicy<T> {
    */
   framingBoundBytes?: number;
   framingTooLargeError: (framingBytes: number) => AppError;
-  /** The streamed-part byte bound and its overflow refusal. */
-  partMaxBytes: number;
-  partTooLargeError: (sizeBytes: number) => AppError;
+  /** The streamed-part byte bound (`undefined`/`null` disables the upper ceiling) and its overflow refusal. */
+  partMaxBytes?: number | null;
+  partTooLargeError?: (sizeBytes: number) => AppError;
   /** True to resolve at the closing boundary (the legacy upload behavior); false waits for end-of-stream so the epilogue is counted. */
   resolveAtTerminator: boolean;
   decideHeader(header: MultipartPartHeader): MultipartPartTarget;
@@ -228,8 +228,11 @@ export function streamMultipart<T>(
 
     /** Mid-stream bounds shared by every counted byte; structural framing is enforced as it accumulates. */
     const checkStreamBounds = (): boolean => {
-      if (policy.totalRawBoundBytes !== undefined && totalRawBytes > policy.totalRawBoundBytes) {
-        fail(policy.totalRawTooLargeError(totalRawBytes));
+      if (policy.totalRawBoundBytes != null && totalRawBytes > policy.totalRawBoundBytes) {
+        fail(
+          policy.totalRawTooLargeError?.(totalRawBytes) ??
+            appError("INTERNAL_ERROR", "the multipart request exceeded its raw byte bound"),
+        );
         return false;
       }
       if (policy.framingBoundBytes !== undefined && structuralFramingBytes > policy.framingBoundBytes) {
@@ -285,8 +288,11 @@ export function streamMultipart<T>(
           fail(policy.framingTooLargeError(structuralFramingBytes));
           return;
         }
-        if (policy.totalRawBoundBytes !== undefined && totalRawBytes > policy.totalRawBoundBytes) {
-          fail(policy.totalRawTooLargeError(totalRawBytes));
+        if (policy.totalRawBoundBytes != null && totalRawBytes > policy.totalRawBoundBytes) {
+          fail(
+            policy.totalRawTooLargeError?.(totalRawBytes) ??
+              appError("INTERNAL_ERROR", "the multipart request exceeded its raw byte bound"),
+          );
         }
         return;
       }
@@ -345,8 +351,11 @@ export function streamMultipart<T>(
             if (emit.length > 0) {
               written += emit.length;
               payloadBytes += emit.length;
-              if (written > policy.partMaxBytes) {
-                fail(policy.partTooLargeError(written));
+              if (policy.partMaxBytes != null && written > policy.partMaxBytes) {
+                fail(
+                  policy.partTooLargeError?.(written) ??
+                    appError("INTERNAL_ERROR", "the multipart part exceeded its byte bound"),
+                );
                 return;
               }
               if (hasher !== null) hasher.update(emit);
@@ -394,8 +403,11 @@ export function streamMultipart<T>(
               const raw = Buffer.from(buffer.subarray(0, bodyEnd));
               payloadBytes += raw.length;
               written += raw.length;
-              if (written > policy.partMaxBytes) {
-                fail(policy.partTooLargeError(written));
+              if (policy.partMaxBytes != null && written > policy.partMaxBytes) {
+                fail(
+                  policy.partTooLargeError?.(written) ??
+                    appError("INTERNAL_ERROR", "the multipart part exceeded its byte bound"),
+                );
                 return;
               }
               if (hasher !== null) hasher.update(raw);

@@ -321,7 +321,6 @@ function harness(): Harness {
   const warnings: string[] = [];
   const ports: ChannelCommandPorts = {
     installationId: "installation",
-    maxBytes: 1024 * 1024,
     defaultPageSize: 50,
     channels: repo.repository,
     bodies: {

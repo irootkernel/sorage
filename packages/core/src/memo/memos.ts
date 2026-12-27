@@ -45,10 +45,10 @@ export interface MemoBodyRef {
 }
 
 /**
- * One accepted replacement body routed by the fixed threshold (SHR-002): text
- * of at most 65,536 UTF-8 bytes stays inline, every larger accepted text body
- * is Vault-backed and reaches the domain only as its once-computed identity
- * plus the content-record id the write will commit.
+ * One accepted replacement body routed by the fixed threshold (SHR-002, ADR-0046):
+ * new text writes of at most 16,384 UTF-8 bytes stay inline, and every larger
+ * accepted text body is Vault-backed and reaches the domain only as its
+ * once-computed identity plus the content-record id the write will commit.
  */
 export type MemoBodyReplacement = { kind: "inline"; text: string } | { kind: "file"; identity: MemoBodyRef };
 

@@ -142,7 +142,7 @@ describe("catalogRouteFlags and build-openapi --check drift gate", () => {
       expect(passed.status, passed.stderr).toBe(0);
       expect(OPENAPI_V1_DIGEST).toMatch(/^sha256:[0-9a-f]{64}$/);
       expect(buildOperationManifest().errors).toHaveLength(ERROR_CODES.length);
-      expect(ERROR_CATALOG).toHaveLength(76);
+      expect(ERROR_CATALOG).toHaveLength(74);
       for (const entry of ERROR_CATALOG) {
         expect(entry.http_status).toBe(errorSpec(entry.code).httpStatus);
       }

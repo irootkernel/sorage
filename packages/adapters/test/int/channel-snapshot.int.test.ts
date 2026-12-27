@@ -78,7 +78,6 @@ function channelPorts(value: Installation): NodeChannelPorts {
 function accepted(instance: NodeChannelPorts, text: string) {
   return unwrap(
     captureChannelBodyText(text, {
-      maxBytes: instance.maxBytes,
       stateDir: instance.stateDir,
       spoolId: randomUUID(),
     }),

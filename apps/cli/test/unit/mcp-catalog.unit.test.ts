@@ -386,6 +386,14 @@ describe("the argv mapping (MCP-002)", () => {
   it("the Handoff id reads and mutations place their positional after the end-of-options marker", () => {
     expect(argvOf("handoff_get", { handoffId: "h 1" })).toEqual(["get", "--json", "--", "h 1"]);
     expect(argvOf("handoff_events", { handoffId: "h1" })).toEqual(["events", "--json", "--", "h1"]);
+    expect(argvOf("handoff_events", { handoffId: "h1", limit: 75 })).toEqual([
+      "events",
+      "--limit",
+      "75",
+      "--json",
+      "--",
+      "h1",
+    ]);
     expect(argvOf("handoff_fetch", { handoffId: "h1" })).toEqual(["fetch", "--json", "--", "h1"]);
     expect(argvOf("handoff_review_show", { handoffId: "h1" })).toEqual(["review", "show", "--json", "--", "h1"]);
     expect(

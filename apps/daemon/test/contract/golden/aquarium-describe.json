@@ -8,7 +8,7 @@
     {
       "base": "/api/v1",
       "contract": "openapi-3.1",
-      "digest": "sha256:1ff2e45ea03e3cd4fd45b25ff4851ca971905fad74c7dc6d1bd56f8a7ff88b3a",
+      "digest": "sha256:ffa79fec279c332984ed80ca3f408ecabccfe9f0bee5067725ec970b1c4a5a6a",
       "envelope": "sorage.envelope/v1"
     }
   ],

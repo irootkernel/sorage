@@ -75,7 +75,6 @@ function mkdtempTempHome(prefix: string): string {
 
 function fileBody(path: string, ports: NodeChannelPorts): AcceptedChannelBody {
   const captured = captureChannelBodyFile(path, {
-    maxBytes: ports.maxBytes,
     stateDir: ports.stateDir,
     spoolId: randomUUID(),
   });

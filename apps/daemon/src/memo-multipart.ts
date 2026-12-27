@@ -16,19 +16,19 @@ import {
  * engine owns every framing mechanic; this policy owns the Memo rules — part
  * cardinalities, the filename-anywhere refusal, the meta/body content-type and
  * charset matrix, the meta JSON bound, fatal UTF-8, and the body's routing
- * through the adapter-owned accepted-body capture whose 65,536-byte threshold
+ * through the adapter-owned accepted-body capture whose 16,384-byte threshold
  * keeps small bodies inline and spills larger ones into the operation's owned
- * spool. Bounds follow the contract exactly, each enforced before and during
- * collection with its contract error: the `meta` part at most 524,288 bytes,
- * the `body` part at most `artifact.maxBytes`, the aggregate multipart
- * framing and part headers at most 65,536 bytes — counted as every raw byte
- * minus part payload, covering the preamble, delimiters, headers, closing
- * boundary, and epilogue together — and the whole raw request at most
- * `artifact.maxBytes` plus 589,824 bytes, all four overflows
- * `MEMO_TOO_LARGE`/413; malformed framing, a missing boundary, unknown or
- * duplicated parts, a filename attribute, a forbidden `body` field in `meta`,
- * invalid UTF-8 or JSON, and an unsupported part content type or charset are
- * `MEMO_INVALID_INPUT`/422 (SHR-012, ADR-0032).
+ * spool (ADR-0046). Streamed `body` parts carry no upper byte ceiling; buffered
+ * framing guards remain enforced before and during collection with
+ * `MEMO_TOO_LARGE`/413: the `meta` part at most 524,288 bytes, the preamble at
+ * most 65,536 bytes, each part's headers at most 65,536 bytes, and the
+ * aggregate multipart framing and part headers at most 65,536 bytes — counted
+ * as every raw byte minus part payload, covering the preamble, delimiters,
+ * headers, closing boundary, and epilogue together. Malformed framing, a
+ * missing boundary, unknown or duplicated parts, a filename attribute, a
+ * forbidden `body` field in `meta`, invalid UTF-8 or JSON, and an unsupported
+ * part content type or charset are `MEMO_INVALID_INPUT`/422 (SHR-012,
+ * ADR-0032, ADR-0046).
  */
 
 export interface MemoMultipartRequest {
@@ -42,11 +42,10 @@ export interface MemoMultipartRequest {
 
 export function consumeMemoMultipart(
   request: IncomingMessage,
-  options: { maxBytes: number; stateDir: string; spoolId: string },
+  options: { stateDir: string; spoolId: string },
 ): Promise<{ ok: true; value: MemoMultipartRequest } | { ok: false; error: AppError }> {
   const invalid = (message: string): AppError => appError("MEMO_INVALID_INPUT", message);
-  const tooLarge = (message: string, sizeBytes: number): AppError =>
-    appError("MEMO_TOO_LARGE", message, { maxBytes: options.maxBytes, sizeBytes });
+  const tooLarge = (message: string, sizeBytes: number): AppError => appError("MEMO_TOO_LARGE", message, { sizeBytes });
   let meta: unknown = null;
   let metaSeen = false;
   let bodySeen = false;
@@ -80,15 +79,9 @@ export function consumeMemoMultipart(
     textFieldTooLargeError: tooLarge("The meta part exceeds 524,288 bytes.", 524_289),
     headerBoundBytes: 65_536,
     headerTooLargeError: tooLarge("The Memo multipart part headers exceeded 65,536 bytes.", 65_537),
-    totalRawBoundBytes: options.maxBytes + 589_824,
-    totalRawTooLargeError: (sizeBytes: number) =>
-      tooLarge(`The raw Memo request exceeded artifact.maxBytes plus 589,824 bytes.`, sizeBytes),
     framingBoundBytes: 65_536,
     framingTooLargeError: (framingBytes: number) =>
       tooLarge("The Memo multipart framing and part headers exceeded 65,536 bytes.", framingBytes),
-    partMaxBytes: options.maxBytes,
-    partTooLargeError: (sizeBytes: number) =>
-      tooLarge(`The Memo body part exceeded artifact.maxBytes ${String(options.maxBytes)} bytes.`, sizeBytes),
     resolveAtTerminator: false,
     decideHeader(header) {
       // A filename attribute on any part — even an empty one — makes it a
@@ -113,7 +106,6 @@ export function consumeMemoMultipart(
         if (refusal !== null) return { kind: "reject", error: refusal };
         bodySeen = true;
         capture = createAcceptedBodyCapture({
-          maxBytes: options.maxBytes,
           stateDir: options.stateDir,
           spoolId: options.spoolId,
         });

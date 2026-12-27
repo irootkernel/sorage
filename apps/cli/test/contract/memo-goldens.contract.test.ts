@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { memoCliFixture, cliData } from "../fixtures/memo-cli";
 
@@ -14,9 +13,6 @@ function normalize(value: string): string {
 describe("Memo CLI additive contracts", () => {
   it("pins receipts, details, summaries, historical replay and typed errors", () => {
     const f = memoCliFixture();
-    // Preserve the recorded limit refusal under an explicitly configured cap.
-    const configPath = join(f.home, "config.yaml");
-    writeFileSync(configPath, readFileSync(configPath, "utf8").replace(/maxBytes:\s*\d+/, "maxBytes: 65536"));
     try {
       const outputs: Record<string, unknown> = {};
       function capture(name: string, args: string[], status = 0) {
@@ -45,7 +41,6 @@ describe("Memo CLI additive contracts", () => {
       capture("unsafe-version", ["memo", "done", memo.id, "--expected-row-version", "9007199254740992"], 64);
       capture("file-read-failure", ["memo", "add", "--title", "Reminder", "--body-file", `${f.home}/missing`], 73);
       capture("not-found", ["memo", "show", randomUUID()], 66);
-      capture("too-large", ["memo", "add", "--title", "Reminder", "--body", "x".repeat(65537)], 65);
       const path = fileURLToPath(new URL("./golden/memos.json", import.meta.url));
       const actual = `${JSON.stringify(outputs, null, 2)}\n`;
       if (process.env.SORAGE_UPDATE_GOLDENS === "1") writeFileSync(path, actual);

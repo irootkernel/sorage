@@ -45,8 +45,8 @@ export interface NodeArtifactStoreOptions {
 /**
  * The filesystem ArtifactStore over one Vault (VLT-004 to VLT-007, VLT-020): every
  * mutation first passes the TASK-021 Vault guard, staging streams through a fixed
- * buffer with SHA-256 computed in the same pass and aborts mid-stream past
- * `maxBytes`, and activation resolves one storageKey to one exclusive path so no
+ * buffer with SHA-256 computed in the same pass and no upper byte ceiling
+ * (ADR-0046), and activation resolves one storageKey to one exclusive path so no
  * placement can overwrite bytes a record already names. The intent-log durability
  * order and drain around these primitives arrive with TASK-024.
  */

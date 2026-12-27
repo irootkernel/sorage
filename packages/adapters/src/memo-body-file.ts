@@ -30,16 +30,16 @@ import {
 
 /**
  * The once-only accepted-input capture for Memo bodies (SHR-002, SHR-012, the
- * ADR-0032 reviewed plan): one streaming validation pass enforces the current
- * `artifact.maxBytes` mid-stream, decodes fatally with a byte-order mark
- * preserved and NUL rejected, computes the size and SHA-256 in the same pass,
- * and materializes the text only while it stays at or below the 65,536-byte
- * inline threshold — anything larger spills into the operation's private spool
- * and never becomes a whole-body buffer. One algorithm owns that pass: the
- * push/finish/dispose capture primitive below, which the file reader, the
- * in-memory text capture, and the HTTP multipart ingestion all drive. The
- * returned accepted input is the only body every retry hashes and stages; the
- * mutable original path is never reread.
+ * ADR-0032 reviewed plan, ADR-0046): one streaming validation pass decodes
+ * fatally with a byte-order mark preserved and NUL rejected, computes the size
+ * and SHA-256 in the same pass with no upper byte ceiling, and materializes the
+ * text only while it stays at or below the 16,384-byte inline threshold —
+ * anything larger spills into the operation's private spool and never becomes a
+ * whole-body buffer. One algorithm owns that pass: the push/finish/dispose
+ * capture primitive below, which the file reader, the in-memory text capture,
+ * and the HTTP multipart ingestion all drive. The returned accepted input is
+ * the only body every retry hashes and stages; the mutable original path is
+ * never reread.
  */
 
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -52,19 +52,15 @@ const READ_CHUNK_BYTES = 64 * 1024;
  */
 export interface AcceptedBodyCaptureCodes {
   invalidInput: "MEMO_INVALID_INPUT" | "CHN_INVALID_INPUT";
-  tooLarge: "MEMO_TOO_LARGE" | "CHN_TOO_LARGE";
   fileReadFailed: "MEMO_FILE_READ_FAILED" | "CHN_INVALID_INPUT";
 }
 
 const MEMO_BODY_CAPTURE_CODES: AcceptedBodyCaptureCodes = {
   invalidInput: "MEMO_INVALID_INPUT",
-  tooLarge: "MEMO_TOO_LARGE",
   fileReadFailed: "MEMO_FILE_READ_FAILED",
 };
 
 export interface MemoBodyCaptureOptions {
-  /** @deprecated Ignored at runtime (ADR-0046); retained for cross-package compatibility until TASK-200. */
-  maxBytes?: number;
   stateDir: string;
   spoolId: string;
   /** The surface's error mapping; the Memo codes are the defaults. */
@@ -73,11 +69,11 @@ export interface MemoBodyCaptureOptions {
 
 /**
  * The push-based accepted-body capture the transports feed (SHR-002, SHR-012,
- * the W1 pins): one streaming state — fatal UTF-8, NUL rejection, the current
- * `artifact.maxBytes` enforced mid-stream, size and SHA-256 in the same pass,
- * the 65,536-byte inline threshold spilling into the operation's owned
- * `memo-input` spool with fsync-before-close durability and independent
- * descriptor disposal on every failed or aborted exit.
+ * ADR-0046): one streaming state — fatal UTF-8, NUL rejection, size and SHA-256
+ * in the same pass with no upper byte ceiling, and the 16,384-byte inline
+ * threshold spilling into the operation's owned `memo-input` spool with
+ * fsync-before-close durability and independent descriptor disposal on every
+ * failed or aborted exit.
  */
 export interface AcceptedBodyCapture {
   /** Feeds one verified chunk; returns the refusal instead of throwing. */

@@ -1961,9 +1961,9 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
     expect(conflicted.status).toBe(409);
     expect(json(conflicted)).toMatchObject({ ok: false, error: { code: "IDEMPOTENCY_CONFLICT" } });
 
-    // Lower artifact.maxBytes temporarily to verify oversized revise aborts with 413 ARTIFACT_TOO_LARGE and cleans spools.
+    // Lower artifact.maxBytes temporarily to verify ReviseByPath ignores it under ADR-0046.
     const cfgBefore = await call("/api/v1/config", { bearer: apiToken });
-    const origMaxBytes = String(json(cfgBefore).data.config.artifact.maxBytes);
+    const origMaxBytes = String(json(cfgBefore).data.config.artifact.maxBytes ?? "");
     let currentEtag = String(cfgBefore.headers.etag);
     try {
       const lowered = await call("/api/v1/config", {
@@ -1978,28 +1978,30 @@ describe("TASK-148 HTTP contract defect fixes (#1, #2, #11)", () => {
       const note3 = await call(`/api/v1/handoffs/${id}/review-note`, {
         method: "PUT",
         bearer: apiToken,
-        body: { text: "Try too big", as: "web-app", targetRevision: 3, expectedRowVersion: 5 },
+        body: { text: "Try over legacy cap", as: "web-app", targetRevision: 3, expectedRowVersion: 5 },
       });
       expect(note3.status).toBe(200);
 
-      const fileTooBig = join(senderDir, "too-big.md");
-      writeFileSync(fileTooBig, Buffer.alloc(1_200_000, 0x78));
-      const tooBig = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
+      const fileLarge = join(senderDir, "large.md");
+      writeFileSync(fileLarge, Buffer.alloc(1_200_000, 0x78));
+      const revisedLarge = await call(`/api/v1/handoffs/${id}/revise?asUser=true`, {
         method: "POST",
         bearer: apiToken,
-        body: { path: fileTooBig, allowExternalSource: true, expectedRowVersion: 6 },
+        body: { path: fileLarge, allowExternalSource: true, expectedRowVersion: 6 },
       });
-      expect(tooBig.status).toBe(413);
-      expect(json(tooBig)).toMatchObject({ ok: false, error: { code: "ARTIFACT_TOO_LARGE" } });
+      expect(revisedLarge.status).toBe(200);
+      expect(json(revisedLarge).data).toMatchObject({ revision: 4 });
       const uploadsDir = join(home, "state", "uploads");
       expect(existsSync(uploadsDir) ? readdirSync(uploadsDir) : []).toEqual([]);
     } finally {
-      await call("/api/v1/config", {
-        method: "PUT",
-        bearer: apiToken,
-        extra: { "if-match": currentEtag },
-        body: { key: "artifact.maxBytes", value: origMaxBytes },
-      });
+      if (origMaxBytes !== "") {
+        await call("/api/v1/config", {
+          method: "PUT",
+          bearer: apiToken,
+          extra: { "if-match": currentEtag },
+          body: { key: "artifact.maxBytes", value: origMaxBytes },
+        });
+      }
     }
   });
 
@@ -2284,6 +2286,23 @@ describe("Handoff timeline bound parity (CLI-023, WEB-004, TASK-171)", () => {
     expect(httpDenied.status).toBe(404);
     expect(json(httpDenied).error.code).toBe("HANDOFF_NOT_FOUND");
 
+    // Explicit limit > 50 returns more than the default 50 events; invalid limits fail 422 HANDOFF_INVALID_INPUT.
+    const httpExpanded = await call(`/api/v1/handoffs/${targetId}/events?as=timeline-recipient&limit=60`, {
+      bearer: apiToken,
+    });
+    expect(httpExpanded.status).toBe(200);
+    const expandedEvents = json(httpExpanded).data as Array<Record<string, unknown>>;
+    expect(expandedEvents).toHaveLength(60);
+    expect(expandedEvents.map((entry) => entry.id)).toContain("evt-tie-05");
+    expect(expandedEvents.map((entry) => entry.id)).toContain("evt-old-05");
+    for (const badQuery of ["limit=0", "limit=-1", "limit=abc", "limit=5&limit=6", "limit=9007199254740992"]) {
+      const badRes = await call(`/api/v1/handoffs/${targetId}/events?as=timeline-recipient&${badQuery}`, {
+        bearer: apiToken,
+      });
+      expect(badRes.status, badQuery).toBe(422);
+      expect(json(badRes).error.code, badQuery).toBe("HANDOFF_INVALID_INPUT");
+    }
+
     // Verify compiled CLI `sorage events --json` against the exact same database returns identical 50 events for recipient, sender, and User.
     const compiledBinary = fileURLToPath(new URL("../../../../dist/sorage", import.meta.url));
     for (const [args, cwd] of [
@@ -2302,6 +2321,22 @@ describe("Handoff timeline bound parity (CLI-023, WEB-004, TASK-171)", () => {
       expect(cliEvents.map((entry) => entry.id)).toEqual(expectedTop50);
       expect(cliEvents).toEqual(httpEvents);
     }
+
+    // Verify CLI `sorage events --limit 60` returns 60 events and `--limit 0` fails with exit 64.
+    const cliExpanded = spawnSync(
+      compiledBinary,
+      ["events", targetId, "--as", "timeline-recipient", "--limit", "60", "--json"],
+      { cwd: recipientPath, encoding: "utf8", env: { ...process.env, SORAGE_HOME: home } },
+    );
+    expect(cliExpanded.status, cliExpanded.stderr).toBe(0);
+    expect((JSON.parse(cliExpanded.stdout) as { data: Array<Record<string, unknown>> }).data).toEqual(expandedEvents);
+    const cliZeroLimit = spawnSync(
+      compiledBinary,
+      ["events", targetId, "--as", "timeline-recipient", "--limit", "0", "--json"],
+      { cwd: recipientPath, encoding: "utf8", env: { ...process.env, SORAGE_HOME: home } },
+    );
+    expect(cliZeroLimit.status).toBe(64);
+    expect((JSON.parse(cliZeroLimit.stderr) as { error: { code: string } }).error.code).toBe("HANDOFF_INVALID_INPUT");
 
     // Non-participant Project is hidden behind HANDOFF_NOT_FOUND on CLI.
     const cliDenied = spawnSync(compiledBinary, ["events", targetId, "--as", "timeline-stranger", "--json"], {

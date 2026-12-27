@@ -303,9 +303,9 @@ function buildComponentSchemas(): JsonObject {
         artifact: prop(
           {
             type: "object",
-            required: ["maxBytes", "externalSourcePolicy", "verifyChecksumOnFetch"],
+            required: ["externalSourcePolicy", "verifyChecksumOnFetch"],
             properties: {
-              maxBytes: prop({ type: "integer" }, "remote_safe"),
+              maxBytes: prop({ type: "integer", minimum: 1, deprecated: true }, "remote_safe"),
               externalSourcePolicy: prop(
                 { type: "string", enum: ["workspace_only", "workspace_or_explicit"] },
                 "remote_safe",
@@ -1820,12 +1820,19 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
         listContinuation: {
           itemPath: "data",
           paging: "none",
-          maxItems: 50,
         },
-        parameters: [idParam, ...ACTOR_QUERY_PARAMS],
+        parameters: [
+          idParam,
+          ...ACTOR_QUERY_PARAMS,
+          queryParam(
+            "limit",
+            "Maximum number of recent events to return (positive safe integer; default 50, no upper ceiling).",
+            { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+          ),
+        ],
         responses: {
           "200": jsonResponse(
-            "Bounded recent metadata timeline (up to 50 events, bare array under `data`).",
+            "Recent metadata timeline (default 50 events unless limit is specified, bare array under `data`).",
             envelopeSchema({ type: "array", items: { $ref: "#/components/schemas/HandoffEventView" } }),
           ),
           default: defaultError,
@@ -1992,7 +1999,11 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
             enum: ["open", "done", "dismissed", "all"],
           }),
           queryParam("query", "Bounded literal case-sensitive substring query.", { type: "string" }),
-          queryParam("limit", "Page size (1..200).", { type: "integer", minimum: 1, maximum: 200 }),
+          queryParam("limit", "Page size (positive safe integer; no upper ceiling).", {
+            type: "integer",
+            minimum: 1,
+            maximum: Number.MAX_SAFE_INTEGER,
+          }),
           queryParam("cursor", "Opaque scope- and filter-bound continuation cursor.", { type: "string" }),
         ],
         responses: {
@@ -2076,10 +2087,10 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
             enum: ["open", "closed", "all"],
             default: "all",
           }),
-          queryParam("limit", "Page size (1..200; default 50).", {
+          queryParam("limit", "Page size (positive safe integer; default 50, no upper ceiling).", {
             type: "integer",
             minimum: 1,
-            maximum: 200,
+            maximum: Number.MAX_SAFE_INTEGER,
             default: 50,
           }),
           queryParam("cursor", "Opaque state-bound keyset continuation cursor.", { type: "string" }),
@@ -2135,11 +2146,15 @@ function operationDetailsFor(route: CatalogHttpRoute): OperationSpecDetails {
             type: "string",
             enum: ["report", "question", "relay_request"],
           }),
-          queryParam("limit", "Page size (1..200; defaults to configured ui.defaultPageSize, factory default 50).", {
-            type: "integer",
-            minimum: 1,
-            maximum: 200,
-          }),
+          queryParam(
+            "limit",
+            "Page size (positive safe integer; defaults to configured ui.defaultPageSize, factory default 50, no upper ceiling).",
+            {
+              type: "integer",
+              minimum: 1,
+              maximum: Number.MAX_SAFE_INTEGER,
+            },
+          ),
         ],
         responses: {
           "200": jsonResponse(
@@ -2236,7 +2251,6 @@ export function buildOpenApiV1Document(): JsonObject {
         "handoff.events": {
           itemPath: "data",
           paging: "none",
-          maxItems: 50,
         },
         "project.list": {
           itemPath: "data",

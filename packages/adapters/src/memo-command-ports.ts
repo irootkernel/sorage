@@ -65,12 +65,12 @@ export function memoStartupError(error: unknown): AppError {
 /**
  * The one adapter-owned accepted-body capture seam exposed to the HTTP
  * transport (W1 pin): the daemon's multipart ingestion pushes verified part
- * bytes through this factory — fatal UTF-8, NUL, current bound, size and
- * SHA-256, and the 65,536-byte inline threshold spilling into the operation's
- * owned `memo-input` spool — so the validation lives once in the adapters and
- * the apps never private-import memo-body-file, config, lock, or spool
- * modules. The standalone release mirror lets the transport free an accepted
- * body's owned spool through this same allowed composition.
+ * bytes through this factory — fatal UTF-8, NUL, size and SHA-256 with no
+ * upper byte ceiling, and the 16,384-byte inline threshold spilling into the
+ * operation's owned `memo-input` spool — so the validation lives once in the
+ * adapters and the apps never private-import memo-body-file, config, lock, or
+ * spool modules. The standalone release mirror lets the transport free an
+ * accepted body's owned spool through this same allowed composition.
  */
 export { createAcceptedBodyCapture };
 export type { AcceptedBodyCapture, MemoBodyCaptureOptions } from "./memo-body-file";
@@ -161,7 +161,6 @@ export function createNodeMemoPorts(options: NodeMemoPortsOptions = {}): MemoCom
           });
     return {
       installationId: config.installationId,
-      maxBytes: Number.MAX_SAFE_INTEGER,
       defaultPageSize: config.ui.defaultPageSize,
       clock,
       ids: new UuidGenerator(),

@@ -186,18 +186,22 @@ describe("authenticated Memo HTTP application", () => {
     });
     expect(value(result).memo.body).toBe(body.body);
     const before = f.inventory();
-    for (const raw of [
-      Buffer.from(JSON.stringify({ ...body, body: "x".repeat(65537) })),
-      Buffer.from(" ".repeat(512 * 1024) + JSON.stringify(body)),
-    ]) {
-      const result = await f.call("/api/v1/memos", {
-        method: "POST",
-        raw,
-        headers: { "idempotency-key": key, "idempotency-mode": "replay-only" },
-      });
-      expect(result.status).toBe(413);
-      expect(code(result)).toBe("MEMO_TOO_LARGE");
-    }
+    // 65,537-byte JSON body exceeds deprecated artifact.maxBytes (65536) but fits 512 KiB MEMO_REQUEST_BYTES.
+    const withinJsonGuard = await f.call("/api/v1/memos", {
+      method: "POST",
+      raw: Buffer.from(JSON.stringify({ ...body, body: "x".repeat(65537) })),
+      headers: { "idempotency-key": key, "idempotency-mode": "replay-only" },
+    });
+    expect(withinJsonGuard.status).toBe(409);
+    expect(code(withinJsonGuard)).toBe("IDEMPOTENCY_CONFLICT");
+    // >512 KiB buffered JSON request still returns 413 MEMO_TOO_LARGE.
+    const overJsonGuard = await f.call("/api/v1/memos", {
+      method: "POST",
+      raw: Buffer.from(" ".repeat(512 * 1024) + JSON.stringify(body)),
+      headers: { "idempotency-key": key, "idempotency-mode": "replay-only" },
+    });
+    expect(overJsonGuard.status).toBe(413);
+    expect(code(overJsonGuard)).toBe("MEMO_TOO_LARGE");
     expect(f.inventory()).toEqual(before);
   });
 
@@ -246,6 +250,7 @@ describe("authenticated Memo HTTP application", () => {
     expect(good.headers["x-content-type-options"]).toBe("nosniff");
     expect(code(await f.call(`/api/v1/memos/${value(good).memo.id}?projectId=${f.otherId}`))).toBe("MEMO_NOT_FOUND");
     expect(value(await f.call<MemoPage>("/api/v1/memos?allProjects=true")).items).toHaveLength(1);
+    expect((await f.call<MemoPage>(`/api/v1/memos?projectId=${f.projectId}&limit=201`)).status).toBe(200);
   });
 
   it("serializes concurrent changes and exposes all lifecycle receipts without new effects on replay", async () => {

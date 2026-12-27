@@ -43,9 +43,8 @@ export interface ActivateRequest {
 export interface ArtifactStore {
   /**
    * Streams a copy of the source into `staging/` with a bounded buffer, computing
-   * SHA-256 during the copy, and aborts with `ARTIFACT_TOO_LARGE` the moment the
-   * stream crosses `maxBytes`, leaving no staged file behind. The source is never
-   * moved, modified, or deleted (VLT-004, VLT-005).
+   * SHA-256 during the copy with no upper byte ceiling (ADR-0046). The source is
+   * never moved, modified, or deleted (VLT-004, VLT-005).
    */
   stage(request: StageRequest): Result<StagedFile, AppError>;
   /**

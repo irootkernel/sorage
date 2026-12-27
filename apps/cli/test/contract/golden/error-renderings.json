@@ -960,30 +960,6 @@
     "human": "CURSOR_INVALID: rendering probe\nRecovery: Restart the listing without --cursor\n"
   },
   {
-    "code": "ARTIFACT_TOO_LARGE",
-    "exitCode": 65,
-    "httpStatus": 413,
-    "recovery": {
-      "suggestedCommand": "Reduce the file, or raise the limit deliberately"
-    },
-    "renderedExitCode": 65,
-    "json": {
-      "ok": false,
-      "error": {
-        "code": "ARTIFACT_TOO_LARGE",
-        "message": "rendering probe",
-        "details": {},
-        "recovery": {
-          "suggestedCommand": "Reduce the file, or raise the limit deliberately"
-        }
-      },
-      "meta": {
-        "requestId": "2f0ac9a0-0000-4000-8000-0000000000aa"
-      }
-    },
-    "human": "ARTIFACT_TOO_LARGE: rendering probe\nRecovery: Reduce the file, or raise the limit deliberately\n"
-  },
-  {
     "code": "ARTIFACT_MATERIALIZING",
     "exitCode": 75,
     "httpStatus": 409,
@@ -1372,7 +1348,7 @@
     "exitCode": 65,
     "httpStatus": 413,
     "recovery": {
-      "suggestedCommand": "Reduce the Memo body or encoded request size"
+      "suggestedCommand": "HTTP JSON Memo requests are bounded at 512 KiB (multipart meta at 512 KiB and framing/headers at 64 KiB); send large Memo bodies via streamed multipart/form-data (POST /api/v1/memos or PATCH /api/v1/memos/{id}) or CLI/MCP --body-file"
     },
     "renderedExitCode": 65,
     "json": {
@@ -1382,14 +1358,14 @@
         "message": "rendering probe",
         "details": {},
         "recovery": {
-          "suggestedCommand": "Reduce the Memo body or encoded request size"
+          "suggestedCommand": "HTTP JSON Memo requests are bounded at 512 KiB (multipart meta at 512 KiB and framing/headers at 64 KiB); send large Memo bodies via streamed multipart/form-data (POST /api/v1/memos or PATCH /api/v1/memos/{id}) or CLI/MCP --body-file"
         }
       },
       "meta": {
         "requestId": "2f0ac9a0-0000-4000-8000-0000000000aa"
       }
     },
-    "human": "MEMO_TOO_LARGE: rendering probe\nRecovery: Reduce the Memo body or encoded request size\n"
+    "human": "MEMO_TOO_LARGE: rendering probe\nRecovery: HTTP JSON Memo requests are bounded at 512 KiB (multipart meta at 512 KiB and framing/headers at 64 KiB); send large Memo bodies via streamed multipart/form-data (POST /api/v1/memos or PATCH /api/v1/memos/{id}) or CLI/MCP --body-file\n"
   },
   {
     "code": "MEMO_NOT_OPEN",
@@ -1630,30 +1606,6 @@
       }
     },
     "human": "CHN_INVALID_INPUT: rendering probe\nRecovery: Check the Channel name, handles, message kind, --to rule and bounds\n"
-  },
-  {
-    "code": "CHN_TOO_LARGE",
-    "exitCode": 65,
-    "httpStatus": 413,
-    "recovery": {
-      "suggestedCommand": "Reduce the Channel body or encoded request size"
-    },
-    "renderedExitCode": 65,
-    "json": {
-      "ok": false,
-      "error": {
-        "code": "CHN_TOO_LARGE",
-        "message": "rendering probe",
-        "details": {},
-        "recovery": {
-          "suggestedCommand": "Reduce the Channel body or encoded request size"
-        }
-      },
-      "meta": {
-        "requestId": "2f0ac9a0-0000-4000-8000-0000000000aa"
-      }
-    },
-    "human": "CHN_TOO_LARGE: rendering probe\nRecovery: Reduce the Channel body or encoded request size\n"
   },
   {
     "code": "CHN_CLOSED",

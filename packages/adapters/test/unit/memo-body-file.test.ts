@@ -55,7 +55,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function options() {
-  return { maxBytes: 256 * 1024, stateDir: join(root, "state"), spoolId: randomUUID() };
+  return { stateDir: join(root, "state"), spoolId: randomUUID() };
 }
 function spoolEntries() {
   const directory = join(root, "state", "memo-input");
@@ -198,8 +198,8 @@ describe("bounded text encoding of in-memory bodies", () => {
     }
   });
 
-  it("ignores deprecated maxBytes on in-memory text bodies and spills above 16 KiB (ADR-0046)", () => {
-    const captured = captureMemoBodyText(body, { ...options(), maxBytes: 64 * 1024 });
+  it("spills in-memory text bodies above 16 KiB with no upper byte ceiling (ADR-0046)", () => {
+    const captured = captureMemoBodyText(body, options());
     expect(captured.ok).toBe(true);
     if (captured.ok) {
       expect(captured.value.kind).toBe("spool");

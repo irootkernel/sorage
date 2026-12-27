@@ -427,11 +427,12 @@ const HANDOFF_TOOLS: McpTool[] = [
   }),
   defineMcpTool({
     name: "handoff_events",
-    description: "read the bounded recent metadata timeline; records nothing",
+    description: "read the recent metadata timeline (default 50 events, optional limit); records nothing",
     annotations: COMMUNICATION,
     mirrorsIntegerBounds: true,
     command: ["events"],
     positionals: [HANDOFF_ID_POSITIONAL],
+    options: [{ property: "limit", flag: "--limit", form: "pair", type: "integer", schema: POSITIVE_SAFE_INT }],
   }),
   defineMcpTool({
     name: "handoff_fetch",
@@ -1073,11 +1074,7 @@ const exchangeBody = [exchangePair("body", "--body"), exchangePair("file", "--fi
 const exchangeAccept = exchangeList("accept", "--accept");
 const exchangeReply = exchangePair("replyTo", "--reply-to", undefined, "integer", { type: "integer", minimum: 1 });
 const exchangeCursor = exchangePair("historyCursor", "--history-cursor");
-const exchangePageLimit = exchangePair("limit", "--limit", undefined, "integer", {
-  type: "integer",
-  minimum: 1,
-  maximum: 200,
-});
+const exchangePageLimit = exchangePair("limit", "--limit", undefined, "integer", POSITIVE_SAFE_INT);
 const exchangeBodySchema = { oneOf: [{ required: ["body"] }, { required: ["file"] }] };
 const exchangeVersion = (property: string, flag: string, required?: string) =>
   exchangePair(property, flag, required, "integer", { type: "integer", minimum: 1 });

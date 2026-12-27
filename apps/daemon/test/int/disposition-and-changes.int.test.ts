@@ -926,7 +926,6 @@ describe("TASK-182 Part B: Zero-write GET /api/v1/changes (SVC-013, RDR-001, RDR
       const origActivate = memoPorts.staging.activateContent;
       memoPorts.staging.activateContent = () => ok({ status: "paused" as const });
       const cap = captureMemoBodyText(`${memoSentinel}:${"M".repeat(70_000)}`, {
-        maxBytes: memoPorts.maxBytes,
         stateDir: memoPorts.stateDir,
         spoolId: "memo-182-pending",
       });
@@ -1013,7 +1012,6 @@ describe("TASK-182 Part B: Zero-write GET /api/v1/changes (SVC-013, RDR-001, RDR
       const origActivate = chPorts.staging.activateContent;
       chPorts.staging.activateContent = () => ok({ status: "paused" as const });
       const cap = captureChannelBodyText(`${channelSentinel}:${"C".repeat(70_000)}`, {
-        maxBytes: chPorts.maxBytes,
         stateDir: chPorts.stateDir,
         spoolId: "ch-182-pending",
       });
@@ -1074,7 +1072,6 @@ describe("TASK-182 Part B: Zero-write GET /api/v1/changes (SVC-013, RDR-001, RDR
           const origActivate = chPorts.staging.activateContent;
           chPorts.staging.activateContent = () => ok({ status: "paused" as const });
           const cap = captureChannelBodyText(`ZW:${"Z".repeat(70_000)}`, {
-            maxBytes: chPorts.maxBytes,
             stateDir: chPorts.stateDir,
             spoolId: "zw-182",
           });

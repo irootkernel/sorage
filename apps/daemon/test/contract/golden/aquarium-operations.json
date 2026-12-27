@@ -1241,12 +1241,6 @@
       "retryable": false
     },
     {
-      "code": "ARTIFACT_TOO_LARGE",
-      "http_status": 413,
-      "action_class": "fix_request",
-      "retryable": false
-    },
-    {
       "code": "ARTIFACT_MATERIALIZING",
       "http_status": 409,
       "action_class": "retry",
@@ -1405,12 +1399,6 @@
     {
       "code": "CHN_INVALID_INPUT",
       "http_status": 422,
-      "action_class": "fix_request",
-      "retryable": false
-    },
-    {
-      "code": "CHN_TOO_LARGE",
-      "http_status": 413,
       "action_class": "fix_request",
       "retryable": false
     },

@@ -395,7 +395,7 @@ describe("authenticated HTTP Handoff reporting (HPR-013)", () => {
     const old = openAndMigrate(
       database,
       plan.migrations.filter((migration) => migration.version <= 11),
-      { rebuilds: plan.rebuilds },
+      { rebuilds: plan.rebuilds.filter((migration) => migration.version <= 11) },
     );
     old.db.close();
     const physical = inventory(legacyHome);

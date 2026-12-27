@@ -47,8 +47,8 @@ Commands:
   fetch <handoff-id>              read the current document's metadata and local
                                   path; does not edit the document, report
                                   processing or accept it
-  events <handoff-id>             read the bounded recent metadata timeline;
-                                  records nothing
+  events <handoff-id>             read the recent metadata timeline (default 50
+                                  events, optional limit); records nothing
   comment                         read and replace the retained recipient
                                   comment
   processing                      report work independently of document

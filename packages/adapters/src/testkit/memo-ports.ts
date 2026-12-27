@@ -38,7 +38,6 @@ export interface TestMemoPortsOptions {
   stateDir: string;
   clock?: Clock;
   defaultPageSize?: number;
-  maxBytes?: number;
 }
 
 /** Verifies the opened handle carries the reference's exact recorded identity before any byte is served. */
@@ -122,7 +121,6 @@ export function createTestMemoCommandPorts(options: TestMemoPortsOptions): MemoC
   };
   return {
     installationId: options.installationId,
-    maxBytes: Number.MAX_SAFE_INTEGER,
     memos: repository,
     bodies,
     coherence,

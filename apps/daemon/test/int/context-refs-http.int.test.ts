@@ -34,7 +34,7 @@ const REF_HEADER_ONLY = "aq:podway:run:header-audit-only";
 const REF_AMBIENT = "aq:podway:run:daemon-ambient-must-strip";
 const OVERSIZED_REF = `aq:podway:run:${"z".repeat(250)}`;
 const SEVENTEEN_DUP = Array.from({ length: 17 }, () => REF_FOREIGN);
-const M13_OPERATIONS_SHA256 = "5644910baa010837319ebb32a2a210182fa54da79a061eba766bc9e99dbe7d27";
+const M13_OPERATIONS_SHA256 = "38292a68da635cafb1afef1d2f94f41726ad598b9e4962012638ac7abc59dae4";
 
 const trackedOpenApiPath = fileURLToPath(new URL("../../../../docs/specs/schemas/openapi-v1.json", import.meta.url));
 const tmpRoot = existsSync("/private/tmp") ? "/private/tmp" : "/tmp";
@@ -538,7 +538,7 @@ describe("TASK-192 loopback POST /api/v1/handoffs/import-path explicit context_r
 });
 
 describe("TASK-192 describe.capabilities, OpenAPI digest, and M13 71-op operations manifest", () => {
-  it("exposes context_refs capability, matches tracked openapi-v1.json digest, and pins 71 operations / 76 errors", async () => {
+  it("exposes context_refs capability, matches tracked openapi-v1.json digest, and pins 71 operations / 74 errors", async () => {
     const descRes = await sendHttp(udsTarget(), "/aquarium/v1/describe");
     expect(descRes.status).toBe(200);
     const describeDoc = descRes.body as unknown as DescribeDocument;
@@ -552,6 +552,6 @@ describe("TASK-192 describe.capabilities, OpenAPI digest, and M13 71-op operatio
     const opsSha = createHash("sha256").update(Buffer.from(opsRes.rawBody, "utf8")).digest("hex");
     expect(opsSha).toBe(M13_OPERATIONS_SHA256);
     expect((opsRes.body.operations as unknown[]).length).toBe(71);
-    expect((opsRes.body.errors as unknown[]).length).toBe(76);
+    expect((opsRes.body.errors as unknown[]).length).toBe(74);
   });
 });

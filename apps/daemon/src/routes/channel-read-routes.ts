@@ -7,7 +7,6 @@ import { type CoveredReadStorage, openCoveredReadStorage } from "@sorage/adapter
 import {
   type AppError,
   appError,
-  CHANNEL_LIST_MAX_LIMIT,
   channelError,
   err,
   listChannelMessages,
@@ -148,14 +147,10 @@ export function parseChannelListQuery(input: string | URL): Result<ParsedChannel
   let limit: number | undefined;
   const rawLimit = params.value.get("limit");
   if (rawLimit !== undefined) {
-    const parsed = parseStrictNonNegativeInt(
-      rawLimit,
-      "limit",
-      "The limit parameter must be an integer between 1 and 200",
-    );
+    const parsed = parseStrictNonNegativeInt(rawLimit, "limit", "The limit parameter must be a positive safe integer");
     if (!parsed.ok) return parsed;
-    if (parsed.value < 1 || parsed.value > CHANNEL_LIST_MAX_LIMIT) {
-      return invalidQuery(`The limit parameter must be an integer between 1 and ${String(CHANNEL_LIST_MAX_LIMIT)}`, {
+    if (parsed.value < 1) {
+      return invalidQuery("The limit parameter must be a positive safe integer", {
         parameter: "limit",
       });
     }
@@ -208,14 +203,10 @@ export function parseChannelMessagesQuery(input: string | URL): Result<ParsedCha
   let limit: number | undefined;
   const rawLimit = params.value.get("limit");
   if (rawLimit !== undefined) {
-    const parsed = parseStrictNonNegativeInt(
-      rawLimit,
-      "limit",
-      "The limit parameter must be an integer between 1 and 200",
-    );
+    const parsed = parseStrictNonNegativeInt(rawLimit, "limit", "The limit parameter must be a positive safe integer");
     if (!parsed.ok) return parsed;
-    if (parsed.value < 1 || parsed.value > CHANNEL_LIST_MAX_LIMIT) {
-      return invalidQuery(`The limit parameter must be an integer between 1 and ${String(CHANNEL_LIST_MAX_LIMIT)}`, {
+    if (parsed.value < 1) {
+      return invalidQuery("The limit parameter must be a positive safe integer", {
         parameter: "limit",
       });
     }

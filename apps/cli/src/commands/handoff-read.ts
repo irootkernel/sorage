@@ -242,7 +242,7 @@ export function registerHandoffReadCommands(
 
   program
     .command("events <handoff-id>")
-    .description("read the bounded recent metadata timeline; records nothing")
+    .description("read the recent metadata timeline (default 50 events, optional limit); records nothing")
     .action((id: string, _options: unknown, command: Command) => {
       const globals = command.optsWithGlobals();
       const json = globals.json === true;
@@ -252,6 +252,7 @@ export function registerHandoffReadCommands(
           createNodeHandoffReadPorts({ database: storage.db }),
           actorInputOf(globals),
           id,
+          typeof globals.limit === "number" ? globals.limit : undefined,
         );
         if (!result.ok) {
           reportExitCode(renderAppError(result.error, ports, json, undefined, { log: false }));

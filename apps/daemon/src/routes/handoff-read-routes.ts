@@ -92,12 +92,41 @@ export function createHandoffReadRoutes(context: RouteContext): RouteEntryIntern
   add({
     method: "GET",
     pattern: "/api/v1/handoffs/{id}/events",
-    handler: async (_request, response, context) => {
+    handler: async (request, response, context) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      const rawLimits = url.searchParams.getAll("limit");
+      let limit: number | undefined;
+      if (rawLimits.length > 1) {
+        return void respondError(
+          response,
+          context,
+          appError("HANDOFF_INVALID_INPUT", "Timeline limit must be specified at most once", {
+            parameter: "limit",
+          }),
+        );
+      }
+      if (rawLimits.length === 1) {
+        const raw = rawLimits[0] ?? "";
+        const parsed = /^[0-9]+$/.test(raw) ? Number(raw) : Number.NaN;
+        if (!Number.isSafeInteger(parsed) || parsed < 1) {
+          return void respondError(
+            response,
+            context,
+            appError("HANDOFF_INVALID_INPUT", "Timeline limit must be a positive safe integer", {
+              parameter: "limit",
+              limit: raw,
+            }),
+          );
+        }
+        limit = parsed;
+      }
       const actor = contextActor(context);
       if (!actor.ok) return void respond(response, context, actor);
-      // The bounded metadata timeline, never Artifact bytes; a tombstone keeps its
+      // The metadata timeline, never Artifact bytes; a tombstone keeps its
       // timeline, because the events of a deleted Handoff remain readable (LIFE-018).
-      const result = withHandoffRead((ports) => readHandoffTimeline(ports, actor.value, context.params?.id ?? ""));
+      const result = withHandoffRead((ports) =>
+        readHandoffTimeline(ports, actor.value, context.params?.id ?? "", limit),
+      );
       return void respond(response, context, result);
     },
   });

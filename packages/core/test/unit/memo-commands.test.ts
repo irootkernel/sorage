@@ -8,7 +8,6 @@ describe("Memo application validation before storage", () => {
   const ports: MemoCommandPorts = {
     installationId: id,
     defaultPageSize: 20,
-    maxBytes: 65_536,
     bodies: new Proxy({} as MemoCommandPorts["bodies"], {
       get() {
         throw new Error("Invalid input reached body storage");

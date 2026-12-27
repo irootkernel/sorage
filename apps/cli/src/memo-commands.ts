@@ -62,7 +62,7 @@ function bodyInput(
   options: Record<string, unknown>,
   ports: NodeMemoPorts,
 ): Result<{ fields: { body?: string }; accepted?: AcceptedMemoBody }> {
-  const captureOptions = { maxBytes: ports.maxBytes, stateDir: ports.stateDir, spoolId: randomUUID() };
+  const captureOptions = { stateDir: ports.stateDir, spoolId: randomUUID() };
   if (typeof options.bodyFile === "string") {
     const captured = captureMemoBodyFile(options.bodyFile, captureOptions);
     if (!captured.ok) return captured;

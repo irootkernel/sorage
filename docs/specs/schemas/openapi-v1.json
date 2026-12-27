@@ -64,8 +64,7 @@
       },
       "handoff.events": {
         "itemPath": "data",
-        "paging": "none",
-        "maxItems": 50
+        "paging": "none"
       },
       "project.list": {
         "itemPath": "data",
@@ -2873,7 +2872,7 @@
     "/handoffs/{id}/events": {
       "get": {
         "operationId": "handoff.events",
-        "summary": "Read the bounded recent metadata timeline (up to 50 events) for a Handoff.",
+        "summary": "Read the recent metadata timeline (default 50 events unless limit is specified) for a Handoff.",
         "tags": [
           "Handoffs"
         ],
@@ -2905,16 +2904,26 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of recent events to return (positive safe integer; default 50, no upper ceiling).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
           }
         ],
         "x-aquarium-list-continuation": {
           "itemPath": "data",
-          "paging": "none",
-          "maxItems": 50
+          "paging": "none"
         },
         "responses": {
           "200": {
-            "description": "Bounded recent metadata timeline (up to 50 events, bare array under `data`).",
+            "description": "Recent metadata timeline (default 50 events unless limit is specified, bare array under `data`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4464,11 +4473,11 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size (1..200).",
+            "description": "Page size (positive safe integer; no upper ceiling).",
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200
+              "maximum": 9007199254740991
             }
           },
           {
@@ -5099,11 +5108,11 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size (1..200; default 50).",
+            "description": "Page size (positive safe integer; default 50, no upper ceiling).",
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
+              "maximum": 9007199254740991,
               "default": 50
             }
           },
@@ -5294,11 +5303,11 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size (1..200; defaults to configured ui.defaultPageSize, factory default 50).",
+            "description": "Page size (positive safe integer; defaults to configured ui.defaultPageSize, factory default 50, no upper ceiling).",
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200
+              "maximum": 9007199254740991
             }
           }
         ],
@@ -5693,13 +5702,14 @@
           "artifact": {
             "type": "object",
             "required": [
-              "maxBytes",
               "externalSourcePolicy",
               "verifyChecksumOnFetch"
             ],
             "properties": {
               "maxBytes": {
                 "type": "integer",
+                "minimum": 1,
+                "deprecated": true,
                 "x-aquarium-sensitivity": "remote_safe"
               },
               "externalSourcePolicy": {

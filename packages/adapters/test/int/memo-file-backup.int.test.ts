@@ -141,9 +141,7 @@ function fileHistory() {
     clock: new FakeClock(Date.parse(MEMO_TIME) + 1000),
   });
   const body = `\uFEFF${"x".repeat(65532)}😀\r\nlone\rfinal`;
-  const accepted = unwrap(
-    captureMemoBodyText(body, { maxBytes: ports.maxBytes, stateDir: ports.stateDir, spoolId: randomUUID() }),
-  );
+  const accepted = unwrap(captureMemoBodyText(body, { stateDir: ports.stateDir, spoolId: randomUUID() }));
   const key = randomUUID();
   try {
     unwrap(
@@ -180,9 +178,7 @@ describe("file-backed Memo backup and restore", () => {
       seedMemoInstallation(f, true);
       const ports = createNodeMemoPorts({ env: { SORAGE_HOME: f.home }, userHome: f.home });
       const body = `\uFEFF${"Pending 😀\r\n".repeat(7000)}\rfinal`;
-      const accepted = unwrap(
-        captureMemoBodyText(body, { maxBytes: ports.maxBytes, stateDir: ports.stateDir, spoolId: randomUUID() }),
-      );
+      const accepted = unwrap(captureMemoBodyText(body, { stateDir: ports.stateDir, spoolId: randomUUID() }));
       ports.staging.activateContent = (input, binding) => {
         if (renamed)
           expect(

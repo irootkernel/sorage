@@ -463,12 +463,11 @@ export interface StageContentRequest {
   /** Deprecated and ignored at runtime (ADR-0046). */
   maxBytes?: number;
   /**
-   * The symbolic code a mid-stream bound crossing surfaces as; the shared bound's
-   * existing code is `ARTIFACT_TOO_LARGE`, and a domain surface with its own
-   * code in this build's catalogue passes it here. Channel ingestion selects
-   * `CHN_TOO_LARGE` from TASK-109 on.
+   * The optional symbolic code a caller supplies for surface-specific overflow
+   * reporting. Under ADR-0046, shared content staging enforces no `artifact.maxBytes`
+   * upper ceiling.
    */
-  tooLargeCode?: "ARTIFACT_TOO_LARGE" | "MEMO_TOO_LARGE" | "CHN_TOO_LARGE";
+  tooLargeCode?: "MEMO_TOO_LARGE";
 }
 
 export interface StagedContentFile {
@@ -581,11 +580,11 @@ export interface ContentStore {
   /**
    * The Handoff prepare seam of section 4: one routing implementation that
    * classifies by the logical original name's MIME allowlist, decodes text
-   * fatally, and routes at the fixed threshold — inline for decodable text at
-   * or below it, the Vault for binary at every size and for larger or
-   * undecodable text — building the Artifact storage key from the supplied
-   * identities. The adapter owns the bounded pre-read, the streamed staging of
-   * Vault-routed bodies, and the `artifact.maxBytes` mid-stream bound.
+   * fatally, and routes at the fixed 16,384-byte new-write threshold — inline
+   * for decodable text at or below it, the Vault for binary at every size and
+   * for larger or undecodable text — building the Artifact storage key from
+   * the supplied identities. The adapter owns the bounded pre-read and the
+   * streamed staging of Vault-routed bodies with no upper byte ceiling (ADR-0046).
    */
   prepareArtifactBody(request: ArtifactBodyPrepareRequest): Result<PreparedArtifactBody, AppError>;
 }
@@ -635,8 +634,8 @@ export type PreparedBodyRouting =
  * inline only when it decodes fatally and fits the fixed threshold, and an
  * undecodable text-classified body falls back to the Vault because the Handoff
  * surface accepts binary documents. The caller supplies bytes already bounded
- * to at most the threshold; the adapter's staging pass owns the mid-stream
- * `artifact.maxBytes` enforcement for Vault-routed bodies.
+ * to at most the threshold; the adapter's staging pass streams Vault-routed
+ * bodies with no upper byte ceiling (ADR-0046).
  */
 export function classifyPreparedBody(
   context: BodyPrepareContext,

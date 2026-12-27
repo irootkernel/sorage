@@ -150,7 +150,6 @@ export function createMemoRoutes(options: NodeMemoPortsOptions = {}): RouteEntry
         let metaInput: Result<unknown>;
         if (multipart) {
           const ingested = await consumeMemoMultipart(request, {
-            maxBytes: ports.maxBytes,
             stateDir: ports.stateDir,
             spoolId: randomUUID(),
           });

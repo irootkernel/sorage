@@ -279,7 +279,6 @@ async function startChannelFixture(options: { logLevel?: "info" | "warn" } = {})
   ) => {
     tick += 1000;
     const cap = captureChannelBodyText(text, {
-      maxBytes: ports.maxBytes,
       stateDir: ports.stateDir,
       spoolId: `sp-${String(tick)}`,
     });
@@ -414,7 +413,6 @@ describe("Zero-write read-only Channel HTTP routes parity (SVC-011, CHN-010, CHN
       "/api/v1/channels?unknown=1",
       "/api/v1/channels?state=open&state=closed",
       "/api/v1/channels?limit=0",
-      "/api/v1/channels?limit=201",
       "/api/v1/channels?limit=-1",
       "/api/v1/channels?limit=1.5",
       "/api/v1/channels?state=invalid",
@@ -423,6 +421,8 @@ describe("Zero-write read-only Channel HTTP routes parity (SVC-011, CHN-010, CHN
       expect(res.status, badPath).toBe(422);
       expect(jsonOf(res), badPath).toMatchObject({ ok: false, error: { code: "CHN_INVALID_INPUT" } });
     }
+    const chanLimit201 = await sendHttp(uds, "/api/v1/channels?limit=201");
+    expect(chanLimit201.status).toBe(200);
 
     // 2. GET /api/v1/channels/{channel}: URL-decoded names (space, slash, Unicode) and UUID parity with CLI `channel show`.
     for (const ref of [
@@ -527,7 +527,6 @@ describe("Zero-write read-only Channel HTTP routes parity (SVC-011, CHN-010, CHN
       ).toBe(true);
       for (let i = 1; i <= 12; i += 1) {
         const cap = captureChannelBodyText(`bulk msg ${String(i)}`, {
-          maxBytes: bulkPorts.maxBytes,
           stateDir: bulkPorts.stateDir,
           spoolId: `bulk-${String(i)}`,
         });
@@ -585,13 +584,14 @@ describe("Zero-write read-only Channel HTTP routes parity (SVC-011, CHN-010, CHN
       "after=1.5",
       "kind=unknown",
       "limit=0",
-      "limit=201",
       "from=",
     ]) {
       const res = await sendHttp(uds, `/api/v1/channels/${alphaEncoded}/messages?${badQs}`);
       expect(res.status, badQs).toBe(422);
       expect(jsonOf(res), badQs).toMatchObject({ ok: false, error: { code: "CHN_INVALID_INPUT" } });
     }
+    const msgLimit201 = await sendHttp(uds, `/api/v1/channels/${alphaEncoded}/messages?limit=201`);
+    expect(msgLimit201.status).toBe(200);
   });
 });
 
@@ -780,7 +780,6 @@ describe("Strict zero-write invariant, I2 suppression, precedence, and method/ro
         }
         const postOne = (from: string, text: string, spoolSuffix: string) => {
           const cap = captureChannelBodyText(text, {
-            maxBytes: ports.maxBytes,
             stateDir: ports.stateDir,
             spoolId: `r2-${spoolSuffix}`,
           });

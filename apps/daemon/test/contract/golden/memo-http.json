@@ -383,7 +383,7 @@
         "message": "Memo request exceeds 512 KiB",
         "details": {},
         "recovery": {
-          "suggestedCommand": "Reduce the Memo body or encoded request size"
+          "suggestedCommand": "HTTP JSON Memo requests are bounded at 512 KiB (multipart meta at 512 KiB and framing/headers at 64 KiB); send large Memo bodies via streamed multipart/form-data (POST /api/v1/memos or PATCH /api/v1/memos/{id}) or CLI/MCP --body-file"
         }
       },
       "meta": {

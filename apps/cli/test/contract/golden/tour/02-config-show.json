@@ -20,7 +20,6 @@
       "inboxMarker": false
     },
     "artifact": {
-      "maxBytes": 104857600,
       "externalSourcePolicy": "workspace_or_explicit",
       "verifyChecksumOnFetch": false
     },

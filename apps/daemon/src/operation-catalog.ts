@@ -665,7 +665,7 @@ export const OPERATION_CATALOG: readonly CatalogOperationDefinition[] = [
     response: "json",
     routeGroup: "handoff-read",
     tag: "Handoffs",
-    summary: "Read the bounded recent metadata timeline (up to 50 events) for a Handoff.",
+    summary: "Read the recent metadata timeline (default 50 events unless limit is specified) for a Handoff.",
   },
 
   // ---- Handoff creation & mutations -----------------------------------------
@@ -1261,7 +1261,7 @@ export function catalogRouteFlags(
 }
 
 /**
- * Static per-code classification for all 76 symbolic error codes of `ERROR_CODES`
+ * Static per-code classification for all 74 symbolic error codes of `ERROR_CODES`
  * (ADR-0042, SVC-008, API-011, interfaces-and-operations §43.6).
  *
  * Typed strictly as `Record<ErrorCode, ...>` so TypeScript enforces exhaustive 1:1
@@ -1305,7 +1305,7 @@ const ERROR_CLASSIFICATION: Readonly<
   HANDOFF_REPLAY_UNAVAILABLE: { action_class: "reconcile", retryable: false },
   EXCHANGE_REPLAY_UNAVAILABLE: { action_class: "reconcile", retryable: false },
 
-  // fix_request (18 caller/input/request validation failures)
+  // fix_request (16 caller/input/request validation failures)
   CONFIG_INVALID: { action_class: "fix_request", retryable: false },
   UNREGISTERED_RECIPIENT: { action_class: "fix_request", retryable: false },
   AMBIGUOUS_PROJECT: { action_class: "fix_request", retryable: false },
@@ -1318,11 +1318,9 @@ const ERROR_CLASSIFICATION: Readonly<
   NO_CHANGE_LIMIT: { action_class: "fix_request", retryable: false },
   PINNED_DELETE_CONFIRMATION: { action_class: "fix_request", retryable: false },
   IDEMPOTENCY_CONFLICT: { action_class: "fix_request", retryable: false },
-  ARTIFACT_TOO_LARGE: { action_class: "fix_request", retryable: false },
   MEMO_INVALID_INPUT: { action_class: "fix_request", retryable: false },
   MEMO_TOO_LARGE: { action_class: "fix_request", retryable: false },
   CHN_INVALID_INPUT: { action_class: "fix_request", retryable: false },
-  CHN_TOO_LARGE: { action_class: "fix_request", retryable: false },
   EXCHANGE_INVALID_INPUT: { action_class: "fix_request", retryable: false },
 
   // denied (6 auth/host/actor/workspace refusals)
@@ -1366,7 +1364,7 @@ const ERROR_CLASSIFICATION: Readonly<
   INTERNAL_ERROR: { action_class: "operator_repair", retryable: false },
 };
 
-/** Static 76-code error table derived from `ERROR_CODES`, `errorSpec`, and §43.6. */
+/** Static 74-code error table derived from `ERROR_CODES`, `errorSpec`, and §43.6. */
 export const ERROR_CATALOG: readonly ManifestErrorEntry[] = ERROR_CODES.map((code) => ({
   code,
   http_status: errorSpec(code).httpStatus,
@@ -1404,7 +1402,7 @@ function toManifestEntry(entry: CatalogOperationDefinition): ManifestOperationEn
 /**
  * Builds the raw `aquarium.operation-manifest/v1` document for `GET /aquarium/v1/operations`.
  * Contains ONLY the closed Interface Set v1 §5.1/§5.2 keys (no `digest`, no `sensitivity`).
- * `errors` publishes all 76 symbolic error codes with `code`, `http_status`, `action_class`,
+ * `errors` publishes all 74 symbolic error codes with `code`, `http_status`, `action_class`,
  * and `retryable` (SVC-008, API-011, §43.6).
  */
 export function buildOperationManifest(): OperationManifestDocument {

@@ -555,7 +555,6 @@ describe("the surfaced Channel composition", () => {
       };
       const largeText = "vault body\n".repeat(7000);
       const captured = captureChannelBodyText(largeText, {
-        maxBytes: ports.maxBytes,
         stateDir: ports.stateDir,
         spoolId: "contention-pause",
       });
