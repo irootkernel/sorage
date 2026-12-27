@@ -468,6 +468,35 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
     let logZeroWrite = false;
     let logClientContext: AquariumClientContext | undefined;
     let shouldLog = false;
+    let logged = false;
+    const emitRequestLog = (): void => {
+      if (logged || !shouldLog || logZeroWrite || options.requestLogger === undefined) return;
+      logged = true;
+      try {
+        const errorCode = responseErrorCodeOf(response);
+        options.requestLogger({
+          requestId,
+          pid: process.pid,
+          transport,
+          method,
+          path: requestPathname,
+          ...(logOperation !== undefined ? { operation: logOperation } : {}),
+          status: response.statusCode,
+          durationMs: Math.max(0, Date.now() - startedAt),
+          ...(errorCode !== undefined ? { errorCode } : {}),
+          ...(logClientContext !== undefined ? { clientContext: logClientContext } : {}),
+        });
+      } catch {
+        // Structured audit logging failures never alter an HTTP response.
+      }
+    };
+    if (options.requestLogger !== undefined && typeof response.end === "function") {
+      const originalEnd = response.end;
+      response.end = function endWithAuditLog(this: ServerResponse, ...args: unknown[]): ServerResponse {
+        emitRequestLog();
+        return Reflect.apply(originalEnd, this, args) as ServerResponse;
+      } as typeof response.end;
+    }
     options.onRequestStart?.();
     response.once("close", () => options.onRequestEnd?.());
     try {
@@ -874,25 +903,7 @@ export function createDaemonRequestHandler(options: DaemonServerOptions): Daemon
         : appError("INTERNAL_ERROR", "the daemon failed while handling the request", { cause: String(cause) });
       sendError(response, requestId, error);
     } finally {
-      if (shouldLog && !logZeroWrite && options.requestLogger !== undefined) {
-        try {
-          const errorCode = responseErrorCodeOf(response);
-          options.requestLogger({
-            requestId,
-            pid: process.pid,
-            transport,
-            method,
-            path: requestPathname,
-            ...(logOperation !== undefined ? { operation: logOperation } : {}),
-            status: response.statusCode,
-            durationMs: Math.max(0, Date.now() - startedAt),
-            ...(errorCode !== undefined ? { errorCode } : {}),
-            ...(logClientContext !== undefined ? { clientContext: logClientContext } : {}),
-          });
-        } catch {
-          // Structured audit logging failures never alter an HTTP response.
-        }
-      }
+      emitRequestLog();
     }
   };
 }

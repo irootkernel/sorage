@@ -1,7 +1,13 @@
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { appError, errorSpec } from "@sorage/core";
 import { describe, expect, it } from "vitest";
-import { createDaemonServer, isHostAllowed, isLoopbackBindAddress, isUdsHostAllowed } from "../../src/server";
+import {
+  createDaemonRequestHandler,
+  createDaemonServer,
+  isHostAllowed,
+  isLoopbackBindAddress,
+  isUdsHostAllowed,
+} from "../../src/server";
 import {
   CONTENT_SECURITY_POLICY,
   localOnlyClientError,
@@ -9,6 +15,7 @@ import {
   rawHeaderValues,
   readJsonBody,
   SECURITY_HEADERS,
+  sendJson,
 } from "../../src/http-kit";
 import {
   inspectPreExistingSocket,
@@ -289,5 +296,97 @@ describe("UDS path length, run/ directory, and pre-existing socket predicates (G
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe("CONFIG_INVALID");
     }
+  });
+});
+
+describe("request audit log ordering (SVC-009)", () => {
+  function makeMockResponse(events: string[]): ServerResponse {
+    const headers = new Map<string, string>();
+    return {
+      statusCode: 200,
+      headersSent: false,
+      setHeader(name: string, value: string) {
+        headers.set(name.toLowerCase(), value);
+      },
+      once() {
+        return this;
+      },
+      end() {
+        events.push("response.end");
+        return this;
+      },
+    } as unknown as ServerResponse;
+  }
+
+  function makeMockRequest(url: string): IncomingMessage {
+    return {
+      method: "GET",
+      url,
+      headers: { host: "localhost" },
+      rawHeaders: ["Host", "localhost"],
+    } as unknown as IncomingMessage;
+  }
+
+  it("emits requestLogger once strictly before response.end flushes on logged routes", async () => {
+    const events: string[] = [];
+    const loggedRecords: Array<Record<string, unknown>> = [];
+    const handler = createDaemonRequestHandler({
+      host: "127.0.0.1",
+      port: 46321,
+      transport: "uds",
+      endpoints: { installationId: "inst-1", version: "0.1.6" },
+      domainRoutes: [
+        {
+          method: "GET",
+          pattern: "/api/v1/handoffs",
+          operationId: "handoff.list",
+          handler: async (_req, res, ctx) => {
+            sendJson(res, 200, ctx.requestId, { ok: true, data: { handoffs: [] } });
+          },
+        },
+      ],
+      requestLogger: (record) => {
+        events.push("requestLogger");
+        loggedRecords.push(record as unknown as Record<string, unknown>);
+      },
+    });
+
+    await handler(makeMockRequest("/api/v1/handoffs"), makeMockResponse(events));
+
+    expect(events).toEqual(["requestLogger", "response.end"]);
+    expect(loggedRecords).toHaveLength(1);
+    expect(loggedRecords[0]).toMatchObject({
+      operation: "handoff.list",
+      status: 200,
+      transport: "uds",
+    });
+  });
+
+  it("does not invoke requestLogger on zeroWrite routes", async () => {
+    const events: string[] = [];
+    const handler = createDaemonRequestHandler({
+      host: "127.0.0.1",
+      port: 46321,
+      transport: "uds",
+      endpoints: { installationId: "inst-1", version: "0.1.6" },
+      domainRoutes: [
+        {
+          method: "GET",
+          pattern: "/api/v1/channels",
+          operationId: "channel.list",
+          zeroWrite: true,
+          handler: async (_req, res, ctx) => {
+            sendJson(res, 200, ctx.requestId, { ok: true, data: { channels: [] } });
+          },
+        },
+      ],
+      requestLogger: () => {
+        events.push("requestLogger");
+      },
+    });
+
+    await handler(makeMockRequest("/api/v1/channels"), makeMockResponse(events));
+
+    expect(events).toEqual(["response.end"]);
   });
 });

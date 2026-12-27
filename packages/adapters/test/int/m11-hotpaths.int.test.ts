@@ -311,7 +311,7 @@ describe("TASK-154: M11 Exchange, read-path and diagnostics I/O hot paths", () =
         chunks.push(unwrap(thunk()));
       }
       expect(chunks).toHaveLength(160);
-      expect(Buffer.concat(chunks)).toEqual(payload);
+      expect(Buffer.concat(chunks).equals(payload)).toBe(true);
 
       // Edge case: offset === size_bytes returns 0-byte Buffer cleanly (Guardrail 1B).
       const atEnd = unwrap(unwrap(store.planRead(exchangeId, written.id, totalBytes, pageSize))());
@@ -367,7 +367,7 @@ describe("TASK-154: M11 Exchange, read-path and diagnostics I/O hot paths", () =
         for (let off = 0; off < origBytes.length; off += pageSize) {
           rebuilt.push(readExchangeOriginal(scope, binding, off, pageSize, origSha, origBytes.length).bytes);
         }
-        expect(Buffer.concat(rebuilt)).toEqual(origBytes);
+        expect(Buffer.concat(rebuilt).equals(origBytes)).toBe(true);
         // Shrink file and request offset > expectedSize: must fail EXCHANGE_INVALID_INPUT before changed!
         writeFileSync(origPath, "tiny");
         let pastEndError: unknown;
