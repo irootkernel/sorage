@@ -8,7 +8,7 @@ The repository root [README](../README.md) introduces Sorage to users. The root 
 - **Delivery scope:** Sorage
 - **Canonical roadmap:** [roadmap/README.md](roadmap/README.md)
 - **Language:** English for the root README, changelog, and all Markdown under `docs/`
-- **Source of Truth version:** `0.17.0`
+- **Source of Truth version:** `0.18.0`
 
 ## Role ownership
 
@@ -86,7 +86,7 @@ Master's 2026-12-27 registration adds [EPIC-029](roadmap/README.md#epic-029-ship
 
 ## M15 size-cap abolition and `16 KiB` routing registration entrypoint
 
-Master's 2026-12-27 registration adds [EPIC-030](roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (`TASK-198` through `TASK-201`) in milestone `M15` with [Proposed ADR-0046](architecture-decision-records/README.md#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15), [the standalone EPIC-030 execution dossier](todo/skill-split-and-size-cap-dossier.md), and [governance section 23](governance/README.md#23-m15-size-cap-abolition-and-16-kib-routing-registration-boundary). Registration updates planning records only; `TASK-198` owns design adoption and populated citations, and the roadmap alone records lifecycle and eligibility.
+Master's 2026-12-27 registration adds [EPIC-030](roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (`TASK-198` through `TASK-201`) in milestone `M15` under [accepted ADR-0046](architecture-decision-records/README.md#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) (adopted by `TASK-198` with [interface section 46](specs/interfaces-and-operations.md#46-closed-size-cap-abolition-16-kib-routing-schema-19-and-format-7-milestone-m15), 23 requirement amendments, [Gate M15 EPIC-030 extension](specs/testing-and-acceptance.md#size-cap-abolition-and-16-kib-routing-extension-under-epic-030), and Source of Truth `0.18.0`), [the standalone EPIC-030 execution dossier](todo/skill-split-and-size-cap-dossier.md), and [governance section 23](governance/README.md#23-m15-size-cap-abolition-and-16-kib-routing-registration-boundary). The roadmap alone records lifecycle and eligibility.
 
 ## Source of Truth precedence
 

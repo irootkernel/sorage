@@ -77,7 +77,7 @@ TASK-139 binds the initial EXC and affected shared rows to EPIC-021 and the M10 
 
 ### M15 size-cap abolition and `16 KiB` routing registration
 
-[EPIC-030](../roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (`TASK-198` through `TASK-201`) registers in milestone `M15` with [Proposed ADR-0046](../architecture-decision-records/README.md#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15), [the standalone EPIC-030 execution dossier](../todo/skill-split-and-size-cap-dossier.md), and [governance section 23](../governance/README.md#23-m15-size-cap-abolition-and-16-kib-routing-registration-boundary). Its Task `Requirements` cells temporarily use `None` at registration until `TASK-198` adopts `ADR-0046`, updates the canonical specifications and Gate M15 (`EPIC-030` scope), and populates the group map above and reverse index below.
+[EPIC-030](../roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (`TASK-198` through `TASK-201`) executes in milestone `M15` under [accepted ADR-0046](../architecture-decision-records/README.md#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) and [governance section 23](../governance/README.md#task-198-adoption-2026-12-27). `TASK-198` adopted `ADR-0046`, [interface section 46](interfaces-and-operations.md#46-closed-size-cap-abolition-16-kib-routing-schema-19-and-format-7-milestone-m15), the 23 requirement amendments, [Gate M15 EPIC-030 extension](testing-and-acceptance.md#size-cap-abolition-and-16-kib-routing-extension-under-epic-030), and populated every `TASK-198` through `TASK-201` citation and reverse-index row below; this adoption is normative design authority rather than implementation evidence.
 
 ## 3. Reverse index
 
@@ -99,7 +99,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `GEN-008` | M1 | `TASK-041` |
 | `GEN-009` | M1 | `TASK-002`, `TASK-136` |
 | `GEN-010` | M1 | `TASK-002`, `TASK-041`, `TASK-136`, `TASK-138` |
-| `GEN-011` | M1 | `TASK-039`, `TASK-082`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-160`, `TASK-194`, `TASK-195`, `TASK-196`, `TASK-197` |
+| `GEN-011` | M1 | `TASK-039`, `TASK-082`, `TASK-139`, `TASK-145`, `TASK-146`, `TASK-160`, `TASK-194`, `TASK-195`, `TASK-196`, `TASK-197`, `TASK-200`, `TASK-201` |
 | `GEN-012` | M1 | `TASK-008`, `TASK-065` |
 | `GEN-013` | M1 | `TASK-041`, `TASK-051`, `TASK-065` |
 | `GEN-014` | M1 | `TASK-039`, `TASK-082`, `TASK-103`, `TASK-125`, `TASK-133`, `TASK-196`, `TASK-197` |
@@ -131,7 +131,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `CFG-003` | M1 | `TASK-010`, `TASK-012` |
 | `CFG-004` | M1 | `TASK-010` |
 | `CFG-005` | M1 | `TASK-010` |
-| `CFG-006` | M1 | `TASK-010` |
+| `CFG-006` | M1 | `TASK-010`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `CFG-007` | M1 | `TASK-010` |
 | `CFG-008` | M1 | `TASK-010` |
 | `CFG-009` | M1 | `TASK-010` |
@@ -145,7 +145,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `CFG-017` | M1 | `TASK-015` |
 | `CFG-018` | M1 | `TASK-010`, `TASK-149`, `TASK-156` |
 | `CFG-019` | M1 | `TASK-011`, `TASK-045`, `TASK-147`, `TASK-148` |
-| `CFG-020` | M1 | `TASK-010` |
+| `CFG-020` | M1 | `TASK-010`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
 | `RUN-001` | M1 | `TASK-006`, `TASK-009`, `TASK-061`, `TASK-137`, `TASK-151` |
 | `RUN-002` | M1 | `TASK-024`, `TASK-056`, `TASK-061`, `TASK-121`, `TASK-122`, `TASK-137`, `TASK-151` |
 | `RUN-003` | M1 | `TASK-036`, `TASK-137` |
@@ -190,7 +190,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `VLT-004` | M1 | `TASK-022` |
 | `VLT-005` | M1 | `TASK-022` |
 | `VLT-006` | M1 | `TASK-022` |
-| `VLT-007` | M1 | `TASK-022` |
+| `VLT-007` | M1 | `TASK-022`, `TASK-199` |
 | `VLT-008` | M1 | `TASK-023` |
 | `VLT-009` | M1 | `TASK-030` |
 | `VLT-010` | M2 | `TASK-046`, `TASK-184` |
@@ -198,7 +198,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `VLT-012` | M1 | `TASK-024`, `TASK-032` |
 | `VLT-013` | M1 | `TASK-024` |
 | `VLT-014` | M1 | `TASK-024`, `TASK-035` |
-| `VLT-015` | M1 | `TASK-023` |
+| `VLT-015` | M1 | `TASK-023`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `VLT-016` | M1 | `TASK-023`, `TASK-095`, `TASK-169` |
 | `VLT-017` | M1 | `TASK-023`, `TASK-168`, `TASK-169` |
 | `VLT-018` | M1 | `TASK-023` |
@@ -292,12 +292,12 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `CLI-020` | M1 | `TASK-018`, `TASK-036`, `TASK-111`, `TASK-113`, `TASK-116`, `TASK-122`, `TASK-123`, `TASK-151` |
 | `CLI-021` | M1 | `TASK-029` |
 | `CLI-022` | M4 | `TASK-080`, `TASK-081`, `TASK-082` |
-| `CLI-023` | M4 | `TASK-080`, `TASK-081`, `TASK-171` |
+| `CLI-023` | M4 | `TASK-080`, `TASK-081`, `TASK-171`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
 | `CLI-024` | M6 | `TASK-086` |
 | `CLI-025` | M6 | `TASK-086` |
 | `API-001` | M2 | `TASK-042`, `TASK-161` |
 | `API-002` | M2 | `TASK-046`, `TASK-148`, `TASK-161` |
-| `API-003` | M2 | `TASK-047`, `TASK-084`, `TASK-148`, `TASK-153`, `TASK-161`, `TASK-184`, `TASK-185`, `TASK-187` |
+| `API-003` | M2 | `TASK-047`, `TASK-084`, `TASK-148`, `TASK-153`, `TASK-161`, `TASK-184`, `TASK-185`, `TASK-187`, `TASK-198`, `TASK-200`, `TASK-201` |
 | `API-004` | M2 | `TASK-046`, `TASK-161`, `TASK-176` |
 | `API-005` | M2 | `TASK-045`, `TASK-046`, `TASK-070`, `TASK-084`, `TASK-147`, `TASK-148`, `TASK-153`, `TASK-161`, `TASK-163`, `TASK-164` |
 | `API-006` | M2 | `TASK-042`, `TASK-131`, `TASK-148`, `TASK-161` |
@@ -305,7 +305,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `API-008` | M2 | `TASK-046`, `TASK-067`, `TASK-147`, `TASK-148`, `TASK-161`, `TASK-184` |
 | `API-009` | M2 | `TASK-046`, `TASK-060` |
 | `API-010` | M2 | `TASK-048`, `TASK-060` |
-| `API-011` | M2 | `TASK-046`, `TASK-131`, `TASK-180`, `TASK-185` |
+| `API-011` | M2 | `TASK-046`, `TASK-131`, `TASK-180`, `TASK-185`, `TASK-198`, `TASK-200`, `TASK-201` |
 | `API-012` | M2 | `TASK-046`, `TASK-131`, `TASK-161`, `TASK-163`, `TASK-164` |
 | `API-013` | M5 | `TASK-084`, `TASK-161`, `TASK-170`, `TASK-184` |
 | `WEB-001` | M2 | `TASK-048`, `TASK-136`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-172`, `TASK-184` |
@@ -349,7 +349,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `BKP-020` | M3 | `TASK-058`, `TASK-065` |
 | `BKP-021` | M3 | `TASK-052`, `TASK-165` |
 | `BKP-022` | M3 | `TASK-053`, `TASK-120` |
-| `BKP-023` | M3 | `TASK-052`, `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-110`, `TASK-123`, `TASK-129` |
+| `BKP-023` | M3 | `TASK-052`, `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-110`, `TASK-123`, `TASK-129`, `TASK-199` |
 | `BKP-024` | M3 | `TASK-052`, `TASK-054`, `TASK-156`, `TASK-165` |
 | `BKP-025` | M3 | `TASK-057`, `TASK-153`, `TASK-156` |
 | `BKP-026` | M3 | `TASK-056`, `TASK-155` |
@@ -376,9 +376,9 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `SEC-021` | M1 | `TASK-028`, `TASK-040`, `TASK-060` |
 | `NFR-001` | M1 | `TASK-001`, `TASK-136`, `TASK-138`, `TASK-155`, `TASK-162`, `TASK-186` |
 | `NFR-002` | M1 | `TASK-002`, `TASK-136`, `TASK-155`, `TASK-156`, `TASK-157`, `TASK-158`, `TASK-166`, `TASK-186` |
-| `NFR-003` | M1 | `TASK-004`, `TASK-005`, `TASK-051`, `TASK-065`, `TASK-073`, `TASK-075`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-148`, `TASK-168`, `TASK-174`, `TASK-179`, `TASK-185`, `TASK-191`, `TASK-192` |
+| `NFR-003` | M1 | `TASK-004`, `TASK-005`, `TASK-051`, `TASK-065`, `TASK-073`, `TASK-075`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-148`, `TASK-168`, `TASK-174`, `TASK-179`, `TASK-185`, `TASK-191`, `TASK-192`, `TASK-199`, `TASK-200` |
 | `NFR-004` | M3 | `TASK-062`, `TASK-147`, `TASK-152`, `TASK-154`, `TASK-163` |
-| `NFR-005` | M1 | `TASK-022`, `TASK-047`, `TASK-084`, `TASK-148`, `TASK-153`, `TASK-154`, `TASK-161`, `TASK-163`, `TASK-170` |
+| `NFR-005` | M1 | `TASK-022`, `TASK-047`, `TASK-084`, `TASK-148`, `TASK-153`, `TASK-154`, `TASK-161`, `TASK-163`, `TASK-170`, `TASK-199`, `TASK-200` |
 | `NFR-006` | M1 | `TASK-004`, `TASK-030`, `TASK-062`, `TASK-155` |
 | `NFR-007` | M1 | `TASK-004` |
 | `NFR-008` | M1 | `TASK-003`, `TASK-004` |
@@ -388,22 +388,22 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `NFR-012` | M1 | `TASK-001`, `TASK-041`, `TASK-064`, `TASK-073`, `TASK-077`, `TASK-078`, `TASK-138`, `TASK-172`, `TASK-175`, `TASK-186` |
 | `NFR-013` | M1 | `TASK-001`, `TASK-041`, `TASK-064`, `TASK-077`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-162`, `TASK-172`, `TASK-186` |
 | `NFR-014` | M1 | `TASK-002`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-155`, `TASK-156`, `TASK-158`, `TASK-166`, `TASK-167`, `TASK-162`, `TASK-186` |
-| `NFR-015` | M1 | `TASK-008`, `TASK-065`, `TASK-076`, `TASK-080`, `TASK-083`, `TASK-085`, `TASK-096`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-147`, `TASK-160`, `TASK-166`, `TASK-161`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-168`, `TASK-175`, `TASK-177`, `TASK-183`, `TASK-184`, `TASK-188`, `TASK-189`, `TASK-193`, `TASK-194`, `TASK-197` |
-| `NFR-016` | M1 | `TASK-001`, `TASK-002`, `TASK-003`, `TASK-074`, `TASK-076`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-155`, `TASK-167`, `TASK-162`, `TASK-163`, `TASK-168`, `TASK-172`, `TASK-175`, `TASK-183`, `TASK-186`, `TASK-187`, `TASK-188`, `TASK-193`, `TASK-197` |
+| `NFR-015` | M1 | `TASK-008`, `TASK-065`, `TASK-076`, `TASK-080`, `TASK-083`, `TASK-085`, `TASK-096`, `TASK-135`, `TASK-136`, `TASK-138`, `TASK-147`, `TASK-160`, `TASK-166`, `TASK-161`, `TASK-162`, `TASK-163`, `TASK-164`, `TASK-168`, `TASK-175`, `TASK-177`, `TASK-183`, `TASK-184`, `TASK-188`, `TASK-189`, `TASK-193`, `TASK-194`, `TASK-197`, `TASK-198`, `TASK-201` |
+| `NFR-016` | M1 | `TASK-001`, `TASK-002`, `TASK-003`, `TASK-074`, `TASK-076`, `TASK-078`, `TASK-135`, `TASK-138`, `TASK-155`, `TASK-167`, `TASK-162`, `TASK-163`, `TASK-168`, `TASK-172`, `TASK-175`, `TASK-183`, `TASK-186`, `TASK-187`, `TASK-188`, `TASK-193`, `TASK-197`, `TASK-201` |
 | `NFR-017` | M1 | `TASK-001`, `TASK-064`, `TASK-135`, `TASK-138`, `TASK-162` |
 | `MEM-001` | M7 | `TASK-087`, `TASK-094` |
 | `MEM-002` | M7 | `TASK-089`, `TASK-090`, `TASK-094` |
 | `MEM-003` | M7 | `TASK-089`, `TASK-091`, `TASK-093`, `TASK-094`, `TASK-184` |
-| `MEM-004` | M7 | `TASK-087`, `TASK-090`, `TASK-091`, `TASK-094` |
+| `MEM-004` | M7 | `TASK-087`, `TASK-090`, `TASK-091`, `TASK-094`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `MEM-005` | M7 | `TASK-087`, `TASK-089`, `TASK-092`, `TASK-094` |
 | `MEM-006` | M7 | `TASK-089`, `TASK-090`, `TASK-091`, `TASK-092`, `TASK-094` |
 | `MEM-007` | M7 | `TASK-087`, `TASK-089`, `TASK-090`, `TASK-091`, `TASK-092`, `TASK-094`, `TASK-127`, `TASK-187` |
 | `MEM-008` | M7 | `TASK-089`, `TASK-094` |
 | `MEM-009` | M7 | `TASK-088`, `TASK-089`, `TASK-094` |
 | `MEM-010` | M7 | `TASK-088`, `TASK-089`, `TASK-094` |
-| `MEM-011` | M7 | `TASK-089`, `TASK-090`, `TASK-092`, `TASK-094`, `TASK-154` |
+| `MEM-011` | M7 | `TASK-089`, `TASK-090`, `TASK-092`, `TASK-094`, `TASK-154`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
 | `MEM-012` | M7 | `TASK-090`, `TASK-094`, `TASK-127` |
-| `MEM-013` | M7 | `TASK-091`, `TASK-094`, `TASK-161`, `TASK-163`, `TASK-187` |
+| `MEM-013` | M7 | `TASK-091`, `TASK-094`, `TASK-161`, `TASK-163`, `TASK-187`, `TASK-198`, `TASK-200`, `TASK-201` |
 | `MEM-014` | M7 | `TASK-092`, `TASK-094`, `TASK-150`, `TASK-162`, `TASK-163`, `TASK-184` |
 | `MEM-015` | M7 | `TASK-087`, `TASK-089`, `TASK-091`, `TASK-092`, `TASK-094`, `TASK-127`, `TASK-150`, `TASK-162`, `TASK-184` |
 | `MEM-016` | M7 | `TASK-088`, `TASK-089`, `TASK-090`, `TASK-094` |
@@ -430,29 +430,29 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `SND-005` | M8 | `TASK-101`, `TASK-102`, `TASK-103`, `TASK-104` |
 | `SND-006` | M8 | `TASK-102`, `TASK-104` |
 | `SHR-001` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-139`, `TASK-140` |
-| `SHR-002` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-110`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-146`, `TASK-149` |
+| `SHR-002` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-110`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-146`, `TASK-149`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `SHR-003` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-139`, `TASK-140`, `TASK-141` |
 | `SHR-004` | M9 | `TASK-105`, `TASK-106`, `TASK-108`, `TASK-109`, `TASK-123`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-146`, `TASK-154`, `TASK-157` |
 | `SHR-005` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-146`, `TASK-157` |
 | `SHR-006` | M9 | `TASK-105`, `TASK-106`, `TASK-107` |
 | `SHR-007` | M9 | `TASK-105`, `TASK-108`, `TASK-154` |
 | `SHR-008` | M9 | `TASK-105`, `TASK-108`, `TASK-109` |
-| `SHR-009` | M9 | `TASK-105`, `TASK-106`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-147`, `TASK-151`, `TASK-152`, `TASK-163`, `TASK-164`, `TASK-175`, `TASK-190` |
-| `SHR-010` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-110`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-152`, `TASK-165`, `TASK-163`, `TASK-164`, `TASK-175`, `TASK-190` |
+| `SHR-009` | M9 | `TASK-105`, `TASK-106`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-147`, `TASK-151`, `TASK-152`, `TASK-163`, `TASK-164`, `TASK-175`, `TASK-190`, `TASK-198`, `TASK-199`, `TASK-201` |
+| `SHR-010` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-110`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-152`, `TASK-165`, `TASK-163`, `TASK-164`, `TASK-175`, `TASK-190`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `SHR-011` | M9 | `TASK-105`, `TASK-106`, `TASK-108`, `TASK-120`, `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-146` |
-| `SHR-012` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-121`, `TASK-123` |
-| `SHR-013` | M9 | `TASK-105`, `TASK-107`, `TASK-108`, `TASK-110`, `TASK-126` |
+| `SHR-012` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
+| `SHR-013` | M9 | `TASK-105`, `TASK-107`, `TASK-108`, `TASK-110`, `TASK-126`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
 | `SHR-014` | M9 | `TASK-105`, `TASK-106`, `TASK-107`, `TASK-108`, `TASK-110` |
 | `SHR-015` | M9 | `TASK-111`, `TASK-112`, `TASK-114`, `TASK-116`, `TASK-119`, `TASK-121`, `TASK-127` |
 | `CHN-001` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126`, `TASK-156` |
 | `CHN-002` | M9 | `TASK-105`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-003` | M9 | `TASK-105`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-126` |
-| `CHN-004` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126`, `TASK-149` |
+| `CHN-004` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126`, `TASK-149`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `CHN-005` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126` |
-| `CHN-006` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-111`, `TASK-113`, `TASK-115`, `TASK-116`, `TASK-117`, `TASK-119`, `TASK-121`, `TASK-123`, `TASK-126` |
+| `CHN-006` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-111`, `TASK-113`, `TASK-115`, `TASK-116`, `TASK-117`, `TASK-119`, `TASK-121`, `TASK-123`, `TASK-126`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
 | `CHN-007` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-111`, `TASK-113`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-126` |
 | `CHN-008` | M9 | `TASK-105`, `TASK-109`, `TASK-117`, `TASK-121`, `TASK-123`, `TASK-126` |
-| `CHN-009` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126` |
+| `CHN-009` | M9 | `TASK-105`, `TASK-109`, `TASK-110`, `TASK-121`, `TASK-123`, `TASK-126`, `TASK-199` |
 | `CHN-010` | M9 | `TASK-105`, `TASK-109`, `TASK-111`, `TASK-115`, `TASK-116`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-177`, `TASK-181`, `TASK-194`, `TASK-195`, `TASK-197` |
 | `CHN-011` | M9 | `TASK-105`, `TASK-109`, `TASK-121`, `TASK-123`, `TASK-125`, `TASK-126`, `TASK-181` |
 | `CHN-012` | M9 | `TASK-111`, `TASK-113`, `TASK-114`, `TASK-115`, `TASK-116`, `TASK-117`, `TASK-118`, `TASK-121`, `TASK-123`, `TASK-126` |
@@ -468,7 +468,7 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `MCP-002` | M9 | `TASK-121`, `TASK-124`, `TASK-126`, `TASK-131`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-146`, `TASK-159`, `TASK-192` |
 | `MCP-003` | M9 | `TASK-121`, `TASK-124`, `TASK-126`, `TASK-131`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-143`, `TASK-145`, `TASK-146`, `TASK-160` |
 | `MCP-004` | M9 | `TASK-121`, `TASK-124`, `TASK-126`, `TASK-131`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-146`, `TASK-159` |
-| `MCP-005` | M9 | `TASK-121`, `TASK-124`, `TASK-125`, `TASK-126`, `TASK-131`, `TASK-133`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-160`, `TASK-192` |
+| `MCP-005` | M9 | `TASK-121`, `TASK-124`, `TASK-125`, `TASK-126`, `TASK-131`, `TASK-133`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-160`, `TASK-192`, `TASK-200`, `TASK-201` |
 | `MCP-006` | M9 | `TASK-121`, `TASK-124`, `TASK-126`, `TASK-131`, `TASK-134`, `TASK-139`, `TASK-142`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-160` |
 | `HPR-001` | M9 | `TASK-128`, `TASK-129`, `TASK-130`, `TASK-132`, `TASK-134` |
 | `HPR-002` | M9 | `TASK-128`, `TASK-130`, `TASK-131`, `TASK-134`, `TASK-137`, `TASK-138`, `TASK-182` |
@@ -490,15 +490,15 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `EXC-002` | M10 | `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146` |
 | `EXC-003` | M10 | `TASK-139`, `TASK-141`, `TASK-143`, `TASK-146` |
 | `EXC-004` | M10 | `TASK-139`, `TASK-141`, `TASK-143`, `TASK-145`, `TASK-146` |
-| `EXC-005` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-146`, `TASK-154` |
+| `EXC-005` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-146`, `TASK-154`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `EXC-006` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-142`, `TASK-146`, `TASK-154` |
 | `EXC-007` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-146` |
-| `EXC-008` | M10 | `TASK-139`, `TASK-141`, `TASK-143`, `TASK-146` |
+| `EXC-008` | M10 | `TASK-139`, `TASK-141`, `TASK-143`, `TASK-146`, `TASK-198`, `TASK-199`, `TASK-201` |
 | `EXC-009` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-152`, `TASK-165` |
 | `EXC-010` | M10 | `TASK-139`, `TASK-140`, `TASK-143`, `TASK-144`, `TASK-146`, `TASK-152` |
 | `EXC-011` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-144`, `TASK-146` |
 | `EXC-012` | M10 | `TASK-139`, `TASK-140`, `TASK-141`, `TASK-143`, `TASK-146` |
-| `EXC-013` | M10 | `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-154` |
+| `EXC-013` | M10 | `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-154`, `TASK-198`, `TASK-199`, `TASK-200`, `TASK-201` |
 | `EXC-014` | M10 | `TASK-139`, `TASK-141`, `TASK-142`, `TASK-143`, `TASK-146`, `TASK-158`, `TASK-159` |
 | `EXC-015` | M10 | `TASK-139`, `TASK-140`, `TASK-142`, `TASK-146` |
 | `EXC-016` | M10 | `TASK-139`, `TASK-142`, `TASK-143`, `TASK-144`, `TASK-145`, `TASK-146` |
@@ -512,13 +512,13 @@ An entry reading `None` for a requirement that is not `Deferred` is a coverage g
 | `SVC-002` | M12 | `TASK-177`, `TASK-178`, `TASK-183` |
 | `SVC-003` | M12 | `TASK-177`, `TASK-178`, `TASK-183`, `TASK-184`, `TASK-185` |
 | `SVC-004` | M12 | `TASK-177`, `TASK-179`, `TASK-183`, `TASK-188`, `TASK-192` |
-| `SVC-005` | M12 | `TASK-177`, `TASK-179`, `TASK-183`, `TASK-185`, `TASK-188` |
-| `SVC-006` | M12 | `TASK-177`, `TASK-179`, `TASK-183`, `TASK-184`, `TASK-185` |
-| `SVC-007` | M12 | `TASK-177`, `TASK-179`, `TASK-183` |
-| `SVC-008` | M12 | `TASK-177`, `TASK-180`, `TASK-183`, `TASK-185` |
+| `SVC-005` | M12 | `TASK-177`, `TASK-179`, `TASK-183`, `TASK-185`, `TASK-188`, `TASK-198`, `TASK-200`, `TASK-201` |
+| `SVC-006` | M12 | `TASK-177`, `TASK-179`, `TASK-183`, `TASK-184`, `TASK-185`, `TASK-198`, `TASK-200` |
+| `SVC-007` | M12 | `TASK-177`, `TASK-179`, `TASK-183`, `TASK-200`, `TASK-201` |
+| `SVC-008` | M12 | `TASK-177`, `TASK-180`, `TASK-183`, `TASK-185`, `TASK-198`, `TASK-200`, `TASK-201` |
 | `SVC-009` | M12 | `TASK-177`, `TASK-180`, `TASK-183`, `TASK-192` |
 | `SVC-010` | M12 | `TASK-177`, `TASK-180`, `TASK-183` |
-| `SVC-011` | M12 | `TASK-177`, `TASK-181`, `TASK-183` |
+| `SVC-011` | M12 | `TASK-177`, `TASK-181`, `TASK-183`, `TASK-198`, `TASK-200`, `TASK-201` |
 | `SVC-012` | M12 | `TASK-177`, `TASK-182`, `TASK-183` |
 | `SVC-013` | M12 | `TASK-177`, `TASK-182`, `TASK-183` |
 | `SVC-014` | M12 | `TASK-177`, `TASK-183` |

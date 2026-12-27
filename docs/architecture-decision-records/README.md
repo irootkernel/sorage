@@ -381,6 +381,10 @@ ADR-0036 replaces the literal `UnitOfWork.run` lint prescription. Production use
 
 Exchange working files use the synchronous intent protocol with Installation-state paths, as defined by SHR-005 and EXC-020. Preserve existing Artifact and Vault ownership, stage/activate ordering and visible integrity failures.
 
+### Amendment (2026-12-27, ADR-0046, TASK-198): `artifact.maxBytes` abolished and `16 KiB` write routing
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) removes the `artifact.maxBytes` upper size abort on streamed Handoff, Memo, Channel, and Exchange bodies while preserving the intent-log protocol, `fsync` durability order, and crash-recovery guarantees unchanged, and lowers new-write inline routing from `65,536` to `16,384` UTF-8 bytes so new `16,385..65,536`-byte text writes use two-phase activation (`SHR-005`) while pre-existing inline rows remain valid without repacking (`SHR-009`).
+
 ## ADR-0014: Review state machine extension
 
 - **Status:** Accepted
@@ -542,6 +546,10 @@ Every response carries `Content-Security-Policy`, `X-Content-Type-Options: nosni
 ### Amendment (2026-12-26, ADR-0043, TASK-184)
 
 [ADR-0043](#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) removes `sorage web`, the one-time URL fragment secret, `POST /api/v1/session`, and the `session` bearer context kind in milestone M13 (`TASK-185`, superseding `RUN-012`, `SEC-003`, and `SEC-019`). The local network boundary and security headers remain intact: loopback TCP validates `Host` against `{127.0.0.1:<port>, localhost:<port>, [::1]:<port>}` before routing (`421 HOST_NOT_ALLOWED`), requires `Authorization: Bearer` carrying the `0600` Installation API token (`state/api-token`, constant-time compared, rotatable via `sorage token rotate --as-user`), emits `SEC-018` security headers on every response, and uses no cookies anywhere; the UDS listener retains its transport-bound `client` context, portless `Host: localhost` gate, and `local_only` refusal unchanged.
+
+### Amendment (2026-12-27, ADR-0046, TASK-198): retained HTTP buffered heap guards
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) lifts upper byte-size caps on streamed file-path and Memo multipart `body` ingestion while explicitly retaining `MAX_JSON_BODY_BYTES` (`1 MiB`), `MEMO_REQUEST_BYTES` (`512 KiB`), and multipart `meta`/header/preamble/framing bounds (`512 KiB` / `64 KiB`) as daemon heap-protection guards; `Host`, authentication, and `SEC-018` headers remain unchanged.
 
 ## ADR-0018: Ecosystem interoperability through a shipped `use-sorage` skill
 
@@ -805,6 +813,10 @@ The CLI JSON change is additive and non-breaking: new commands gain new goldens,
 
 ADR-0035 keeps get/list metadata body-free and keeps events metadata-only. Legacy review show and hasReviewNote now project only active change requests; comment show exposes the one retained comment independently, including older-Revision and terminal feedback. Resolution retains text without making it an active request. Alternatives: expose all retained text as an active Note, rejected because old callers would infer requested changes; embed the body in get, rejected because it breaks the established metadata/resource boundary. Compatibility and new CLI/HTTP/MCP contracts are classified in interface section 40.6; schema 12/format 4 preserves current feedback without inventing removed history.
 
+### Amendment (2026-12-27, ADR-0046, TASK-198): configurable `sorage events` limit
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) keeps `50` as the default `limit` on `readHandoffTimeline`, CLI `sorage events`, MCP `handoff_events`, and HTTP `GET /api/v1/handoffs/{id}/events` while accepting an optional positive safe-integer `limit` with no upper ceiling; metadata-only, newest-first, zero-write, and participant-gate semantics remain unchanged.
+
 ## ADR-0025: Post-MVP milestone M5 and Web User body compose
 
 - **Status:** Accepted (amended 2026-12-26)
@@ -971,6 +983,10 @@ Compatibility is additive and non-breaking: one new error code and Memo-only par
 ### Amendment (2026-12-26, ADR-0043, TASK-184): Memo Web UI retired; client recovery obligations published
 
 [ADR-0043](#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) supersedes `MEM-014`, amends `MEM-003` and `MEM-015` to drop bundled Web UI references, and retires the daemon-served browser Memo modules (`apps/daemon/src/web/memos/`) in milestone M13 (`EPIC-027`) after recording Gul Memo parity. The single-unresolved-attempt write gate, pre-dispatch persistence of retry material, exclusive `Idempotency-Mode: replay-only` recovery, explicit abandonment preserving a bounded passive unknown-outcome notice before unlocking, conflict draft preservation, and safe untrusted rendering survive normatively as published service-profile client obligations (`RET-004`, `RET-005`, [interface section 43.7](../specs/interfaces-and-operations.md#437-idempotency-wire-recipe-and-memo-client-recovery-obligations-r1-14-r2-20), and [interface section 45.4](../specs/interfaces-and-operations.md#454-published-service-profile-client-obligations-replacing-mem-014-and-hpr-014)). All Memo CLI, HTTP, MCP, SQLite, replay-only, and backup contracts remain unchanged.
+
+### Amendment (2026-12-27, ADR-0046, TASK-198): unbounded Memo body, query, and list limit; `16 KiB` write routing
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) removes upper byte limits on Memo bodies (`artifact.maxBytes` ignored; `MEMO_BODY_BYTES` split from `16,384` B new-write routing and `65,536` B historical inline validity), removes the `200`-scalar / `800`-byte cap on `validateMemoQuery` (retaining title bounds), removes the `200` ceiling on Memo list `limit`, and narrows `MEMO_TOO_LARGE` to HTTP buffered JSON (`512 KiB`) and multipart `meta`/framing (`512 KiB` / `64 KiB`) guards while streamed Memo multipart `body` parts accept unbounded UTF-8 text.
 
 ## ADR-0028: Non-mutating installation preflight in M8
 
@@ -1161,6 +1177,10 @@ Exchange uses the shared classification and streamed limit under SHR-002, with s
 ### Amendment (2026-12-27, ADR-0045, TASK-194): role-isolated Channel skills
 
 Channel agent guidance moves out of `skills/use-sorage/references/channels.md` into standalone `skills/supervise-channel/SKILL.md` (`main` lifecycle, wait, `ack`, `close`, `list`, `show`, `relay_request` mediation; `channel_post` forbidden) and standalone single-file `skills/report-channel/SKILL.md` (Worker/Judge `channel_post` only). Channel runtime, storage, CLI, MCP, and HTTP contracts remain unchanged. See [ADR-0045](#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration).
+
+### Amendment (2026-12-27, ADR-0046, TASK-198): `16 KiB` new-write routing, Schema 19, Format 7, and retired caps
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) removes `artifact.maxBytes` upper size rejections across shared content, retires `ARTIFACT_TOO_LARGE` and `CHN_TOO_LARGE` (`76 -> 74` `ERROR_CODES`), removes Channel `ack --note` (`8,000` B), `post --ref` (`200` scalars / `800` B), and `200` list-`limit` caps, lowers **new-write** inline routing from `65,536` to `16,384` UTF-8 bytes (classifying the three reader-visible shifts under `SHR-013`) while keeping `<= 65,536`-byte historical inline validity without repacking (`SHR-009`), appends Schema `19 / m15-unbounded-exchange-goal-v1`, and advances backup export to global Format `7` (preserving Format `1`–`6` legacy restore readers).
 
 ## ADR-0031: Legacy short Artifact identifiers and format-3 acceptance
 
@@ -1542,6 +1562,10 @@ Covered Exchange read operations use the existing RDR-001/002 storage admission 
 
 Markdown four-column MCP schema tables and prose-matching `assertCatalogue` tests are retired from shipped skills in favor of authoritative `sorage mcp` `tools/list` JSON schemas, offline CLI `--help`, and structural/worked-example schema validation tests. The 59-tool MCP catalogue, annotations, zero-write reads, and `AJ-29` two-worker `codex exec -s read-only` observation model remain unchanged, with `main` consuming `supervise-channel` and Workers consuming `report-channel`. See [ADR-0045](#adr-0045-five-skill-role-isolated-taxonomy-schema-duplication-retirement-and-architect-project-collaboration).
 
+### Amendment (2026-12-27, ADR-0046, TASK-198): unbounded Channel limits, `handoff_events` `limit`, and `CHN_TOO_LARGE` retirement
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) retires `CHN_TOO_LARGE`, removes `CHANNEL_NOTE_BYTES`, `CHANNEL_REF_SCALARS`/`CHANNEL_REF_BYTES`, and Channel/Exchange `200` page-limit ceilings (keeping `59` MCP tools), and adds optional unbounded positive safe-integer `limit` (default `50`) to `handoff_events` and CLI `sorage events`. Zero-write reads, `channels-v2`, and MCP child confinement remain unchanged.
+
 ## ADR-0035: Handoff processing status and recipient comment
 
 - **Status:** Accepted (2026-10-27; proposed 2026-10-27)
@@ -1719,6 +1743,10 @@ Projects gain a durable peer collaboration record with explicit acceptance and c
 ### Amendment (2026-12-22): M14 Schema 18, global snapshot Format 6, and Exchange native ref form
 
 [ADR-0044](#adr-0044-aquarium-correlation-references-in-m14) appends additive SQLite migration `18 / m14-context-refs-v1` (adding `context_refs_json` on `handoffs` and `project_memos` only; Exchange tables are untouched) and advances the single global snapshot format from `formatVersion: 5` to `formatVersion: 6` carrying `context_refs` on Handoff and Memo shards (`CTX-006`, [interface section 44.8](../specs/interfaces-and-operations.md#448-schema-18-18--m14-context-refs-v1-backup-format-6-formatversion-6-and-rollback)). Exchange snapshot inventory, counts, and disposable-body exclusions remain unchanged in Format 6, Format 1–5 legacy restore readers remain preserved (defaulting restored Handoff and Memo `context_refs` to `[]`), pre-M14 binaries fail closed on Schema 18 (`STORAGE_SCHEMA_UNSUPPORTED`) and Format 6 (`VAULT_SCHEMA_UNSUPPORTED`), and rollback uses the matched pre-upgrade binary with a verified pre-upgrade Format 5 backup into an isolated home. Sorage publishes `aq:sorage:exchange:<uuid>` as a native correlation reference form with no HTTP or Gul surface (`CTX-001`).
+
+### Amendment (2026-12-27, ADR-0046, TASK-198): unbounded Exchange workflow/summary/limit and Schema 19 `exchanges` rebuild
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) removes `EXCHANGE_WORKFLOW_BYTES` (`8,192` B), `EXCHANGE_SUMMARY_BYTES` (`65,536` B), `artifact.maxBytes` body limits, and `200` `history`/`wait` page-limit ceilings, rebuilds `exchanges` in Schema `19 / m15-unbounded-exchange-goal-v1` (all eight v18 columns, `CHECK (length(CAST(goal AS BLOB)) >= 1)`, nine dependent FK tables verified) while keeping `exchange_working_content` `size_bytes <= 65536` intact, lowers new-write Exchange working-body routing to `16,384` UTF-8 bytes, and advances Format `7` Exchange validation (preserving historical `8,192` / `65,536` checks for `formatVersion <= 6`). `EXCHANGE_READ_BYTES = 65,536`, `exchangeOperationId` (`<= 256` B), external descriptor (`<= 2,048` B), and wait token (`<= 512`) bounds remain retained.
 
 ## ADR-0038: M11 non-breaking hardening, v17 index migration and internal architecture cleanup
 
@@ -1961,6 +1989,10 @@ Gul can consume Sorage through a pinned, drift-checked contract over an owner-on
 
 [ADR-0043](#adr-0043-web-ui-retirement-in-favor-of-the-gul-cockpit-in-m13) removes all three Web-only HTTP operations/shapes in milestone M13 (`TASK-185`) honoring Master's 2026-12-16 Item 14 Option A disposition (`R2-10`, `R3-03`): `POST /api/v1/session` (`session.exchange`), `POST /api/v1/handoffs/upload` (`handoff.upload`), and `multipart/form-data` `POST /api/v1/handoffs/{id}/revise` (`handoff.revise.upload` / `ReviseUpload`), together with the static Web shell/asset routes and the `session` bearer context. `GET /aquarium/v1/operations` transitions from **74 to 71 operations** while preserving all **39 `remote: true`** operations, all **76 `errors[]`** classifications, the UDS `client` context, the loopback `api-token` context, `handoff.revise`'s two JSON shapes (`ReviseByPath` and `ReviseNoChange`), and Memo multipart (`MemoAddMultipart`, `MemoUpdateMultipart`). `docs/specs/schemas/openapi-v1.json` removes `/session`, `/handoffs/upload`, and the multipart `ReviseUpload` variant and updates `token.rotate`, producing new pinned OpenAPI and manifest SHA-256 digests in `TASK-185` for Gul ([interface section 45.3](../specs/interfaces-and-operations.md#453-preserved-daemon-manifest-and-openapi-delta-error-code-stability-and-compatibility-boundaries)).
 
+### Amendment (2026-12-27, ADR-0046, TASK-198): `76 -> 74` error table, lifted limits, and optional `artifact.maxBytes`
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) preserves `71` manifest operations (`39` `remote: true`), reduces `errors[]` from `76` to `74` (retiring `ARTIFACT_TOO_LARGE` and `CHN_TOO_LARGE`), drops `"maxBytes"` from `openapi-v1.json` `artifact.required`, lifts Memo/Channel `limit: 200` maximums, and adds optional `limit` (default `50`, no upper cap) on `GET /api/v1/handoffs/{id}/events` (removing `maxItems: 50` and `"up to 50 events"` metadata); `TASK-201` publishes the new `openapi-v1.json` and raw `GET /aquarium/v1/operations` SHA-256 digests for Gul `SVC-007` re-pinning.
+
 ## ADR-0043: Web UI retirement in favor of the Gul cockpit in M13
 
 - **Status:** Accepted
@@ -2014,6 +2046,10 @@ Retire the bundled Web UI in milestone M13 (`EPIC-027`, intended `v0.2.0` local 
 ### Consequences
 
 Sorage becomes a focused headless local broker with one human interface owned by Gul, removing browser session management, bundled asset embedding, and Playwright/axe browser E2E maintenance while keeping every CLI, MCP, `/api/v1`, UDS service-profile, and storage contract intact. Users without Gul continue operating Sorage cleanly via CLI, `sorage mcp`, and the shipped skills.
+
+### Amendment (2026-12-27, ADR-0046, TASK-198): post-retirement HTTP body routes confirmed
+
+[ADR-0046](#adr-0046-closed-seven-cap-abolition-16-kib-inline-write-routing-sqlite-schema-19-and-backup-format-7-in-m15) applies strictly to the post-`EPIC-027` daemon surface: `POST /api/v1/handoffs/upload` and multipart `POST /api/v1/handoffs/{id}/revise` remain retired, so unbounded streamed HTTP body ingestion applies to path-based Handoff imports (`import-path` / `ReviseByPath` `{ path }`) and streamed Memo multipart `body` parts (`MemoAddMultipart` / `MemoUpdateMultipart`) while JSON envelopes and multipart `meta`/framing remain heap-bounded.
 
 ## ADR-0044: Aquarium correlation references in M14
 
@@ -2110,9 +2146,11 @@ Adopt a five-skill role-isolated taxonomy for Sorage with zero database migratio
 
 ## ADR-0046: Closed seven-cap abolition, `16 KiB` inline write routing, SQLite schema 19, and backup format 7 in M15
 
-- **Status:** Proposed
-- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Adopted:** 2026-12-27 by `TASK-198`.
+- **Date:** Proposed 2026-12-27; accepted 2026-12-27
 - **Design owner:** `TASK-198` under [EPIC-030](../roadmap/README.md#epic-030-closed-size-cap-abolition-and-16-kib-inline-write-routing) (registration boundary in [governance section 23](../governance/README.md#23-m15-size-cap-abolition-and-16-kib-routing-registration-boundary)).
+- **Canonical outcomes:** [Required Specification](../specs/required-specification.md), [Interfaces and Operations §46](../specs/interfaces-and-operations.md#46-closed-size-cap-abolition-16-kib-routing-schema-19-and-format-7-milestone-m15), [Project Memo contract](../specs/project-memos.md), [Architecture](../architecture/README.md), [Security and Reliability](../specs/security-reliability.md), and [Testing and Acceptance §9.16](../specs/testing-and-acceptance.md#916-gate-m15-shipped-skill-split-and-use-sorage-diet-epic-029-scope).
 
 ### Context
 
@@ -2137,9 +2175,10 @@ Abolish the closed set of seven artificial size and page-limit caps while preser
 
 ### Compatibility and migration impact
 
-- **Storage and backup (`TASK-199`): one-way breaking upgrade boundary for older binaries.** SQLite schema `19` and global snapshot format `7` refuse older binaries fail-closed with `STORAGE_SCHEMA_UNSUPPORTED` / `VAULT_SCHEMA_UNSUPPORTED` (exit `78`), while preserving all Format `1` through `6` legacy restore readers, all pre-upgrade `16,385..65,536`-byte inline rows without repacking, and matched-binary Format `6` rollback.
-- **Public contracts (`TASK-199` and `TASK-200`):** Removing `ARTIFACT_TOO_LARGE` and `CHN_TOO_LARGE` (`76 -> 74` `ERROR_CODES` in `/aquarium/v1/operations`), omitting `artifact.maxBytes` on fresh `config show --json` / `GET /api/v1/config`, and shifting new `16,385..65,536`-byte text writes to file-backed representation (`storageKey != null`, two-phase activation, Channel `bodyPath`) are classified explicitly under `SHR-013`, while `GET /aquarium/v1/operations` keeps `71` operations (`39` `remote: true`) and `sorage mcp` keeps `59` tools.
+- **Storage and backup (`TASK-199`): one-way breaking upgrade boundary for older binaries.** SQLite schema `19` (`19 / m15-unbounded-exchange-goal-v1`, rebuilding all eight v18 `exchanges` columns in `productionMigrationPlan().rebuilds` across nine dependent foreign-key tables while keeping `exchange_working_content` `size_bytes <= 65536` intact) and global snapshot format `7` (`formatVersion: 7`, keeping frozen legacy `SNAPSHOT_FORMAT_VERSION = 1` in `backup-snapshot.ts` untouched) refuse older binaries fail-closed with `STORAGE_SCHEMA_UNSUPPORTED` / `VAULT_SCHEMA_UNSUPPORTED` (exit `78`), while preserving all Format `1` through `6` legacy restore readers, all pre-upgrade `16,385..65,536`-byte inline rows without repacking, and matched-binary Format `6` rollback.
+- **Public contracts (`TASK-199` and `TASK-200`, `SHR-013` classification; full per-surface table in [interfaces-and-operations.md §46.4](../specs/interfaces-and-operations.md#464-public-contract-compatibility-classification-shr-013-and-per-task-summary-epic-030)):** **Breaking** for consumers relying on removed `ARTIFACT_TOO_LARGE` / `CHN_TOO_LARGE` (`76 -> 74` `ERROR_CODES` and manifest `errors[]` digest in `GET /aquarium/v1/operations`), mandatory `artifact.maxBytes` in fresh `config show --json` / `GET /api/v1/config` / `config.schema.json` / `openapi-v1.json` (existing `config.yaml` files remain valid and ignored at runtime), or inline-only assumptions on **new** `16,385..65,536`-byte UTF-8 text writes (`storageKey != null`, two-phase `SHR-005` activation / `bodyPending`, and `channel messages` `bodyPath`). **Non-breaking** for narrowed `MEMO_TOO_LARGE` (still `413` on HTTP buffered JSON and multipart `meta`/framing), lifted streamed body/workflow/summary/note/`--ref`/query/list-`limit` ceilings (defaults preserved), and additive optional `limit` (default `50`, no upper ceiling) on `sorage events` / `handoff_events` / `GET /api/v1/handoffs/{id}/events`. `GET /aquarium/v1/operations` keeps `71` operations (`39` `remote: true`) and `sorage mcp` keeps `59` tools.
+- **Complete numeric-bound classification:** The canonical matrix contrasting the closed set of seven abolished caps against all retained identifier, title, Handoff text, HTTP heap-guard, M14 `context_refs`, chunk-window, preview, config-knob, token, and socket-path bounds lives in [interfaces-and-operations.md §46.1](../specs/interfaces-and-operations.md#461-numeric-bound-classification-table).
 
 ### Consequences
 
-When `TASK-198` accepts this decision, affected specifications, ADRs, Gate M15 (`EPIC-030` scope), and `TASK-198` through `TASK-201` requirement citations and reverse-index rows are adopted before `TASK-199` touches storage or core logic. `TASK-201` qualifies the assembled `sorage v0.2.1` candidate and publishes the updated `openapi-v1.json` and `GET /aquarium/v1/operations` SHA-256 digests for Gul `SVC-007` re-pinning.
+`TASK-198` accepts this decision, adds dated `2026-12-27` amendments to `ADR-0013`, `ADR-0017`, `ADR-0024`, `ADR-0027`, `ADR-0030`, `ADR-0034`, `ADR-0037`, `ADR-0042`, and `ADR-0043`, updates the affected specifications, Gate M15 (`EPIC-029` and `EPIC-030` scope), Source of Truth `0.18.0`, and `TASK-198` through `TASK-201` requirement citations and reverse-index rows before `TASK-199` touches storage or core logic. `TASK-201` qualifies the assembled `sorage v0.2.1` candidate and publishes the updated `openapi-v1.json` and `GET /aquarium/v1/operations` SHA-256 digests for Gul `SVC-007` re-pinning.
